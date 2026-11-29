@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
 
 API = "https://api.github.com/graphql"
+# GitHub answers heavy or busy GraphQL reads now and then with 502/503/504; a short retry
+# rides that out. Mutations are never retried: a 504 may have been applied anyway.
+TRANSIENT_STATUS = {502, 503, 504}
+READ_RETRY_WAITS = (2.0, 5.0)
 EDITABLE_FIELD_TYPES = {"SINGLE_SELECT", "TEXT", "NUMBER", "DATE"}
 
 
@@ -76,7 +82,7 @@ projectItems(first: 20) {{ nodes {{ id project {{ id }} {FIELD_VALUES} }} }}
 ISSUES_QUERY = f"""
 query($owner: String!, $name: String!, $cursor: String) {{
   repository(owner: $owner, name: $name) {{
-    issues(first: 50, after: $cursor, orderBy: {{field: CREATED_AT, direction: ASC}}) {{
+    issues(first: 25, after: $cursor, orderBy: {{field: CREATED_AT, direction: ASC}}) {{
       pageInfo {{ hasNextPage endCursor }}
       nodes {{ {ISSUE_FIELDS} }}
     }}
@@ -119,15 +125,36 @@ def split_repo(repo: str) -> tuple[str, str]:
 
 
 class GitHubClient:
-    def __init__(self, token: str, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self,
+        token: str,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self._http = httpx.Client(
             headers={"Authorization": f"Bearer {token}", "User-Agent": "lifeos"},
             timeout=30,
             transport=transport,
         )
+        self._sleep = sleep
+
+    def _post(self, query: str, variables: dict[str, Any]) -> httpx.Response:
+        body = {"query": query, "variables": variables}
+        if query.lstrip().startswith("mutation"):
+            return self._http.post(API, json=body)
+        for wait in READ_RETRY_WAITS:
+            try:
+                r = self._http.post(API, json=body)
+            except httpx.TimeoutException:
+                self._sleep(wait)
+                continue
+            if r.status_code not in TRANSIENT_STATUS:
+                return r
+            self._sleep(wait)
+        return self._http.post(API, json=body)
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        r = self._http.post(API, json={"query": query, "variables": variables})
+        r = self._post(query, variables)
         if r.status_code == 401:
             raise GitHubError("GitHub rejected the token (401)")
         r.raise_for_status()
