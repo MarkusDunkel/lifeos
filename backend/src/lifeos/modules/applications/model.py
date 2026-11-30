@@ -190,7 +190,11 @@ def resolve_cv(cv: CvSelection, master: MasterCv) -> dict:
         if pos is None:
             raise DraftError(f"unknown position id {chosen.id!r}")
         if chosen.title not in (pos.title, *pos.title_variants):
-            raise DraftError(f"title {chosen.title!r} is not allowed for position {pos.id!r}")
+            allowed = ", ".join(repr(t) for t in (pos.title, *pos.title_variants))
+            raise DraftError(
+                f"title {chosen.title!r} is not allowed for position {pos.id!r}"
+                f" (use one of {allowed} verbatim, never a translation)"
+            )
         out_positions.append(
             {
                 "title": chosen.title,

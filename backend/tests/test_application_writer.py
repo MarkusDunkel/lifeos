@@ -186,6 +186,22 @@ def test_still_invalid_after_revisions_blocks(gh, vault) -> None:
     assert "made-up" in gh.comments[-1][1]
 
 
+def test_a_revision_that_breaks_the_checks_keeps_the_last_reviewed_draft(gh, vault) -> None:
+    mirrored(gh, vault)
+    item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    bad = output()
+    bad.draft.cv.positions[0].title = "Translated Title"
+    llm = FakeLlm([output(), review(2, fixes=["Firmenbezug konkretisieren"]), bad, bad])
+    events = run(gh, vault, llm)
+    assert events == ["#1 writer: done – Beispiel AG"]
+    assert gh.values(item) == {"Status": "In Review"}
+    report = gh.comments[-1][1]
+    assert "1 of 2 checks passed" in report and "Firmenbezug konkretisieren" in report
+    assert "Translated Title" in report and "never a translation" in report
+    kept = json.loads(vault.resolve(f"{FOLDER}/draft.json").read_text(encoding="utf-8"))
+    assert kept["cv"]["positions"][0]["title"] != "Translated Title"
+
+
 def test_revision_uses_owner_feedback_and_updates_the_research(gh, vault) -> None:
     mirrored(gh, vault)
     item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")

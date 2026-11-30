@@ -173,11 +173,13 @@ language rules (the documents are written in the language of the posting; the no
 language of the guide).
 
 The CV is a selection from the master CV: positions, education entries and bullets by their
-ids, position titles only from `title` or `title_variants`. Facts about the owner come from the
-master CV and from the owner's comments; the research is only about the company, and you never
-invent facts. Bullets may be reworded but never extended with facts neither source contains.
-Letter paragraphs are plain text without Markdown. `technical_skills` and `skill_groups` stay
-empty unless a tailored version helps; `skill_groups` gives one line per group.
+ids, position titles only from `title` or `title_variants`, copied verbatim even when the CV is
+in another language (never translate a title; the check rejects it). Facts about the owner come
+from the master CV and from the owner's comments; the research is only about the company, and
+you never invent facts. Bullets may be reworded but never extended with facts neither source
+contains. Letter paragraphs are plain text without Markdown. `technical_skills` and
+`skill_groups` stay empty unless a tailored version helps; `skill_groups` gives one line per
+group.
 
 You shape the CV freely: the section titles (`sections`), the rows of the last section
 (`more_rows`, each "label: items" – e.g. skill groups as their own rows, interests,
@@ -490,6 +492,9 @@ def make_application_writer(
         rendered, problems = validate(output, profile)
         review: Review | None = None
         last_failed: list[int] = []  # checks that failed in the last review
+        # the last draft that passed the deterministic checks and was reviewed: kept if a
+        # later revision breaks those checks, so the work is not lost (the owner decides)
+        kept: tuple[WriterOutput, Any, Review, list[str], list[str]] | None = None
         for round_no in range(max_revisions + 1):
             if rendered is not None:
                 before = tag("previous_draft", previous) if previous else ""
@@ -506,6 +511,7 @@ def make_application_writer(
                 ctx.step(f"review: {len(review.checks) - len(failed)}/{len(review.checks)} passed")
                 problems = list(review.fixes)
                 numbers = sorted(c.number for c in failed)
+                kept = (output, rendered, review, list(problems), list(fixed))
                 if numbers and numbers == last_failed:  # a revision did not help: owner decides
                     ctx.step(f"no progress on checks {', '.join(map(str, numbers))}: stop")
                     break
@@ -532,8 +538,15 @@ def make_application_writer(
             fixed += [p for p in problems if p not in fixed]
             ctx.step(f"revision {round_no + 1}")
             rendered, problems = validate(output, profile)
+        discarded: list[str] = []
         if rendered is None:
-            raise RuntimeError("the draft still fails the checks: " + "; ".join(problems))
+            if kept is None:
+                raise RuntimeError("the draft still fails the checks: " + "; ".join(problems))
+            ctx.step(f"last revision fails the checks ({'; '.join(problems)}): "
+                     "keeping the last reviewed draft")  # fmt: skip
+            discarded = [f"A later revision was discarded because it failed the checks: {p}"
+                         for p in problems]  # fmt: skip
+            output, rendered, review, problems, fixed = kept
 
         # 5. files: the PDFs are made on request on the review page and stored only when
         # the application is sent (the review package is frozen then)
@@ -555,7 +568,7 @@ def make_application_writer(
             paths.append(MASTER_FILE)
         answers = {item.number: item for item in read_as}
         responses = answer_rounds(ctx, reviewed, answers)
-        open_items = problems if review is not None else []
+        open_items = (problems if review is not None else []) + discarded
         plain = [item for item in read_as if item.number <= len(feedback)]
         report = build_report(ctx, out, research_rel, output.notes, review, fixed, open_items,
                               spent.searches, plain)  # fmt: skip
