@@ -29,7 +29,8 @@ from lifeos.modules.career.prefilter import Fit, FitIndex, Home, load_homes
 log = logging.getLogger("lifeos.career.commute")
 
 CACHE_FILE = f"{STATE}/jobsearch/commute.json"
-ORS_URL = "https://api.openrouteservice.org/v2/matrix/{profile}"
+# api.openrouteservice.org is gone since 2026-11-24 (410); same keys, new host
+ORS_URL = "https://api.heigit.org/openrouteservice/v2/matrix/{profile}"
 PROFILES = {"car": "driving-car", "bike": "cycling-regular"}
 BATCH = 100  # destinations per request (the free plan allows 3500 routes per request)
 PAUSE = 1.6  # seconds between requests (40 per minute)
