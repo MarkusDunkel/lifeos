@@ -22,6 +22,18 @@ export type JobsearchStatus = {
   doneToday: boolean;
   counts: { active: number; duplicates: number; reposts: number; gone: number };
   runs: ImportRun[];
+  sources: SourceStatus[];
+};
+
+/** A job board: how its postings are collected and how far along they are. */
+export type SourceStatus = {
+  name: string;
+  label: string;
+  collect: "server" | "pc" | null;
+  steps: string[];
+  installed: boolean;
+  counts: Partial<Record<"listed" | "fetched" | "pending" | "failed" | "unscored" | "gone" | "total", number>>;
+  lastRun: { at: string } | null;
 };
 
 export type Near = { label: string; km: number };
@@ -44,6 +56,10 @@ export type Fit = {
   nearest: Near | null;
   remote: boolean;
   passed: boolean;
+  regions: string[];
+  homeoffice: boolean;
+  reach: boolean;
+  penalty: number;
 };
 
 export type Commute = {
@@ -56,6 +72,8 @@ export type Commute = {
 export type FitOptions = {
   profiles: { slug: string; title: string }[];
   homes: { label: string; lat: number; lon: number; radius_km: number }[];
+  regions: { label: string; requires_homeoffice: boolean; penalty: number }[];
+  sources: { name: string; label: string }[];
 };
 
 export type Recommendation = "apply" | "maybe" | "no";
@@ -66,8 +84,26 @@ export type AssessmentSummary = {
   bestProfile: string | null;
   summary: string;
   at: string | null;
+  kind?: "auto" | "manual" | "sample" | null;
   stale: boolean;
 };
+
+export type Requirement = { skill: string; importance: "must" | "should" | "nice"; group: string };
+
+/** The owner's answer to a posting. */
+export type Decision = {
+  decision: "yes" | "no" | null;
+  reason: string;
+  origin: "recommended" | "missed";
+  at: string;
+  diagnosis?: Diagnosis | null;
+  verdict?: Recommendation | null;
+};
+
+/** At which stage of the pipeline a posting got stuck. */
+export type Diagnosis = { stage: string; detail: string };
+
+export type TraceEntry = { stage: string; outcome: string; score: number | null; detail: string; version: string; at: string };
 
 export type AssessmentDetail = AssessmentSummary & {
   detail: {
@@ -82,6 +118,8 @@ export type AssessmentDetail = AssessmentSummary & {
     questions: string[];
     company: string;
     missing_skills: string[];
+    requirements?: Requirement[];
+    home_office?: string;
   } | null;
   research: string;
   error: string | null;
@@ -90,6 +128,10 @@ export type AssessmentDetail = AssessmentSummary & {
 
 export type MatcherStatus = {
   configured: boolean;
+  dailyLimits?: Record<string, number>;
+  autoBySource?: Record<string, number>;
+  samplesBySource?: Record<string, number>;
+  screenedBySource?: Record<string, number>;
   dailyLimit?: number;
   manualLimit?: number;
   autoToday?: number;
@@ -100,6 +142,8 @@ export type MatcherStatus = {
 export type PostingRow = {
   key: string;
   source: string;
+  sourceLabel?: string;
+  decision?: Decision;
   id: string;
   url: string;
   title: string;
@@ -129,12 +173,42 @@ export type PostingDetail = Omit<PostingRow, "assessment"> & {
   related: PostingRow[];
   assessment?: AssessmentDetail;
   queued?: boolean;
+  facts?: Record<string, unknown>;
+  diagnosis?: Diagnosis;
+  screen?: { score: number; note: string; at: string | null };
+  trace?: TraceEntry[];
+};
+
+/** A posting as the recommendations show it: with what the AI said about it. */
+export type Card = Omit<PostingRow, "assessment"> & {
+  missing?: boolean;
+  queued?: boolean;
+  assessment?: AssessmentSummary & {
+    strengths: string[];
+    gaps: string[];
+    redFlags: string[];
+    homeOffice: string;
+    error: string | null;
+  };
+};
+
+export type WishFinding = { id: string; text: string; because: string; keys: string[]; at: string };
+
+export type Recommendations = {
+  open: Card[];
+  yes: Card[];
+  picked: Card[];
+  no: Card[];
+  findings: WishFinding[];
+  wishesFile: string;
 };
 
 export type PostingsPage = { total: number; offset: number; items: PostingRow[] };
 
 export type PostingsFilter = {
   q: string;
+  source: string;
+  verdict: "" | Recommendation | "none";
   duplicates: boolean;
   gone: boolean;
   applied: boolean;
@@ -160,6 +234,8 @@ export const postingsQuery = (filter: PostingsFilter, offset: number) =>
     queryFn: () => {
       const params: Record<string, string> = { offset: String(offset), limit: String(PAGE_SIZE) };
       if (filter.q.trim()) params.q = filter.q.trim();
+      if (filter.source) params.source = filter.source;
+      if (filter.verdict) params.verdict = filter.verdict;
       if (filter.duplicates) params.duplicates = "true";
       if (filter.gone) params.gone = "true";
       if (filter.applied) params.applied = "true";
@@ -190,21 +266,87 @@ export const requestAssessment = (key: string) => {
   return api<{ queued: boolean; position: number }>(`/api/jobsearch/postings/${source}/${id}/assess`, { method: "POST" });
 };
 
+export const recommendationsQuery = queryOptions({
+  queryKey: ["jobsearch", "recommendations"],
+  queryFn: () => api<Recommendations>("/api/jobsearch/recommendations"),
+});
+
+export const decide = (key: string, decision: "yes" | "no" | null, reason = "") => {
+  const [source, id] = key.split(":");
+  return api<{ decision: Decision; queued: boolean }>(`/api/jobsearch/postings/${source}/${id}/decision`, {
+    method: "POST",
+    json: { decision, reason },
+  });
+};
+
+export const answerFinding = (id: string, status: "accepted" | "dismissed") =>
+  api<{ id: string; status: string }>(`/api/jobsearch/findings/${encodeURIComponent(id)}`, { method: "POST", json: { status } });
+
 export type Verdicts = { apply: number; maybe: number; no: number };
+
+export type Stage = "active" | "reach" | "passed" | "screened" | "assessed" | "apply" | "yes" | "applied";
+export type StageCounts = Record<Stage | "maybe" | "no" | "open", number>;
+
+export type QualityPoint = {
+  key: string;
+  title: string;
+  prefilter: number;
+  ai: number | null;
+  recommendation: Recommendation | null;
+  kind?: string | null;
+};
+
+export type Quality = {
+  assessed: number;
+  points: QualityPoint[];
+  prefilterMean: number | null;
+  aiMean: number | null;
+  offset: number | null;
+  sameProfile: number | null;
+  hitRate: number;
+  byProfile: { slug: string; title: string; counts: Verdicts }[];
+  stale: number;
+  tokensMean: number | null;
+  listEurMean: number | null;
+  listEurTotal: number;
+};
+
+export type LearnCounts = { recommended: number; yes: number; no: number; undecided: number };
 
 export type Dashboard = {
   generatedAt: string;
   goodFit: number;
+  sources: { name: string; label: string }[];
   funnel: {
-    active: number;
-    reach: number;
-    passed: number;
-    assessed: number;
-    verdicts: Verdicts;
-    applied: number;
+    stages: Stage[];
+    bySource: Record<string, StageCounts>;
+    total: StageCounts;
     open: number;
     daysLeft: number | null;
     matcher: MatcherStatus;
+    ops: {
+      source: string;
+      collect: "server" | "pc" | null;
+      lastRun: string | null;
+      pending: number;
+      unscored: number;
+      quota: number | null;
+      used: number;
+      screenQuota: number;
+      screened: number;
+      sampleSlots: number;
+      samples: number;
+    }[];
+  };
+  learning: {
+    weeks: { week: string; bySource: Record<string, LearnCounts>; picked: Record<string, number> }[];
+    bySource: Record<
+      string,
+      LearnCounts & { picked: number; yesRate: number | null; samples: number; sampleApply: number; sampleYes: number }
+    >;
+    picked: { stage: string; count: number }[];
+    watch: number;
+    applied: number;
   };
   demand: {
     slug: string;
@@ -215,32 +357,16 @@ export type Dashboard = {
     weight: number;
     newWeek: number;
     newWeekBefore: number;
+    bySource: Record<string, { good: number; near: number }>;
   }[];
   places: {
     columns: string[];
     homes: string[];
-    rows: { slug: string; title: string; counts: Record<string, number> }[];
+    regions: string[];
+    rows: { slug: string; title: string; counts: Record<string, number>; bySource: Record<string, Record<string, number>> }[];
     commuteMedian: Record<string, number | null>;
   };
-  quality: {
-    points: { key: string; title: string; prefilter: number; ai: number | null; recommendation: Recommendation | null }[];
-    prefilterMean: number | null;
-    aiMean: number | null;
-    offset: number | null;
-    sameProfile: number | null;
-    hitRate: number;
-    byProfile: { slug: string; title: string; counts: Verdicts }[];
-    stale: number;
-    failed: number;
-    tokensMean: number | null;
-    listEurMean: number | null;
-    listEurTotal: number;
-  } | null;
-  gaps: {
-    missing: { skill: string; count: number }[];
-    wanted: { skill: string; count: number; level: number | null }[];
-    basis: number;
-  };
+  quality: (Quality & { failed: number; bySource: Record<string, Quality> }) | null;
 };
 
 export const dashboardQuery = (refresh: boolean) =>

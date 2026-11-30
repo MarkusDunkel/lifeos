@@ -23,6 +23,7 @@ import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppReviewsRouteImport } from './routes/_app/reviews'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppWorkspacesRouteImport } from './routes/_app/workspaces'
+import { Route as AppCareerSlugRouteImport } from './routes/_app/career_.$slug'
 import { Route as AppKnowledgeIndexRouteImport } from './routes/_app/knowledge/index'
 import { Route as AppKnowledgeSplatRouteImport } from './routes/_app/knowledge/$'
 import { Route as AppReviewsIndexRouteImport } from './routes/_app/reviews/index'
@@ -102,6 +103,11 @@ const AppWorkspacesRoute = AppWorkspacesRouteImport.update({
   path: '/workspaces',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCareerSlugRoute = AppCareerSlugRouteImport.update({
+  id: '/career_/$slug',
+  path: '/career/$slug',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppKnowledgeIndexRoute = AppKnowledgeIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/reviews': typeof AppReviewsRouteWithChildren
   '/settings': typeof AppSettingsRoute
   '/workspaces': typeof AppWorkspacesRouteWithChildren
+  '/career/$slug': typeof AppCareerSlugRoute
   '/knowledge/$': typeof AppKnowledgeSplatRoute
   '/reviews/$': typeof AppReviewsSplatRoute
   '/study/$subject': typeof AppStudySubjectRoute
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   '/plan': typeof AppPlanRoute
   '/settings': typeof AppSettingsRoute
   '/': typeof AppIndexRoute
+  '/career/$slug': typeof AppCareerSlugRoute
   '/knowledge/$': typeof AppKnowledgeSplatRoute
   '/reviews/$': typeof AppReviewsSplatRoute
   '/study/$subject': typeof AppStudySubjectRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/workspaces': typeof AppWorkspacesRouteWithChildren
   '/_app/': typeof AppIndexRoute
+  '/_app/career_/$slug': typeof AppCareerSlugRoute
   '/_app/knowledge/$': typeof AppKnowledgeSplatRoute
   '/_app/reviews/$': typeof AppReviewsSplatRoute
   '/_app/study/$subject': typeof AppStudySubjectRoute
@@ -235,6 +244,7 @@ export interface FileRouteTypes {
     | '/reviews'
     | '/settings'
     | '/workspaces'
+    | '/career/$slug'
     | '/knowledge/$'
     | '/reviews/$'
     | '/study/$subject'
@@ -256,6 +266,7 @@ export interface FileRouteTypes {
     | '/plan'
     | '/settings'
     | '/'
+    | '/career/$slug'
     | '/knowledge/$'
     | '/reviews/$'
     | '/study/$subject'
@@ -281,6 +292,7 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/workspaces'
     | '/_app/'
+    | '/_app/career_/$slug'
     | '/_app/knowledge/$'
     | '/_app/reviews/$'
     | '/_app/study/$subject'
@@ -396,6 +408,13 @@ declare module '@tanstack/react-router' {
       path: '/workspaces'
       fullPath: '/workspaces'
       preLoaderRoute: typeof AppWorkspacesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/career_/$slug': {
+      id: '/_app/career_/$slug'
+      path: '/career/$slug'
+      fullPath: '/career/$slug'
+      preLoaderRoute: typeof AppCareerSlugRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/knowledge/': {
@@ -519,6 +538,7 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppWorkspacesRoute: typeof AppWorkspacesRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
+  AppCareerSlugRoute: typeof AppCareerSlugRoute
   AppStudySubjectRoute: typeof AppStudySubjectRoute
   AppStudyIndexRoute: typeof AppStudyIndexRoute
 }
@@ -536,6 +556,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppWorkspacesRoute: AppWorkspacesRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
+  AppCareerSlugRoute: AppCareerSlugRoute,
   AppStudySubjectRoute: AppStudySubjectRoute,
   AppStudyIndexRoute: AppStudyIndexRoute,
 }

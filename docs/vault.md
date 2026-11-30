@@ -242,8 +242,12 @@ ready/knowledge/Studium/<Subject>/lernstand.jsonl      progress log, one line pe
 ## Career profiles
 
 ```
+ready/knowledge/Career/
+  Wishes.md            owner: what a job should offer; read by the AI stages of the job search
+  Jobs/decisions.jsonl the owner's yes/no on recommendations and picked postings, appended
 ready/knowledge/Career/Profiles/
   Overview.md          owner: profiles + weight % + status, own level per skill, generated curriculum
+  Skill-Names.yaml     owner: spellings that mean the same skill (Name: [other, …])
   Research.md          latest market research of the profile designer
   <slug>/Profile.md    one profile: direction, fit, titles, skills table (Skill | Share | Reason), history
   <slug>/review.yaml   review package (ticket of the last run)

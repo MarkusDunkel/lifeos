@@ -1,8 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Compass, MessageSquareText, RefreshCw, TriangleAlert } from "lucide-react";
+import { Compass, RefreshCw, Scale, TriangleAlert } from "lucide-react";
 import { Button, cardClass, EmptyState, Notice, pageClass, PageHeader, QueryState } from "../../components/ui";
-import { type Bucket, type CareerProfile, careerQuery, type CurriculumItem, refreshCurriculum } from "./api";
+import {
+  type Bucket,
+  type CareerProfile,
+  careerQuery,
+  type CurriculumItem,
+  type Reality,
+  type RealityProfile,
+  realityQuery,
+  refreshCurriculum,
+} from "./api";
 
 const BUCKETS: { key: Bucket; label: string; hint: string }[] = [
   { key: "now", label: "Now", hint: "important for the main profile and a big gap" },
@@ -24,7 +33,7 @@ const SHARE_STYLE = {
   edge: "text-slate-400",
 } as const;
 
-function ProfileCard({ profile, dir }: { profile: CareerProfile; dir: string }) {
+function ProfileCard({ profile, reality }: { profile: CareerProfile; reality?: RealityProfile }) {
   return (
     <div className={`${cardClass} space-y-2 p-4`}>
       <div className="flex items-start gap-2">
@@ -49,14 +58,64 @@ function ProfileCard({ profile, dir }: { profile: CareerProfile; dir: string }) 
           <TriangleAlert className="size-3.5 shrink-0" /> {p}
         </p>
       ))}
+      {reality && (
+        <p className="text-xs text-slate-500">
+          {reality.coverage === null
+            ? "No postings to compare with yet"
+            : `Covers ${Math.round(reality.coverage * 100)} % of what ${reality.evidence[reality.basis]} posting(s) ask for`}
+          {reality.open > 0 && (
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              {" "}
+              · {reality.open} {reality.hint ? "hint" : "finding"}
+              {reality.open === 1 ? "" : "s"} to review
+            </span>
+          )}
+          {reality.accepted > 0 && <span> · {reality.accepted} accepted, not sent</span>}
+        </p>
+      )}
       <Link
-        to="/reviews/$"
-        params={{ _splat: `${dir}/${profile.slug}` }}
+        to="/career/$slug"
+        params={{ slug: profile.slug }}
         className="inline-flex items-center gap-1 text-sm text-accent-700 hover:underline dark:text-accent-300"
       >
-        <MessageSquareText className="size-4" /> Review & sharpen
+        <Scale className="size-4" /> Review & sharpen
       </Link>
     </div>
+  );
+}
+
+/** The weights the owner gave the profiles against where the owner's yes actually falls. */
+function Weights({ reality }: { reality: Reality }) {
+  const answered = reality.weights.reduce((n, w) => n + w.yes, 0);
+  if (answered < reality.minPostings && reality.outside.length === 0) return null;
+  const off = reality.weights.filter((w) => w.yesShare !== null && Math.abs(w.yesShare - w.weight) >= 0.2);
+  return (
+    <section className={`${cardClass} space-y-2 p-4 text-sm`}>
+      <h2 className="font-semibold">Weights against your yes</h2>
+      {answered >= reality.minPostings && (
+        <ul className="space-y-1">
+          {reality.weights.map((w) => (
+            <li key={w.slug} className="flex flex-wrap items-baseline gap-x-3">
+              <span className="w-72 max-w-full truncate">{w.title}</span>
+              <span className="tabular-nums text-slate-600 dark:text-slate-300">
+                weight {Math.round(w.weight * 100)} % · {w.yes} yes ({w.yesShare === null ? "–" : `${Math.round(w.yesShare * 100)} %`})
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {off.length > 0 && (
+        <p className="text-amber-700 dark:text-amber-300">
+          Your yes falls differently than your weights: {off.map((w) => w.title).join(", ")}. The weights live in the overview document.
+        </p>
+      )}
+      {reality.outside.length > 0 && (
+        <p className="text-slate-600 dark:text-slate-300">
+          {reality.outside.length} posting(s) you said yes to fit none of the profiles well – a profile may be missing:{" "}
+          {reality.outside.map((o) => o.title ?? o.key).join(", ")}.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -96,6 +155,7 @@ export function CareerPage() {
     mutationFn: refreshCurriculum,
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["career"] }),
   });
+  const reality = useQuery(realityQuery).data;
   const d = overview.data;
   const rank = new Map(d?.items.map((item, i) => [item.key, i + 1]));
 
@@ -106,8 +166,9 @@ export function CareerPage() {
         title="Career"
         subtitle={
           <>
-            Job profiles are living documents: sharpen one on its review page and send the feedback – the profile
-            designer revises it. Weights, status and your own level per skill live in{" "}
+            Job profiles are living documents. "Review & sharpen" sets a profile against what the postings you said yes
+            to really ask for; findings you accept go to the profile designer. Weights, status and your own level per
+            skill live in{" "}
             <code className="text-xs">{d?.overviewFile ?? "Overview.md"}</code>; the curriculum below is calculated
             from them (weight × share × gap).
           </>
@@ -125,11 +186,12 @@ export function CareerPage() {
           <h2 className="font-semibold">Profiles</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {d.profiles.map((p) => (
-              <ProfileCard key={p.slug} profile={p} dir={d.profilesDir} />
+              <ProfileCard key={p.slug} profile={p} reality={reality?.profiles.find((x) => x.slug === p.slug)} />
             ))}
           </div>
         </section>
       )}
+      {reality && <Weights reality={reality} />}
       {d && d.warnings.length > 0 && (
         <div className="space-y-2">
           {d.warnings.map((w) => (

@@ -1,101 +1,287 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Bot, RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
-import { type Dashboard, dashboardQuery, type Verdicts } from "./api";
-import { cardClass } from "../../components/ui";
+import { type ReactNode, useState } from "react";
+import { Button, Card, KEEP_DRAWER, SectionTitle, Segmented, Stat } from "../../components/ui";
+import { type Dashboard, dashboardQuery, type LearnCounts, type Quality, type Stage, type Verdicts } from "./api";
+import { ago } from "./format";
+import { PostingDrawer, STAGE } from "./posting";
 
-// Colors by job (dataviz reference palette): one blue for magnitude, blue/orange for the two
-// compared series, status steps for the AI verdicts (always shown with their label).
-const BLUE = "bg-[#2a78d6] dark:bg-[#3987e5]";
-const ORANGE = "bg-[#eb6834] dark:bg-[#d95926]";
+// Colors by job (dataviz reference palette). Job boards are categories: each keeps its slot
+// of the categorical order wherever it appears. The AI verdicts are states (always shown
+// with their label). One blue ramp for magnitude in the heatmap.
+const SOURCE = [
+  "bg-[#257de0] dark:bg-[#338ced]",
+  "bg-[#f47230] dark:bg-[#e76624]",
+  "bg-[#00b894] dark:bg-[#00a888]",
+  "bg-[#f2a600] dark:bg-[#d28e05]",
+  "bg-[#ee7fac] dark:bg-[#e24d8b]",
+  "bg-[#008a17] dark:bg-[#0aac23]",
+  "bg-[#6a4ce2] dark:bg-[#9887ef]",
+];
+const OTHER = "bg-slate-400";
 const VERDICT: Record<keyof Verdicts, { label: string; bar: string; fill: string }> = {
   apply: { label: "apply", bar: "bg-[#0ca30c]", fill: "#0ca30c" },
   maybe: { label: "maybe", bar: "bg-[#fab219]", fill: "#fab219" },
   no: { label: "no", bar: "bg-[#a3a29d] dark:bg-[#6b6a65]", fill: "#a3a29d" },
 };
+const ANSWER = {
+  yes: { label: "your yes", bar: "bg-[#0ca30c]" },
+  no: { label: "your no", bar: "bg-[#a3a29d] dark:bg-[#6b6a65]" },
+  undecided: { label: "not answered", bar: "bg-slate-200 dark:bg-slate-700" },
+} as const;
 // sequential blue ramp, light → dark (100 … 700); index 0 = nothing
 const RAMP = ["", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"];
 
-const card = `${cardClass} space-y-3 p-4`;
-const muted = "text-xs text-slate-500";
+const STAGES: Record<Stage, [string, string]> = {
+  active: ["Online", "online now, without duplicates"],
+  reach: ["Reachable", "near a home, remote, or in a region with home office mentioned"],
+  passed: ["Pass the prefilter", "reachable and a fit at the pass mark of the source"],
+  screened: ["Prescreened", "read by the cheap model under the current profiles and wishes"],
+  assessed: ["Assessed by the AI", "the best of each source, up to its daily quota"],
+  apply: ["Recommended", "the AI says: apply"],
+  yes: ["Your yes", "recommendations you said yes to, and postings you picked"],
+  applied: ["In application", "ticket on the applications board"],
+};
+
+const muted = "text-xs text-slate-500 dark:text-slate-400";
 const pct = (v: number) => `${Math.round(v * 100)} %`;
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+type Src = { name: string; label: string; color: string };
+
+function useSources(d: Dashboard): Src[] {
+  return d.sources.map((s, i) => ({ ...s, color: SOURCE[i] ?? OTHER }));
+}
+
+function Section({ title, hint, actions, children }: { title: string; hint?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className={card}>
-      <div>
-        <h2 className="font-semibold">{title}</h2>
-        {hint && <p className={muted}>{hint}</p>}
-      </div>
+    <Card>
+      <SectionTitle hint={hint} actions={actions}>
+        {title}
+      </SectionTitle>
       {children}
-    </section>
+    </Card>
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
-    <div className="min-w-0 rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
-      <div className={muted}>{label}</div>
-      <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      {sub && <div className={muted}>{sub}</div>}
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {items.map((i) => (
+        <span key={i.label} className="inline-flex items-center gap-1.5">
+          <span className={`inline-block size-2.5 rounded-sm ${i.color}`} /> {i.label}
+        </span>
+      ))}
     </div>
   );
 }
 
 /** A horizontal bar whose length is ``value / max``; the number stays in text ink. */
-function Bar({ value, max, color = BLUE, title }: { value: number; max: number; color?: string; title?: string }) {
-  const w = max > 0 ? Math.max((100 * value) / max, value > 0 ? 1.5 : 0) : 0;
+function Bar({ value, max, color, title }: { value: number; max: number; color: string; title?: string }) {
+  const w = max > 0 ? Math.max((100 * value) / max, value > 0 ? 2 : 0) : 0;
   return (
-    <div className="h-2.5 flex-1 rounded-r bg-slate-100 dark:bg-slate-800" title={title}>
+    <div className="h-2 flex-1 rounded-r bg-slate-100 dark:bg-slate-800" title={title}>
       <div className={`h-full rounded-r ${color}`} style={{ width: `${w}%` }} />
     </div>
   );
 }
 
-function Funnel({ d }: { d: Dashboard }) {
-  const f = d.funnel;
-  const steps: [string, number, string][] = [
-    ["Active postings", f.active, "online now, without duplicates"],
-    ["Near a home or remote", f.reach, "within a home's radius or fully remote"],
-    ["Pass the prefilter", f.passed, "near/remote and fit ≥ 35"],
-    ["Assessed by the AI", f.assessed, "of the postings that pass or were requested"],
-    ["In application", f.applied, "ticket on the applications board"],
-  ];
-  const m = f.matcher;
+/** Segments side by side with a 2px gap; each keeps the color of its entity. */
+function Stack({ parts, total, height = "h-2.5" }: { parts: { key: string; value: number; color: string; title: string }[]; total: number; height?: string }) {
   return (
-    <Section title="Funnel" hint="From all postings to the ones worth your time.">
-      <ul className="space-y-1.5">
-        {steps.map(([label, value, hint]) => (
-          <li key={label} className="flex items-center gap-3 text-sm" title={hint}>
-            <span className="w-44 shrink-0">{label}</span>
-            <Bar value={value} max={f.active} title={`${label}: ${value}`} />
-            <span className="w-14 shrink-0 text-right tabular-nums">{value}</span>
-          </li>
-        ))}
-      </ul>
-      {f.assessed > 0 && (
-        <div className="space-y-1">
-          <div className={muted}>AI verdicts of the {f.assessed} assessed postings</div>
-          <VerdictBar v={f.verdicts} />
-        </div>
+    <div className={`flex ${height} flex-1 gap-0.5 overflow-hidden rounded-r bg-slate-100 dark:bg-slate-800`}>
+      {parts.map(
+        (p) =>
+          p.value > 0 && (
+            <div key={p.key} className={`h-full ${p.color}`} style={{ width: `${(100 * p.value) / Math.max(total, 1)}%` }} title={p.title} />
+          ),
       )}
+    </div>
+  );
+}
+
+function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
+  const f = d.funnel;
+  return (
+    <Section
+      title="Funnel"
+      hint="From everything online to what is worth your time – per job board. The bars compare a board with itself only: boards publish differently and are not ranked against each other."
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-slate-500">
+              <th className="py-1 pr-3 font-normal" />
+              {sources.map((s) => (
+                <th key={s.name} className="min-w-36 px-2 py-1 font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                    <span className={`inline-block size-2.5 rounded-sm ${s.color}`} /> {s.label}
+                  </span>
+                </th>
+              ))}
+              <th className="px-2 py-1 text-right font-medium">All</th>
+            </tr>
+          </thead>
+          <tbody>
+            {f.stages.map((stage) => (
+              <tr key={stage} title={STAGES[stage][1]} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="py-1.5 pr-3 whitespace-nowrap">{STAGES[stage][0]}</td>
+                {sources.map((s) => {
+                  const c = f.bySource[s.name];
+                  const value = c?.[stage] ?? 0;
+                  return (
+                    <td key={s.name} className="px-2 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-12 shrink-0 text-right tabular-nums">{value}</span>
+                        <Bar value={value} max={c?.active ?? 0} color={s.color} title={`${s.label} · ${STAGES[stage][0]}: ${value} of ${c?.active ?? 0} online`} />
+                      </div>
+                    </td>
+                  );
+                })}
+                <td className="px-2 py-1.5 text-right tabular-nums">{f.total[stage]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs text-slate-600 dark:text-slate-300">
+          <thead>
+            <tr className="text-left text-slate-500">
+              <th className="py-1 pr-3 font-normal">Today</th>
+              <th className="px-2 font-normal">Collected</th>
+              <th className="px-2 font-normal">Waiting</th>
+              <th className="px-2 font-normal">Prescreened</th>
+              <th className="px-2 font-normal">Assessed / quota</th>
+              <th className="px-2 font-normal">of which samples</th>
+            </tr>
+          </thead>
+          <tbody>
+            {f.ops.map((o) => {
+              const s = sources.find((x) => x.name === o.source);
+              return (
+                <tr key={o.source} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="py-1 pr-3 font-medium whitespace-nowrap">{s?.label ?? o.source}</td>
+                  <td className="px-2 whitespace-nowrap">
+                    {o.lastRun ? ago(o.lastRun) : "never"} · {o.collect === "pc" ? "from your PC" : "by the server"}
+                  </td>
+                  <td className="px-2 tabular-nums">
+                    {o.pending > 0 ? `${o.pending} to fetch` : ""}
+                    {o.pending > 0 && o.unscored > 0 ? " · " : ""}
+                    {o.unscored > 0 ? `${o.unscored} to score` : ""}
+                    {o.pending + o.unscored === 0 && "–"}
+                  </td>
+                  <td className="px-2 tabular-nums">{o.screenQuota ? `${o.screened} / ${o.screenQuota}` : "off"}</td>
+                  <td className="px-2 tabular-nums">{o.quota === null ? `${o.used} (shared limit)` : `${o.used} / ${o.quota}`}</td>
+                  <td className="px-2 tabular-nums">{o.sampleSlots ? `${o.samples} / ${o.sampleSlots}` : "–"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <p className={muted}>
-        {f.open > 0 ? (
-          <>
-            {f.open} prefiltered postings not assessed yet
-            {f.daysLeft !== null && <> · about {f.daysLeft} day(s) at {m.dailyLimit} per day</>}
-          </>
-        ) : (
-          "Every posting that passes the prefilter is assessed."
-        )}
-        {m.configured && (
-          <>
-            {" "}
-            · AI today: {m.autoToday}/{m.dailyLimit} automatic, {m.manualToday}/{m.manualLimit} on request
-          </>
-        )}
+        {f.open > 0 ? `${f.open} prefiltered postings are not assessed yet.` : "Every posting that passes the prefilter is assessed."} Quotas are
+        yours to shift (agents/job-matcher.md): what a board does not use lapses, it is not handed to another board.
       </p>
+    </Section>
+  );
+}
+
+function AnswerBar({ c }: { c: LearnCounts }) {
+  const total = c.yes + c.no + c.undecided;
+  return (
+    <Stack
+      total={total}
+      parts={(["yes", "no", "undecided"] as const).map((k) => ({ key: k, value: c[k], color: ANSWER[k].bar, title: `${ANSWER[k].label}: ${c[k]}` }))}
+    />
+  );
+}
+
+function Learning({ d, sources }: { d: Dashboard; sources: Src[] }) {
+  const l = d.learning;
+  const anything = sources.some((s) => (l.bySource[s.name]?.recommended ?? 0) > 0) || l.picked.length > 0;
+  const maxPicked = Math.max(1, ...l.picked.map((p) => p.count));
+  const maxWeek = Math.max(1, ...l.weeks.flatMap((w) => sources.map((s) => w.bySource[s.name]?.recommended ?? 0)));
+  // from the first week with a recommendation on
+  const first = l.weeks.findIndex((w) => sources.some((s) => (w.bySource[s.name]?.recommended ?? 0) > 0));
+  const weeks = l.weeks.slice(Math.max(first, 0));
+  return (
+    <Section
+      title="Learning curve"
+      hint="Is the AI getting better at picking for you? Of what it recommended, how much you said yes to – and what you had to find yourself."
+    >
+      {!anything && <p className="text-sm text-slate-500">No answers yet. Review the recommendations – this fills as you say yes and no.</p>}
+      {anything && (
+        <>
+          <Legend items={(["yes", "no", "undecided"] as const).map((k) => ({ label: ANSWER[k].label, color: ANSWER[k].bar }))} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            {sources.map((s) => {
+              const c = l.bySource[s.name];
+              if (!c || (c.recommended === 0 && c.picked === 0 && c.samples === 0)) return null;
+              return (
+                <div key={s.name} className="space-y-2 rounded-lg border border-slate-100 p-3 dark:border-slate-800">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+                      <span className={`inline-block size-2.5 rounded-sm ${s.color}`} /> {s.label}
+                    </span>
+                    <span className={muted}>
+                      {c.recommended} recommended · {c.picked} picked by you
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Stat
+                      label="Yes rate"
+                      value={c.yesRate === null ? "–" : pct(c.yesRate)}
+                      sub={`${c.yes} yes · ${c.no} no · ${c.undecided} open`}
+                      title="Of the recommendations you answered, the share you said yes to"
+                    />
+                    <Stat
+                      label="Samples below the cut"
+                      value={c.samples ? `${c.sampleApply} / ${c.samples}` : "–"}
+                      sub={c.samples ? `recommended · ${c.sampleYes} your yes` : "none assessed yet"}
+                      title="Postings the pipeline would not have chosen, assessed anyway: hits here mean the stages before lose good postings"
+                    />
+                  </div>
+                  <ul className="space-y-1">
+                    {weeks.map((w) => {
+                      const wc = w.bySource[s.name] ?? { recommended: 0, yes: 0, no: 0, undecided: 0 };
+                      return (
+                        <li key={w.week} className="flex items-center gap-2 text-xs">
+                          <span className="w-16 shrink-0 text-slate-500 tabular-nums">{new Date(w.week).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                          <div className="flex-1">
+                            <div style={{ width: `${(100 * wc.recommended) / maxWeek}%` }} className="flex min-w-0">
+                              {wc.recommended > 0 && <AnswerBar c={wc} />}
+                            </div>
+                          </div>
+                          <span className="w-6 shrink-0 text-right tabular-nums">{wc.recommended || ""}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className={muted}>Recommendations per week (week starting)</div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium">Picked by you: where the pipeline lost them</div>
+              {l.picked.length === 0 && <p className={muted}>Nothing picked from the catalogue yet.</p>}
+              {l.picked.map((p) => (
+                <div key={p.stage} className="flex items-center gap-2 text-sm">
+                  <span className="w-56 shrink-0 truncate">{STAGE[p.stage] ?? p.stage}</span>
+                  <Bar value={p.count} max={maxPicked} color="bg-slate-500 dark:bg-slate-400" title={`${STAGE[p.stage] ?? p.stage}: ${p.count}`} />
+                  <span className="w-6 text-right text-xs tabular-nums">{p.count}</span>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2 self-start">
+              <Stat label="Watch list" value={l.watch} sub="yes, not applied yet" />
+              <Stat label="In application" value={l.applied} sub="tickets started" />
+            </div>
+          </div>
+        </>
+      )}
     </Section>
   );
 }
@@ -104,18 +290,12 @@ function Funnel({ d }: { d: Dashboard }) {
 function VerdictBar({ v }: { v: Verdicts }) {
   const total = v.apply + v.maybe + v.no;
   if (!total) return null;
+  const keys = Object.keys(VERDICT) as (keyof Verdicts)[];
   return (
     <div className="space-y-1">
-      <div className="flex h-3 gap-0.5 overflow-hidden rounded">
-        {(Object.keys(VERDICT) as (keyof Verdicts)[]).map(
-          (k) =>
-            v[k] > 0 && (
-              <div key={k} className={VERDICT[k].bar} style={{ width: `${(100 * v[k]) / total}%` }} title={`${k}: ${v[k]}`} />
-            ),
-        )}
-      </div>
+      <Stack total={total} height="h-3" parts={keys.map((k) => ({ key: k, value: v[k], color: VERDICT[k].bar, title: `${k}: ${v[k]}` }))} />
       <div className="flex flex-wrap gap-3 text-xs">
-        {(Object.keys(VERDICT) as (keyof Verdicts)[]).map((k) => (
+        {keys.map((k) => (
           <span key={k} className="inline-flex items-center gap-1">
             <span className={`inline-block size-2.5 rounded-sm ${VERDICT[k].bar}`} />
             {VERDICT[k].label} <span className="tabular-nums text-slate-500">{v[k]}</span>
@@ -135,19 +315,18 @@ function Trend({ now, before }: { now: number; before: number }) {
   );
 }
 
-function Demand({ d }: { d: Dashboard }) {
+function Demand({ d, sources }: { d: Dashboard; sources: Src[] }) {
   const max = Math.max(...d.demand.map((p) => Math.max(p.share, p.weight)), 0.01);
+  const total = d.demand.reduce((n, p) => n + p.good, 0);
   return (
     <Section
       title="Demand per profile"
-      hint={`Postings with a fit ≥ ${d.goodFit} to the profile (all of Austria). Market share next to the weight you gave the profile.`}
+      hint={`Postings with a prefilter fit ≥ ${d.goodFit} to the profile, by job board. The bar is the profile's share of these postings; the mark is the weight you gave the profile.`}
     >
-      <div className="flex flex-wrap gap-4 text-xs">
-        <span className="inline-flex items-center gap-1">
-          <span className={`inline-block size-2.5 rounded-sm ${BLUE}`} /> market share
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className={`inline-block size-2.5 rounded-sm ${ORANGE}`} /> your weight
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <Legend items={sources.map((s) => ({ label: s.label, color: s.color }))} />
+        <span className="inline-flex items-center gap-1.5 text-xs">
+          <span className="inline-block h-3 w-0.5 bg-slate-900 dark:bg-slate-100" /> your weight
         </span>
       </div>
       <ul className="space-y-3">
@@ -156,16 +335,35 @@ function Demand({ d }: { d: Dashboard }) {
             <div className="flex flex-wrap items-baseline gap-x-3">
               <span className="font-medium">{p.title}</span>
               <span className={muted}>
-                {p.good} postings · {p.near} near you · new 7 days <Trend now={p.newWeek} before={p.newWeekBefore} />
+                {sources
+                  .filter((s) => (p.bySource[s.name]?.good ?? 0) > 0)
+                  .map((s) => `${s.label} ${p.bySource[s.name].good} (${p.bySource[s.name].near} reachable)`)
+                  .join(" · ") || "no postings"}{" "}
+                · new 7 days <Trend now={p.newWeek} before={p.newWeekBefore} />
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <Bar value={p.share} max={max} title={`market share ${pct(p.share)}`} />
-              <span className="w-12 text-right text-xs tabular-nums">{pct(p.share)}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Bar value={p.weight} max={max} color={ORANGE} title={`your weight ${pct(p.weight)}`} />
-              <span className="w-12 text-right text-xs tabular-nums">{pct(p.weight)}</span>
+              <div className="relative flex-1">
+                <div style={{ width: `${(100 * p.share) / max}%` }} className="flex">
+                  <Stack
+                    total={p.good}
+                    parts={sources.map((s) => ({
+                      key: s.name,
+                      value: p.bySource[s.name]?.good ?? 0,
+                      color: s.color,
+                      title: `${s.label}: ${p.bySource[s.name]?.good ?? 0} of ${total} good postings`,
+                    }))}
+                  />
+                </div>
+                <div
+                  className="absolute -top-1 h-4.5 w-0.5 bg-slate-900 dark:bg-slate-100"
+                  style={{ left: `${(100 * p.weight) / max}%` }}
+                  title={`your weight ${pct(p.weight)}`}
+                />
+              </div>
+              <span className="w-28 shrink-0 text-right text-xs tabular-nums">
+                {pct(p.share)} <span className="text-slate-400">· weight {pct(p.weight)}</span>
+              </span>
             </div>
           </li>
         ))}
@@ -174,23 +372,25 @@ function Demand({ d }: { d: Dashboard }) {
   );
 }
 
-function Places({ d }: { d: Dashboard }) {
-  const { columns, homes, rows, commuteMedian } = d.places;
+function Places({ d, sources }: { d: Dashboard; sources: Src[] }) {
+  const { columns, homes, regions, rows, commuteMedian } = d.places;
   const max = Math.max(1, ...rows.flatMap((r) => columns.map((c) => r.counts[c] ?? 0)));
   const step = (v: number) => (v <= 0 ? 0 : Math.min(RAMP.length - 1, 1 + Math.floor(((RAMP.length - 2) * v) / max)));
   return (
     <Section
       title="Profile × place"
-      hint={`Postings with a fit ≥ ${d.goodFit}. Your homes and remote first, then the most frequent cities beyond your homes.`}
+      hint={`Postings with a prefilter fit ≥ ${d.goodFit}. Your homes, the regions that count with home office, and remote first; then the most frequent cities out of reach. The strip under a number shows which boards the postings come from.`}
     >
+      <Legend items={sources.map((s) => ({ label: s.label, color: s.color }))} />
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-0.5 text-xs">
           <thead>
             <tr>
               <th className="text-left font-normal text-slate-500" />
               {columns.map((c) => (
-                <th key={c} className={`px-1 text-center font-medium ${homes.includes(c) ? "" : "text-slate-500"}`}>
+                <th key={c} className={`px-1 text-center font-medium ${homes.includes(c) || regions.includes(c) ? "" : "text-slate-500"}`}>
                   {c}
+                  {regions.includes(c) && <div className="font-normal text-slate-400">with home office</div>}
                 </th>
               ))}
             </tr>
@@ -204,14 +404,21 @@ function Places({ d }: { d: Dashboard }) {
                 {columns.map((c) => {
                   const v = r.counts[c] ?? 0;
                   const s = step(v);
+                  const split = r.bySource[c] ?? {};
+                  const names = sources.filter((x) => (split[x.name] ?? 0) > 0);
                   return (
-                    <td
-                      key={c}
-                      className={`h-8 min-w-12 rounded text-center tabular-nums ${s === 0 ? "text-slate-400" : s >= 4 ? "text-white" : "text-slate-900"}`}
-                      style={{ background: s ? RAMP[s] : undefined }}
-                      title={`${r.title} · ${c}: ${v}`}
-                    >
-                      {v}
+                    <td key={c} className="min-w-14 p-0 align-top" title={`${r.title} · ${c}: ${names.map((x) => `${x.label} ${split[x.name]}`).join(", ") || "0"}`}>
+                      <div
+                        className={`flex h-7 items-center justify-center rounded-t tabular-nums ${s === 0 ? "text-slate-400" : s >= 4 ? "text-white" : "text-slate-900"}`}
+                        style={{ background: s ? RAMP[s] : undefined }}
+                      >
+                        {v}
+                      </div>
+                      <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-b">
+                        {names.map((x) => (
+                          <div key={x.name} className={x.color} style={{ width: `${(100 * (split[x.name] ?? 0)) / Math.max(v, 1)}%` }} />
+                        ))}
+                      </div>
                     </td>
                   );
                 })}
@@ -232,13 +439,13 @@ function Places({ d }: { d: Dashboard }) {
   );
 }
 
-function Calibration({ points }: { points: NonNullable<Dashboard["quality"]>["points"] }) {
-  const size = 220;
+function Calibration({ points, selected, onSelect }: { points: Quality["points"]; selected: string | null; onSelect: (key: string) => void }) {
+  const size = 240;
   const pad = 28;
   const x = (v: number) => pad + ((size - pad - 8) * v) / 100;
   const y = (v: number) => size - pad - ((size - pad - 8) * v) / 100;
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-64" role="img" aria-label="Prefilter fit against AI fit">
+    <svg viewBox={`0 0 ${size} ${size}`} className="w-full max-w-72" role="img" aria-label="Prefilter fit against AI fit" {...KEEP_DRAWER}>
       {[0, 50, 100].map((t) => (
         <g key={t} className="text-slate-300 dark:text-slate-700">
           <line x1={x(0)} x2={x(100)} y1={y(t)} y2={y(t)} stroke="currentColor" strokeWidth={0.5} />
@@ -257,17 +464,19 @@ function Calibration({ points }: { points: NonNullable<Dashboard["quality"]>["po
       {points
         .filter((p) => p.ai !== null)
         .map((p) => (
-          <circle
-            key={p.key}
-            cx={x(p.prefilter)}
-            cy={y(p.ai ?? 0)}
-            r={4.5}
-            fill={p.recommendation ? VERDICT[p.recommendation].fill : "#a3a29d"}
-            className="stroke-white dark:stroke-slate-950"
-            strokeWidth={2}
-          >
-            <title>{`${p.title}: prefilter ${p.prefilter}, AI ${p.ai} (${p.recommendation})`}</title>
-          </circle>
+          <g key={p.key} className="cursor-pointer" onClick={() => onSelect(p.key)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && onSelect(p.key)}>
+            <circle cx={x(p.prefilter)} cy={y(p.ai ?? 0)} r={9} fill="transparent" />
+            <circle
+              cx={x(p.prefilter)}
+              cy={y(p.ai ?? 0)}
+              r={p.key === selected ? 6.5 : 4.5}
+              fill={p.recommendation ? VERDICT[p.recommendation].fill : "#a3a29d"}
+              className={p.key === selected ? "stroke-slate-900 dark:stroke-white" : "stroke-white dark:stroke-slate-950"}
+              strokeWidth={2}
+            >
+              <title>{`${p.title}: prefilter ${p.prefilter}, AI ${p.ai} (${p.recommendation})${p.kind === "sample" ? " · sample" : ""} – click to open`}</title>
+            </circle>
+          </g>
         ))}
       <text x={x(50)} y={size - 2} textAnchor="middle" className="fill-slate-500 text-[8px]">
         prefilter fit
@@ -279,41 +488,54 @@ function Calibration({ points }: { points: NonNullable<Dashboard["quality"]>["po
   );
 }
 
-function Quality({ d }: { d: Dashboard }) {
-  const q = d.quality;
-  if (!q) {
+function QualityView({ d, sources }: { d: Dashboard; sources: Src[] }) {
+  const all = d.quality;
+  const withData = sources.filter((s) => all?.bySource[s.name]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!all || withData.length === 0) {
     return (
       <Section title="AI assessment">
         <p className="text-sm text-slate-500">No assessments yet – the matcher runs every 10 minutes.</p>
       </Section>
     );
   }
+  const source = withData.find((s) => s.name === picked) ?? withData[0];
+  const q = all.bySource[source.name];
   const offset = q.offset ?? 0;
   return (
-    <Section title="AI assessment" hint="How the AI judges the prefiltered postings, and how well the rule prefilter predicts it.">
+    <Section
+      title="AI assessment"
+      hint="How the AI judges the prefiltered postings of one job board, and how well the rule prefilter predicts it. Click a point to open the posting."
+      actions={
+        withData.length > 1 && (
+          <Segmented size="sm" label="Job board" value={source.name} onChange={setPicked} options={withData.map((s) => ({ id: s.name, label: s.label }))} />
+        )
+      }
+    >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Tile label="Worth a look" value={pct(q.hitRate)} sub="apply or maybe" />
-        <Tile label="Same best profile" value={q.sameProfile === null ? "–" : pct(q.sameProfile)} sub="prefilter = AI" />
-        <Tile
+        <Stat label="Worth a look" value={pct(q.hitRate)} sub={`apply or maybe · ${q.assessed} assessed`} />
+        <Stat label="Same best profile" value={q.sameProfile === null ? "–" : pct(q.sameProfile)} sub="prefilter = AI" />
+        <Stat
           label="Prefilter vs. AI"
           value={`${offset > 0 ? "+" : ""}${Math.round(offset)}`}
           sub={`Ø ${Math.round(q.prefilterMean ?? 0)} vs. ${Math.round(q.aiMean ?? 0)} points`}
         />
-        <Tile
+        <Stat
           label="Per assessment"
           value={q.tokensMean ? `${Math.round(q.tokensMean / 1000)}k` : "–"}
           sub={q.listEurMean !== null ? `tokens · ≈ ${q.listEurMean.toFixed(2)} € API price` : "tokens"}
         />
       </div>
-      <div className="grid items-start gap-4 sm:grid-cols-[16rem_1fr]">
-        <Calibration points={q.points} />
+      <div className="grid items-start gap-4 sm:grid-cols-[18rem_1fr]">
+        <Calibration points={q.points} selected={open} onSelect={setOpen} />
         <div className="space-y-3 text-sm">
           <p className="text-slate-600 dark:text-slate-300">
             {offset >= 15
-              ? `The prefilter rates postings about ${Math.round(offset)} points higher than the AI: it overestimates. Points below the dashed line are postings the AI likes less than the rules.`
+              ? `On ${source.label} the prefilter rates postings about ${Math.round(offset)} points higher than the AI: it overestimates. Points below the dashed line are postings the AI likes less than the rules.`
               : offset <= -15
-                ? `The AI rates postings about ${Math.round(-offset)} points higher than the prefilter: the prefilter may be too strict.`
-                : "Prefilter and AI agree on average."}
+                ? `On ${source.label} the AI rates postings about ${Math.round(-offset)} points higher than the prefilter: the prefilter may be too strict.`
+                : `On ${source.label} prefilter and AI agree on average.`}
           </p>
           <div className="space-y-2">
             <div className={muted}>Verdict by best profile</div>
@@ -324,69 +546,16 @@ function Quality({ d }: { d: Dashboard }) {
               </div>
             ))}
           </div>
-          {(q.stale > 0 || q.failed > 0) && (
+          {(q.stale > 0 || all.failed > 0) && (
             <p className={muted}>
               {q.stale > 0 && `${q.stale} outdated (profiles changed since) `}
-              {q.failed > 0 && `· ${q.failed} failed`}
+              {all.failed > 0 && `· ${all.failed} failed (all boards)`}
             </p>
           )}
-          <p className={muted}>API value of all assessments so far: ≈ {q.listEurTotal.toFixed(2)} € (paid by the subscription)</p>
+          <p className={muted}>API value of the assessments of this board so far: ≈ {q.listEurTotal.toFixed(2)} € (paid by the subscription)</p>
         </div>
       </div>
-    </Section>
-  );
-}
-
-function Gaps({ d }: { d: Dashboard }) {
-  const g = d.gaps;
-  const maxMissing = Math.max(1, ...g.missing.map((m) => m.count));
-  const maxWanted = Math.max(1, ...g.wanted.map((m) => m.count));
-  const levelStyle = (l: number | null) =>
-    l === null
-      ? "text-slate-400"
-      : l <= 1
-        ? "rounded bg-red-50 px-1 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-        : "text-slate-600 dark:text-slate-300";
-  return (
-    <Section title="Gaps by the market" hint="What the postings ask for, next to your own level from the career overview.">
-      <div className="grid gap-6 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <div className="text-sm font-medium">Skills in your fitting postings near you</div>
-          <div className={muted}>{g.basis} postings with a fit ≥ {d.goodFit}; your level 0–3 (red: 0–1)</div>
-          {g.wanted.map((w) => (
-            <div key={w.skill} className="flex items-center gap-2 text-sm">
-              <span className="w-32 shrink-0 truncate" title={w.skill}>
-                {w.skill}
-              </span>
-              <Bar value={w.count} max={maxWanted} title={`${w.skill}: ${w.count} postings`} />
-              <span className="w-8 text-right text-xs tabular-nums">{w.count}</span>
-              <span className={`w-10 text-center text-xs ${levelStyle(w.level)}`} title="your level">
-                {w.level ?? "?"}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="space-y-1.5">
-          <div className="text-sm font-medium">Named missing by the AI</div>
-          <div className={muted}>Skills postings stress that none of your profiles lists</div>
-          {g.missing.length === 0 && <p className="text-sm text-slate-500">Nothing yet.</p>}
-          {g.missing.map((m) => (
-            <div key={m.skill} className="flex items-center gap-2 text-sm">
-              <span className="w-40 shrink-0 truncate" title={m.skill}>
-                {m.skill}
-              </span>
-              <Bar value={m.count} max={maxMissing} title={`${m.skill}: ${m.count} assessments`} />
-              <span className="w-8 text-right text-xs tabular-nums">{m.count}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <p className={muted}>
-        Skills without a level (?) are not in your overview yet.{" "}
-        <Link to="/career" className="text-accent-700 hover:underline dark:text-accent-300">
-          Open the career page
-        </Link>
-      </p>
+      {open && <PostingDrawer postingKey={open} onClose={() => setOpen(null)} />}
     </Section>
   );
 }
@@ -397,23 +566,25 @@ export function DashboardView() {
   const d = dashboard.data;
   if (dashboard.error) return <p className="text-sm text-red-600">{dashboard.error.message}</p>;
   if (!d) return <p className="text-sm text-slate-400">Calculating…</p>;
+  return <Sections d={d} onRefresh={() => queryClient.fetchQuery(dashboardQuery(true)).then((fresh) => queryClient.setQueryData(dashboardQuery(false).queryKey, fresh))} />;
+}
+
+function Sections({ d, onRefresh }: { d: Dashboard; onRefresh: () => void }) {
+  const sources = useSources(d);
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Bot className="size-4" />
         <span className="flex-1">As of {new Date(d.generatedAt).toLocaleString()}</span>
-        <button
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-          onClick={() => queryClient.fetchQuery(dashboardQuery(true)).then((fresh) => queryClient.setQueryData(dashboardQuery(false).queryKey, fresh))}
-        >
-          <RefreshCw className="size-3.5" /> Recalculate
-        </button>
+        <Button size="sm" icon={RefreshCw} onClick={onRefresh}>
+          Recalculate
+        </Button>
       </div>
-      <Funnel d={d} />
-      <Quality d={d} />
-      <Demand d={d} />
-      <Places d={d} />
-      <Gaps d={d} />
+      <Funnel d={d} sources={sources} />
+      <Learning d={d} sources={sources} />
+      <QualityView d={d} sources={sources} />
+      <Demand d={d} sources={sources} />
+      <Places d={d} sources={sources} />
     </div>
   );
 }

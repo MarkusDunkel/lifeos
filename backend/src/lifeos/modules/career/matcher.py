@@ -68,6 +68,7 @@ STATE_FILE = f"{ROOT}/matcher.json"  # runs per day
 PER_TICK = 3  # assessments per worker round, so a round stays short
 SCREEN_BATCH = 10  # postings per prescreen call
 SCREEN_CALLS = 2  # prescreen calls per worker round
+SKILLS_PER_TICK = 4  # older assessments whose skills are read per round
 SAMPLE_BELOW = 15  # sample postings up to this many points under the pass mark
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}
 IMPORTANCE = {"must": 3, "should": 2, "nice": 1}
@@ -813,8 +814,10 @@ class Matcher:
                 state: dict[str, Any]) -> list[str]:  # fmt: skip
         events: list[str] = []
         try:
-            key = self.without_requirements()
-            if key:
+            for _ in range(SKILLS_PER_TICK):
+                key = self.without_requirements()
+                if not key:
+                    break
                 self.requirements(key, agent, model("skills"))
                 events.append(f"skills of {key}")
         except Exception as exc:

@@ -38,14 +38,15 @@ Browser / PWA ──HTTPS── web (FastAPI + static React build) ──┐
   image (see below). Planned: more connector syncs and Claude agents.
 - **SQLite**: the knowledge search index lives in memory and is rebuilt from the files.
   The one database on disk is `.lifeos/lifeos.db` (`lifeos.core.db`) for bulk machine data
-  that files cannot carry well, so far the job market pool. Each module owns tables with
+  that files cannot carry well, so far the pool of job postings with its assessments. Each module owns tables with
   its prefix and brings its schema as numbered steps (`schema_versions`); WAL mode lets web
   and worker share it. Unlike a cache it is **not reproducible** (offline postings cannot be
-  fetched again), so it belongs in a backup of `.lifeos/`.
+  fetched again); the worker job `db-backup` copies it nightly to `.lifeos/backup/`
+  (`LIFEOS_JOBS_BACKUP_AT`, seven copies kept).
 - **Extensions** (`lifeos.core.extensions`): code outside this public repository, listed in
   `LIFEOS_EXTENSIONS` as `module:callable` and mounted read-only at `/private`
   (`LIFEOS_PRIVATE`, default `../private`; the deployer pulls its checkout on every deploy).
-  An extension can add market sources. A broken one is logged and skipped.
+  An extension can add job sources. A broken one is logged and skipped.
 
 ## Vault sync
 
@@ -268,7 +269,7 @@ the user's PC** (`lifeos jobsearch import`) and sends postings to the server:
 
 The import routes accept `Authorization: Bearer <LIFEOS_JOBSEARCH_IMPORT_TOKEN>` (and only
 they do); the PC reads `LIFEOS_JOBSEARCH_SERVER_URL` and the same token. The server keeps
-postings and their state in `.lifeos/jobsearch/` (not versioned). An interrupted import
+the postings in the pool (see below). An interrupted import
 continues on the next run because the server knows what it already has. Network trouble
 and a restarting server (502–504) are retried with growing pauses; a refusal is not.
 
@@ -288,41 +289,52 @@ is complete; otherwise it asks with a notification (Import now / In 1 hour / Not
 result. If devjobs.at refuses the importer it stops for the day. Log and state live in
 `%LOCALAPPDATA%\LifeOS\jobsearch`. `uninstall-autostart` removes the task.
 
-The **Jobs** page of the web app shows the import status and the postings (search, new
-since, duplicates and offline postings on request, details with the full text).
+## Job pipeline: sources, one pool, the AI stages
 
-## Job market pool
+Every job board is a **source** (`modules/jobsearch/source.py`) and feeds the same pool; a
+source only differs in how it is collected and in the preparation its postings need:
 
-Boards that carry everything (not just one field) are collected for **market analysis**,
-and their promising postings join the job search (`modules/market/`). The boards are
-market sources from extensions (`MarketSource`: `listing()` → ids with last change,
-`fetch(id)` → posting and facts such as job level, home office, agency, company size).
+- `collect`: `pc` – an importer pushes the postings (devjobs.at, above) – or `server` – the
+  worker lists and fetches them itself (`JobSource.listing()` → ids with last change,
+  `fetch(id)` → posting and facts such as job level, home office, agency). Server sources
+  come from extensions (`Extension.job_sources`); the app itself stays source-neutral,
+- `steps`: preparation steps by name – `geocode` (coordinates for place names, OpenStreetMap
+  Nominatim, each place once, cached in `job_geo`) and `skills_from_text` (the skill list
+  from the text, with a vocabulary of the skill lists other sources publish plus the
+  profiles' terms).
 
-Worker job `market-import` (every `LIFEOS_MARKET_IMPORT_INTERVAL` seconds) runs one round:
+**Sources are never compared with each other.** They publish postings of different
+maturity, so their scores are not calibrated against each other: the source label stays on
+a posting to the very end (catalogue, assessment, decision, dashboard), postings are ranked
+within their source only, and each source has its own daily quota for the AI stages
+(`agents/job-matcher.md`). An unused quota lapses; it is not handed to another source. The
+only logic across sources is duplicate detection (the preferred board leads).
 
-1. **list** every 6 h: new ids are added, ids that disappeared get `gone_at` (rows stay,
-   they are the market's history); an empty listing is refused,
-2. **fetch** the newest unfetched postings, paced by the source's `min_delay`, for at most
-   `LIFEOS_MARKET_FETCH_BUDGET` seconds, so the other jobs run in between; a failed posting
-   is tried again in later rounds (three times), a gone one is marked, a refusal (403, 429,
-   robots.txt) stops the source for the round,
-3. **triage**: missing coordinates from OpenStreetMap Nominatim (one request a second,
-   each place once: cached in `market_geo`), skills from the text with a vocabulary of the curated board's skill lists
-   and the profiles' terms (`modules/market/skills.py`), then the prefilter fit against
-   **all** profiles; rescored when profiles, homes or vocabulary change,
-4. **promote**: reachable postings with a fit from `LIFEOS_MARKET_PROMOTE_FIT` (default 25,
-   below the prefilter's pass mark: missing a good posting costs more than a weak one) go
-   to the job search through `JobStore.diff`/`add`, as `source:id` like any import; postings
-   that go offline or are rejected leave it again. A promotion sticks when profiles change.
+**The pool** (`modules/jobsearch/store.py`, tables `job_…` in `lifeos.db`): one row per
+posting with its life (`first_seen`, `gone_at`; kept for a year after going offline), the
+posting as JSON, the source's facts, duplicate links, the prefilter result, the prescreen
+score and the application ticket. Beside it `job_assessments`, `job_trace` (what the AI
+stages and the owner decided, with the version of the inputs), `job_runs`, `job_findings`
+and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier versions
+(`.lifeos/jobsearch/index.json`, `postings/`, `assessments/`) into it.
 
-The owner can add a posting by hand or reject one (`POST /api/market/postings/{source}/{id}/decision`).
-`GET /api/market/stats` analyses the online postings (regions, levels, home office,
-agencies, salaries, skills, titles, employers, fit per profile, how many are only on this
-board). The **Market** tab of the Jobs page shows both.
+**Stages**, the same for every posting:
 
-**AI quota per board.** `daily_quota` in `agents/job-matcher.md` (e.g. `{devjobs: 15,
-other-board: 5}`) gives each board its own share of the automatic assessments, ranked within
-the board; an unused share lapses. Without it, `daily_limit` is shared.
+1. **collect** – pushed by an importer or fetched by the worker job `job-collect` (every
+   `LIFEOS_JOBS_COLLECT_INTERVAL` seconds: list every 6 h, fetch the newest unfetched
+   postings paced by the source's `min_delay` for at most `LIFEOS_JOBS_FETCH_BUDGET`
+   seconds; a refusal stops the source for the round, an empty listing is refused),
+2. **prepare and prefilter** – the source's steps, then the rule prefilter against all
+   active profiles (below); rescored when profiles, homes, regions or vocabulary change,
+3. **prescreen** (optional, `screen_quota` per source and day) – a cheap model scores the
+   best prefiltered postings of a source from title and opening text,
+4. **assessment** – the best of each source up to its `daily_quota`; `sample_slots` of the
+   quota go to postings *below* the cut, so the pipeline also learns what it loses,
+5. **review** – "apply" is a recommendation the owner answers with yes or no.
+
+The **Jobs** page has three tabs: Recommendations (the review), Catalogue (every posting of
+every source; sorted by fit or recommendation it keeps each source's postings together) and
+Dashboard.
 
 ## Tickets: one repository, several projects
 
@@ -589,32 +601,48 @@ and a reviewer against the agent's checklist → at most `max_revisions` revisio
 files with a history line, new overview rows (never changing existing ones) and the
 curriculum block. Its inputs are the master CV, the application guide, extra vault paths
 from `sources:` in the agent file, past application folders and the skill/title counts of
-the imported postings (`modules/career/market.py`). Sharpening goes through the review page:
-comment, send feedback, move the ticket back to Todo.
+the postings that touch a profile (`modules/career/market.py`). Sharpening goes through the
+profile loop below or the review page: comment, send feedback, move the ticket back to Todo.
 
 **Prefilter** (`modules/career/prefilter.py`): per posting and active profile a fit 0–100 =
 60 % skills (the profile's skills found in the posting's skill list and title, or at 0.7 in
 the description, weighted core 3 / secondary 2 / edge 1, full at 12 points) + 40 % title
 (best word share of a typical title). Location: distance to each home in `homes:` of
 `Career/CV/personal.yaml` (label + radius); fully remote postings are detected from the text.
-Salary is deliberately not used. A posting passes when it is near a home or remote and its
-fit is at least 35. Results are cached in `.lifeos/jobsearch/fit.json` under a signature of
-profiles, overview and homes, warmed in the background at start and after each import.
-`GET /api/jobsearch/postings` takes `sort=fit`, `profile`, `home`, `reach` and `passed`;
-`GET /api/jobsearch/fit/options` lists profiles and homes for the filters.
+`regions:` there are wider areas (by state name or as a circle) that only count when the
+posting mentions home office, and then with a `penalty` on the ranking; the rule only sees
+whether home office is *mentioned*, how clearly is the AI's part. Salary is deliberately not
+used. A posting passes when it is reachable (near a home, remote, or in a region under its
+condition) and its fit reaches the pass mark (35, or the source's `pass_fit`). Results are
+stored with the posting under a signature of profiles, overview, homes and regions; the
+worker rescores everything, a request only the postings it shows.
 
-**AI job matcher** (`modules/career/matcher.py`, agent file `agents/job-matcher.md` with
-`runner: job`): worker job `job-matcher` every 10 minutes (registered with the agents, at
-most three postings per round). Queued requests ("Assess" in the job list, `manual_limit`
-per day) come first, then the best prefiltered postings without an assessment up to
-`daily_limit`. Per posting: research with web search, then a structured `Assessment`
-(apply / maybe / no, fit per profile, strengths, gaps, red flags, questions, skills no
-profile lists). Stored in `.lifeos/jobsearch/assessments/<source>/<id>.json` with a
-signature of profiles and overview; changed profiles mark it outdated (not redone
-automatically). Skills named missing in `propose_after` assessments become one inbox
-proposal each. The job list sorts by `sort=match` (recommendation, then fit) and filters by
-`recommended` / `assessed`; `POST /api/jobsearch/postings/{source}/{id}/assess` queues one,
-`GET /api/jobsearch/matcher` shows today's counts.
+**AI stages** (`modules/career/matcher.py`, agent file `agents/job-matcher.md` with
+`runner: job`): worker job `job-matcher` every 10 minutes, at most three assessments per
+round. Requests of the owner ("Assess", "Would have fitted"; `manual_limit` per day) come
+first, then per source the prescreen and the best candidates up to the source's quota. Per
+posting: research with web search, then a structured `Assessment` (apply / maybe / no, fit
+per profile, strengths, gaps, red flags, questions, how clearly home office is stated, and
+the `requirements` – what the role asks for, with importance). The prompts carry the owner's
+wishes (`Career/Wishes.md`) and the most similar earlier decisions as examples. Changed
+profiles mark an assessment outdated (not redone automatically).
+
+**The job loop** (`modules/jobsearch/decisions.py`): the owner answers a recommendation with
+yes (it stays on the watch list until an application is started or the posting goes offline)
+or no, with a reason; from the catalogue the owner can pick any posting ("would have
+fitted"), which is assessed at once and diagnosed – at which stage it got stuck (reach,
+prefilter, quota, prescreen, assessment). Decisions are content and live in the vault
+(`Career/Jobs/decisions.jsonl`). Reasons that keep coming back without being covered by the
+wishes become proposals to accept or dismiss; accepted ones are written into `Wishes.md`.
+
+**The profile loop** (`modules/career/reality.py`, page `/career/<slug>`): each profile – the
+skills with the owner's share – against what postings of that profile ask for, on three
+tiers of evidence (the owner's yes; all apply/maybe of the AI; all good-fit postings as a
+keyword count). Findings per skill: missing, underrated, overrated, never asked for; on fewer
+than five postings only hints. Across profiles: the weights against where the yes falls, and
+yes postings no profile fits. The owner accepts or dismisses; accepted findings are sent as
+one review round to the profile designer. `coverage` (how much of what is asked for the
+profile lists) is recorded daily as the loop's learning curve.
 
 **Commute** (`modules/career/commute.py`): worker job `commute` (hourly, only with
 `LIFEOS_ORS_API_KEY`) fetches car and bike times from each home to the posting locations
@@ -625,13 +653,12 @@ factor: 1 up to the home's `comfort_minutes`, down to 0.5 at `max_minutes` (flag
 1 for unknown times and remote postings.
 
 **Dashboard** (`modules/career/dashboard.py`, `GET /api/jobsearch/dashboard`, cached 5 min,
-`?refresh=true`): tab "Dashboard" of the job list. Funnel (active → near/remote → prefilter →
-assessed with verdicts → in application, backlog in days at the daily limit), demand per
-profile (postings with fit ≥ 50, share vs. the profile's weight, new by publication date
-this week vs. last), profile × place (homes, remote, top cities; median commute), AI quality
-(hit rate, best-profile agreement, prefilter-vs-AI offset with a scatter plot, verdicts per
-profile, stale/failed, tokens) and gaps (skills of fitting postings near the homes with the
-own level, skills the AI names missing).
+`?refresh=true`): every section is split by source. Funnel (online → reachable → prefilter →
+prescreened → assessed → recommended → your yes → in application, with today's quota use per
+source), learning curve (yes rate of the recommendations per source and week, postings the
+owner picked by the stage that lost them, hits of the sample slots, watch list), AI quality
+per source (hit rate, prefilter-vs-AI offset with a clickable scatter plot, verdicts per
+profile), demand per profile and profile × place (homes, regions, remote, top cities).
 
 ## Planning: calendars, goals, the AI day planner, journal
 
@@ -713,8 +740,8 @@ last changed it; a sync older than that is not applied to it.
 | `modules/moodle` | Status, connect, course selection and sync endpoints |
 | `modules/presentations` | Status, connect/disconnect and sync endpoints for the mirror |
 | `connectors/devjobs` | devjobs.at sitemap and posting pages (JSON-LD), polite client over Edge (Playwright) or `curl` |
-| `modules/career` | Job profiles and overview (Markdown tables), target curriculum, profile designer workflow, market statistics, posting prefilter (fit, homes, cache), AI job matcher |
-| `modules/jobsearch` | Posting model, store in `.lifeos/jobsearch/` with duplicate detection, import API, PC importer, autorun and Windows autostart |
+| `modules/career` | Job profiles and overview (Markdown tables), target curriculum, profile designer workflow, posting statistics, profile loop, posting prefilter (fit, homes, cache), AI job matcher |
+| `modules/jobsearch` | Posting model, sources, the pool in `lifeos.db` with duplicate detection, collector, decisions, import API, PC importer, autorun and Windows autostart |
 
 ## Editing safety
 

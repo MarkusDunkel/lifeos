@@ -11,7 +11,7 @@ I work together with AI agents — study notes, a knowledge hub, short-lived AI 
 - **Files are the source of truth.** All content lives in a vault of Markdown/JSONL
   files, versioned with git. The app, Obsidian, VS Code and AI agents all work on the
   same files; one SQLite database (`.lifeos/lifeos.db`) holds bulk machine data such as
-  the job market pool.
+  the pool of job postings.
 - **Data is separated from code by sensitivity.** This repository contains only code.
   The vault is a separate git repository, pushed only to its own private sync
   repository; secrets live in a third folder outside of any repository.
@@ -88,7 +88,7 @@ cd frontend && npm test
 ## Roadmap
 
 Development happens in review gates; each gate is usable on its own. The gates below are
-done; later increments (control room, planners, job market analysis) are described in
+done; later increments (control room, planners, the job pipeline with its two learning loops) are described in
 [docs/architecture.md](docs/architecture.md).
 
 1. **R1** Foundation + knowledge hub

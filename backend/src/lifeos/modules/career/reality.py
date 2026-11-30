@@ -223,7 +223,7 @@ def analyse(
         basis_name = next((n for n in ("yes", "ai") if t[n].postings >= MIN_POSTINGS), None)
         hint = basis_name is None
         if hint:
-            basis_name = max(("yes", "ai"), key=lambda n: t[n].postings)
+            basis_name = "yes" if t["yes"].postings > t["ai"].postings else "ai"
         basis = t[basis_name]
         mine = {names.key(s.name): s for s in p.skills}
         keys = list(mine) + [k for k in basis.count if k not in mine]
