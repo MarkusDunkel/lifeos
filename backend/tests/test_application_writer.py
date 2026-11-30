@@ -15,7 +15,9 @@ from lifeos.modules.applications.profile import GUIDE_FILE, MASTER_FILE, PERSONA
 from lifeos.modules.applications.service import INDEX_FILE
 from lifeos.modules.applications.writer import (
     Check,
+    CvPart,
     FeedbackItem,
+    LetterPart,
     Notes,
     Review,
     Usage,
@@ -24,6 +26,7 @@ from lifeos.modules.applications.writer import (
     usage_usd,
 )
 
+EMPTY_NOTES = Notes(decisions=[], uncertain=[], please_check=[])
 FOLDER = "ready/knowledge/Career/Applications/2026-01-01 Beispiel AG – Data Engineer"
 WRITER = """---
 name: writer
@@ -63,7 +66,16 @@ class FakeLlm:
     def parse(self, system, prompt, schema, effort, images=None):
         self.calls.append((schema.__name__, system, prompt))
         self.images.append(images or [])
+        if schema is LetterPart:  # the letter of the scripted output the CV came from
+            whole = self.last
+            return LetterPart(letter=whole.draft.letter, notes=EMPTY_NOTES), Usage(0.05, 0)
         out = self.outputs.pop(0)
+        if schema is CvPart:  # scripted as a whole draft: the CV call returns its CV part
+            assert isinstance(out, WriterOutput), (schema, out)
+            self.last = out
+            part = CvPart(language=out.draft.language, cv=out.draft.cv, notes=out.notes,
+                          feedback=out.feedback, master_updates=out.master_updates)  # fmt: skip
+            return part, Usage(0.05, 0)
         assert isinstance(out, schema), (schema, out)
         return out, Usage(0.10, 0)
 
@@ -131,7 +143,7 @@ def test_writes_documents_and_reports(gh, vault) -> None:
 
     assert events == ["#1 writer: done – Beispiel AG"]
     assert gh.values(item) == {"Status": "In Review"}
-    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "Review"]
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "Review"]
     kind, system, prompt = llm.calls[1]
     assert "<master_cv>" in system and "acme-sql" in system and "Write concretely." in system
     assert "<posting>" in prompt and "We need SQL." in prompt
@@ -157,9 +169,10 @@ def test_review_findings_lead_to_a_revision(gh, vault) -> None:
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     llm = FakeLlm([output(), review(2, fixes=["Firmenbezug konkretisieren"]), output(), review()])
     run(gh, vault, llm)
-    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "Review", "WriterOutput",
+    # a fix in the CV: only the CV is written again
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "Review", "CvPart",
                                          "Review"]  # fmt: skip
-    assert "Firmenbezug konkretisieren" in llm.calls[3][2]
+    assert "Firmenbezug konkretisieren" in llm.calls[4][2]
     report = gh.comments[-1][1]
     assert "Firmenbezug konkretisieren" in report and "2 of 2 checks passed" in report
 
@@ -171,8 +184,8 @@ def test_invented_bullet_is_caught_before_review(gh, vault) -> None:
     bad.draft.cv.positions[0].bullets.append(ChosenBullet(base="made-up", text="Erfunden"))
     llm = FakeLlm([bad, output(), review()])
     run(gh, vault, llm)
-    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "WriterOutput", "Review"]
-    assert "made-up" in llm.calls[2][2]
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "CvPart", "Review"]
+    assert "made-up" in llm.calls[3][2]
 
 
 def test_still_invalid_after_revisions_blocks(gh, vault) -> None:
@@ -210,7 +223,7 @@ def test_revision_uses_owner_feedback_and_updates_the_research(gh, vault) -> Non
     gh.values(item)["Status"] = "Active"
     llm = FakeLlm([output(), review()])
     run(gh, vault, llm)
-    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "Review"]
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "Review"]
     _, research_system, research_prompt = llm.calls[0]
     assert "update the research notes" in research_system
     assert "<research>" in research_prompt and "data platforms" in research_prompt  # so far
@@ -219,9 +232,9 @@ def test_revision_uses_owner_feedback_and_updates_the_research(gh, vault) -> Non
     assert "<owner_feedback>" in prompt and "Einleitung kürzer" in prompt
     assert "<previous_draft>" in prompt and "leave everything nobody commented on" in prompt
     assert "Übernommen" not in prompt and comments.marker("writer") not in prompt
-    review_prompt = llm.calls[2][2]
+    review_prompt = llm.calls[3][2]
     assert "<previous_draft>" in review_prompt  # the reviewer checks what stayed
-    assert llm.images[1] and llm.images[1][0][1:4] == b"PNG"  # and sees the pages
+    assert llm.images[2] and llm.images[2][0][1:4] == b"PNG"  # and sees the pages
 
 
 def test_feedback_is_reported_as_read_and_general_points_become_proposals(gh, vault) -> None:
@@ -448,9 +461,9 @@ def test_owner_facts_update_the_master_and_the_reviewer_sees_the_comments(gh, va
     llm = FakeLlm([out, review()])
     run(gh, vault, llm)
 
-    review_prompt = llm.calls[2][2]
+    review_prompt = llm.calls[3][2]
     assert "<owner_feedback>" in review_prompt and "endet 2026" in review_prompt
-    assert "2024 – 2026" in llm.calls[2][1]  # the reviewer checks against the updated master
+    assert "2024 – 2026" in llm.calls[3][1]  # the reviewer checks against the updated master
     master = yaml.safe_load(vault.resolve(MASTER_FILE).read_text(encoding="utf-8"))
     acme = master["positions"][0]
     assert acme["period"] == "2024 – 2026"
@@ -485,7 +498,8 @@ def test_sent_cvs_are_examples_newest_first(gh, vault) -> None:
     system = llm.calls[1][1]
     block = system[system.index("<example_cvs>") :]
     assert block.index("1. 2026-03-01 New AG – Dev (newest)") < block.index("2. 2026-01-01 Old")
-    assert "<example_letters>\n(none)" in system  # cover letters are separate
+    assert "</example_letters>" not in system  # cover letters go to the letter call
+    assert "<example_letters>\n(none)" in llm.calls[2][1]
 
 
 # -- models per step, plateau stop, briefing, first draft, examples with lessons ----------
@@ -513,7 +527,7 @@ def test_each_step_can_have_its_own_model(gh, vault) -> None:
     workflow = make_application_writer(llm_factory=factory)
     team(gh, vault, "apps", {"application-writer": workflow}, git=FakeGit()).poll()
     assert [c[0] for c in opus.calls] == ["research", "Review", "Review"]
-    assert [c[0] for c in fable.calls] == ["WriterOutput", "WriterOutput"]
+    assert [c[0] for c in fable.calls] == ["CvPart", "LetterPart", "CvPart"]
     assert made == ["claude-opus-5-5", "claude-fable-5-2"]  # one model access per model
 
 
@@ -525,9 +539,10 @@ def test_a_revision_without_progress_stops_the_loop(gh, vault) -> None:
     run(gh, vault, llm)
     assert [c[0] for c in llm.calls] == [
         "research",
-        "WriterOutput",
+        "CvPart",
+        "LetterPart",
         "Review",
-        "WriterOutput",
+        "CvPart",
         "Review",
     ]  # max_revisions 2, but no third draft
     report = gh.comments[-1][1]
@@ -586,7 +601,7 @@ def test_up_to_twelve_examples_are_given(gh, vault) -> None:
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     llm = FakeLlm([output(), review()])
     run(gh, vault, llm)
-    system = llm.calls[1][1]
+    system = llm.calls[2][1]
     assert "Letter 13" in system and "Letter 2\n" in system and "Letter 1\n" not in system
     assert "most similar to this posting" in system
 
@@ -633,9 +648,9 @@ def test_limits_go_to_the_report_and_cause_no_revision(gh, vault) -> None:
     found.limits = ["Kontaktzeile bricht unschön um (Vorlage)."]
     llm = FakeLlm([output(), found])
     run(gh, vault, llm)
-    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "Review"]
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "Review"]
     assert gh.values(item) == {"Status": "In Review"}
-    assert "writer controls only what is in" in llm.calls[2][1]
+    assert "writer controls only what is in" in llm.calls[3][1]
     report = gh.comments[-1][1]
     assert "Not fixable in the draft" in report and "Kontaktzeile bricht" in report
     assert "Still open after review" not in report
@@ -662,7 +677,7 @@ def test_the_matchers_assessment_reaches_the_writer(gh, vault) -> None:
     assert "<fit_assessment>\nRecommendation: maybe (fit 62 of 100)" in prompt
     assert "- SQL aus der Praxis" in prompt and "- keine LLM-Praxis" in prompt
     assert "Concerns" not in prompt
-    assert "<fit_assessment>" not in llm.calls[2][2]  # the reviewer judges the documents
+    assert "<fit_assessment>" not in llm.calls[3][2]  # the reviewer judges the documents
 
 
 def test_the_writer_is_told_about_language_and_that_corrections_are_facts(gh, vault) -> None:
@@ -674,3 +689,84 @@ def test_the_writer_is_told_about_language_and_that_corrections_are_facts(gh, va
     assert "Set `language` to the language of the posting" in system
     assert "changes what a point claims is a fact, not wording" in system
     assert "<fit_assessment>" not in llm.calls[1][2]  # none stored for this posting
+
+
+# -- CV and cover letter in separate calls -------------------------------------------------------
+
+
+def test_the_letter_is_written_after_the_cv_and_sees_it(gh, vault) -> None:
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    (_, cv_system, cv_prompt), (_, letter_system, letter_prompt) = llm.calls[1], llm.calls[2]
+    assert "You write the CV for one job application" in cv_system
+    assert "<cv>" not in cv_prompt
+    assert "You write the cover letter for one job application" in letter_system
+    assert "The letter argues, it does not list." in letter_system
+    assert "<cv>\n# Data Engineering & Analytics" in letter_prompt  # the finished CV, readable
+    assert "SQL-Modellierung für Analysen" in letter_prompt
+    assert letter_prompt.rstrip().endswith("Write it in German.")
+    draft_json = json.loads((vault.resolve(FOLDER) / "draft.json").read_text(encoding="utf-8"))
+    assert draft_json["letter"]["subject"] and draft_json["cv"]["headline"]
+
+
+def test_a_letter_fix_rewrites_only_the_letter(gh, vault) -> None:
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    found = review(2)
+    found.letter_fixes = ["Stärksten Beleg nach vorne."]
+    llm = FakeLlm([output(), found, review()])
+    run(gh, vault, llm)
+    assert [c[0] for c in llm.calls] == ["research", "CvPart", "LetterPart", "Review",
+                                         "LetterPart", "Review"]  # fmt: skip
+    again = llm.calls[4][2]
+    assert "Stärksten Beleg nach vorne." in again and "<current_draft>" in again
+    assert "Stärksten Beleg nach vorne." in gh.comments[-1][1]
+
+
+def test_a_letter_that_is_too_long_goes_back_to_the_letter_writer() -> None:
+    from lifeos.modules.applications.writer import split_problems
+
+    cv, letter = split_problems(["cover letter has 2 pages (max. 1); CV has 3 pages (max. 2)",
+                                 "unknown bullet id 'x'"])  # fmt: skip
+    assert letter == ["cover letter has 2 pages (max. 1)"]
+    assert cv == ["CV has 3 pages (max. 2)", "unknown bullet id 'x'"]
+
+
+def test_letter_answers_to_comments_are_merged() -> None:
+    from lifeos.modules.applications.writer import combine
+
+    def item(n, understood, title=""):
+        return FeedbackItem(
+            number=n,
+            comment="c",
+            applied=True,
+            understood=understood,
+            general=bool(title),
+            proposal_title=title,
+            proposal_body=title,
+        )
+
+    whole = output(feedback=[item(1, "CV gekürzt."), item(2, "Betrifft den Brief.", "Regel")])
+    cv = CvPart(language="de", cv=whole.draft.cv, notes=whole.notes, feedback=whole.feedback)
+    letter = LetterPart(letter=whole.draft.letter, notes=EMPTY_NOTES,
+                        feedback=[item(2, "Einstieg neu geschrieben.")])  # fmt: skip
+    merged = combine(cv, letter).feedback
+    assert [(f.number, f.understood) for f in merged] == [
+        (1, "CV gekürzt."), (2, "Einstieg neu geschrieben.")]  # fmt: skip
+    assert merged[1].proposal_title == "Regel"  # the CV call's proposal stays
+
+
+def test_a_request_to_rewrite_the_letter_is_part_of_the_rules(gh, vault) -> None:
+    mirrored(gh, vault)
+    item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    run(gh, vault, FakeLlm([output(), review()]))
+    gh.add_comment("I1", "Anschreiben neu schreiben.")
+    gh.values(item)["Status"] = "Active"
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    letter_system, letter_prompt = llm.calls[2][1], llm.calls[2][2]
+    assert "asks to rewrite a document" in letter_system and "written anew" in letter_system
+    assert "unless a comment asks to rewrite the letter" in letter_prompt
+    assert "asks to rewrite a document" in llm.calls[3][1]  # the reviewer knows it too

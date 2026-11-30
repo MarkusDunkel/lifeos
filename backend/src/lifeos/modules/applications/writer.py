@@ -6,8 +6,10 @@ subscription (:class:`ClaudeCodeLlm`); the workflow is the same:
 
 1. **research** – the company, with server-side web search (capped); on a revision the
    notes are checked and completed, above all on what the owner's comments ask about,
-2. **write** – a :class:`Draft` (selection from the master CV plus letter) and notes,
-   as structured output; facts the owner states in comments come back as master updates
+2. **write** – first the CV (a selection from the master CV) with the bookkeeping, then
+   the cover letter in a call of its own that sees the finished CV, each as structured
+   output; together they are the :class:`Draft`; facts the owner states in comments
+   come back as master updates
    and are applied to the master CV first (``master.py``), so the draft can use them,
 3. **check** – deterministic checks (ids against the master CV, page limits via Typst)
    and a separate reviewer call that answers the agent's checklist; it sees the rendered
@@ -51,7 +53,14 @@ from lifeos.agents.llm import (  # noqa: F401 - re-exported for callers of the w
 from lifeos.agents.team import AgentBlocked, Proposal, RunContext, RunResult
 from lifeos.core.vault import write_atomic
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
-from lifeos.modules.applications.model import Draft, DraftError, resolve_cv
+from lifeos.modules.applications.model import (
+    CvSelection,
+    Draft,
+    DraftError,
+    Language,
+    Letter,
+    resolve_cv,
+)
 from lifeos.modules.applications.profile import (
     EXAMPLE_CVS_DIR,
     EXAMPLES_DIR,
@@ -137,6 +146,60 @@ class FeedbackItem(BaseModel):
     )
 
 
+class CvPart(BaseModel):
+    """What the CV call returns: the CV and the bookkeeping of the run."""
+
+    language: Language = Field(description="language of the posting: both documents use it")
+    cv: CvSelection
+    notes: Notes
+    feedback: list[FeedbackItem] = Field(
+        description="one item per comment in <owner_feedback>, in order; empty without feedback"
+    )
+    master_updates: list[MasterUpdate] = Field(
+        default_factory=list,
+        description="facts about the owner stated in <owner_feedback> that the master CV does "
+        "not have yet (periods, new or corrected points, skills, confirmations); never "
+        "choices or wording for this posting only; empty without feedback",
+    )
+
+
+class LetterPart(BaseModel):
+    """What the letter call returns."""
+
+    letter: Letter
+    notes: Notes = Field(description="about the letter only")
+    feedback: list[FeedbackItem] = Field(
+        default_factory=list,
+        description="one item per comment in <owner_feedback> that concerns the cover letter "
+        "(its number, how you applied it); none for comments about the CV only; leave "
+        "`proposal_title` and `proposal_body` empty",
+    )
+
+
+def combine(cv: CvPart, letter: LetterPart) -> WriterOutput:
+    """Both parts as one output. For a comment both calls answered, the letter call says how
+    it was applied; the CV call's proposal for a general point stays."""
+    feedback = {item.number: item for item in cv.feedback}
+    for item in letter.feedback:
+        mine = feedback.get(item.number)
+        feedback[item.number] = (
+            mine.model_copy(update={"applied": item.applied, "understood": item.understood})
+            if mine is not None
+            else item
+        )
+    notes = Notes(
+        decisions=cv.notes.decisions + letter.notes.decisions,
+        uncertain=cv.notes.uncertain + letter.notes.uncertain,
+        please_check=cv.notes.please_check + letter.notes.please_check,
+    )
+    return WriterOutput(
+        draft=Draft(language=cv.language, letter=letter.letter, cv=cv.cv),
+        notes=notes,
+        feedback=[feedback[n] for n in sorted(feedback)],
+        master_updates=cv.master_updates,
+    )
+
+
 class Check(BaseModel):
     number: int = Field(description="number of the checklist item")
     passed: bool
@@ -146,7 +209,12 @@ class Check(BaseModel):
 class Review(BaseModel):
     checks: list[Check]
     fixes: list[str] = Field(
-        description="concrete changes the writer can make in the draft; empty if none"
+        description="concrete changes the CV writer can make in the CV; empty if none"
+    )
+    letter_fixes: list[str] = Field(
+        default_factory=list,
+        description="concrete changes the letter writer can make in the cover letter; empty if "
+        "none",
     )
     limits: list[str] = Field(
         default_factory=list,
@@ -172,16 +240,19 @@ it to this application only if it fits, and never propose it again.
 
 In a revision, change the content only where a comment asks for it: everything nobody
 commented on stays word for word as in <previous_draft>. A comment on layout or appearance
-may change the layout of the whole document."""
+may change the layout of the whole document. A comment that asks to rewrite a document
+(e.g. "Anschreiben neu schreiben", "rewrite the cover letter") covers all of it: that document
+is written anew as for a first draft, from the current master CV and CV."""
 
-WRITER_SYSTEM = """\
-You write the cover letter and the CV for one job application of the owner of this vault.
-Follow the agent instructions and the application guide below exactly, including their
-language rules (the documents are written in the language of the posting; the notes in the
-language of the guide).
+CV_SYSTEM = """\
+You write the CV for one job application of the owner of this vault and keep the books of the
+run (how the owner's comments were read, facts for the master CV). A separate call writes the
+cover letter afterwards and sees your CV. Follow the agent instructions and the application
+guide below exactly, including their language rules (the documents are written in the
+language of the posting; the notes in the language of the guide).
 
 Set `language` to the language of the posting ("de" or "en") and write everything you
-return for the documents in it: letter, headline, profile, bullets, section titles, rows.
+return for the CV in it: headline, profile, bullets, section titles, rows.
 The code does the rest for that language: the date of the letter, the months in the periods,
 and for English the `*_en` values of the master CV (place, institution, degree, detail).
 Where an English value is missing in the master CV, the German one is printed: name each
@@ -192,9 +263,12 @@ ids, position titles only from `title` or `title_variants`, copied verbatim even
 in another language (never translate a title; the check rejects it). Facts about the owner come
 from the master CV and from the owner's comments; the research is only about the company, and
 you never invent facts. Bullets may be reworded but never extended with facts neither source
-contains. Letter paragraphs are plain text without Markdown. `technical_skills` and
-`skill_groups` stay empty unless a tailored version helps; `skill_groups` gives one line per
-group.
+contains. `technical_skills` and `skill_groups` stay empty unless a tailored version helps;
+`skill_groups` gives one line per group.
+
+`feedback` has one item per comment in <owner_feedback>. A comment that concerns only the
+cover letter is not yours to apply: say in `understood` that the letter writer handles it
+(it answers that comment itself); facts in it still go into `master_updates`.
 
 You shape the CV freely: the section titles (`sections`), the rows of the last section
 (`more_rows`, each "label: items" – e.g. skill groups as their own rows, interests,
@@ -220,13 +294,13 @@ reorder, a tighter wording of the same claim) are not master updates.
 use its strengths to choose the strongest evidence and its gaps to decide what to address
 openly, to bridge or to leave out. It is not a source of facts about the owner.
 
-The example letters and CVs were sent and passed the owner's review; the first is the newest.
+The example CVs were sent and passed the owner's review; the first is the newest.
 Start from the examples most similar to this posting (role, industry) – their selection,
 wording, order and tone – and weigh newer ones more; adapt to this posting and add from the
 master CV what is missing but fits. An example may also show your first draft and the owner's
 comments on it: learn from what he changed, and avoid those mistakes from the start.
 
-The notes always describe the draft you return as a whole – the key decisions in it, what
+The notes always describe the CV you return as a whole – the key decisions in it, what
 you are unsure about, what the owner should check – never the changes against a previous
 draft or the steps of a revision. The owner reads them next to the finished documents.
 
@@ -244,18 +318,63 @@ draft or the steps of a revision. The owner reads them next to the finished docu
 {master}
 </master_cv>
 
-<example_letters>
-{examples}
-</example_letters>
-
 <example_cvs>
 {example_cvs}
 </example_cvs>"""
 
+LETTER_SYSTEM = """\
+You write the cover letter for one job application of the owner of this vault. The CV for
+this application is finished and given in <cv>: build on it, and do not retell it. Follow the
+agent instructions and the application guide below exactly; write the letter in the language
+the task names (the notes in the language of the guide).
+
+The letter argues, it does not list. Take the two or three things the posting stresses most
+and give each of them the owner's strongest evidence, from whichever station or project it
+comes; the strongest evidence for the core requirement comes early, not at the end of a
+paragraph about something else. A reader who has the CV next to the letter should learn why
+this person fits this role, not read the stations a second time. Use the wording of the CV
+where you name the same thing, so both documents agree.
+
+Facts about the owner come only from the master CV, <cv> and the owner's comments; the
+research is only about the company, and you never invent facts. Letter paragraphs are plain
+text without Markdown.
+
+<fit_assessment>, when given, is an earlier AI estimate of how the owner fits the posting:
+use its strengths to choose the evidence and its gaps to decide what to address openly, to
+bridge or to leave out. It is not a source of facts about the owner.
+
+The example letters were sent and passed the owner's review; the first is the newest. Take
+tone and language from the ones most similar to this posting and weigh newer ones more, but
+follow the guide for the structure. An example may also show your first draft and the owner's
+comments on it: learn from what he changed, and avoid those mistakes from the start.
+
+`feedback` has one item per comment in <owner_feedback> that concerns the letter. The notes
+describe the letter you return – key decisions, what you are unsure about, what the owner
+should check – never the changes against a previous draft.
+
+{rules}
+
+<agent_instructions>
+{agent}
+</agent_instructions>
+
+<application_guide>
+{guide}
+</application_guide>
+
+<master_cv>
+{master}
+</master_cv>
+
+<example_letters>
+{examples}
+</example_letters>"""
+
 REVIEW_SYSTEM = """\
 You review a draft cover letter and CV for a job application, independently of the writer.
 Answer every item of the review checklist in the agent instructions with passed or not and a
-short reason, and list the concrete fixes the writer must make (none if everything passed).
+short reason, and list the concrete fixes (none if everything passed): changes in the CV in
+`fixes`, changes in the cover letter in `letter_fixes` – two writers work on them separately.
 Check facts strictly against the master CV and the owner's comments in <owner_feedback>: a
 fact the owner states there is verified. The owner's comments win over the master CV, the
 guide and the checklist – never ask the writer to undo, weaken or drop what a comment asks
@@ -385,6 +504,17 @@ def fit_assessment(ctx: RunContext) -> str:
     return "\n".join(lines).strip()
 
 
+def split_problems(problems: list[str]) -> tuple[list[str], list[str]]:
+    """Problems of the deterministic checks by the document that has to change: (CV, letter).
+    Only the page limit of the letter is the letter's; ids, titles and the rest are the CV's."""
+    cv: list[str] = []
+    letter: list[str] = []
+    for problem in problems:
+        for part in problem.split("; "):
+            (letter if part.startswith(("cover letter", "letter:")) else cv).append(part)
+    return cv, letter
+
+
 def validate(output: WriterOutput, profile: Any) -> tuple[Any | None, list[str]]:
     """Deterministic checks: master ids and titles, Typst page limits; the rendered pages as
     images for the reviewer."""
@@ -442,7 +572,8 @@ def make_application_writer(
 
         def llm_for(step: str) -> Llm:
             """The model of a step (``models``), else the agent's ``model``."""
-            model = str(models.get(step) or agent.model)
+            fallback = models.get("write") if step == "letter" else None
+            model = str(models.get(step) or fallback or agent.model)
             if model not in llms:
                 llms[model] = make_llm(replace(agent, model=model))
             return llms[model]
@@ -507,15 +638,17 @@ def make_application_writer(
         # 2. write
         letters, cvs = examples(ctx), examples(ctx, EXAMPLE_CVS_DIR)
 
-        def systems(master_text: str) -> tuple[str, str]:
-            return (
-                WRITER_SYSTEM.format(rules=RULES, agent=body, guide=guide,
-                                     master=master_text, examples=letters, example_cvs=cvs),
-                REVIEW_SYSTEM.format(rules=RULES, agent=body, guide=guide,
-                                     master=master_text),
-            )  # fmt: skip
+        cv_system = letter_system = review_system = ""
 
-        writer_system, review_system = systems(master)
+        def refresh(master_text: str) -> None:
+            """The system prompts with the master CV as it is now."""
+            nonlocal cv_system, letter_system, review_system
+            common = {"rules": RULES, "agent": body, "guide": guide, "master": master_text}
+            cv_system = CV_SYSTEM.format(**common, example_cvs=cvs)
+            letter_system = LETTER_SYSTEM.format(**common, examples=letters)
+            review_system = REVIEW_SYSTEM.format(**common)
+
+        refresh(master)
         parts = [tag("ticket", ctx.ticket.body), tag("posting", posting),
                  tag("research", research)]  # fmt: skip
         fit = fit_assessment(ctx)
@@ -532,24 +665,81 @@ def make_application_writer(
                 "they state into master_updates, and leave everything nobody commented on "
                 "as it is."
             )
+            letter_task = (
+                "Revise the cover letter of the previous draft: apply every comment of the "
+                "owner that concerns it and leave everything nobody commented on as it is "
+                "(unless a comment asks to rewrite the letter)."
+            )
         elif owner:
             task = (
                 "Write the draft for this application. The owner's comments are the briefing "
                 "for it: follow them, and put the facts they state into master_updates."
             )
+            letter_task = (
+                "Write the cover letter for this application. The owner's comments are the "
+                "briefing for it: follow them."
+            )
         else:
             task = "Write the draft for this application."
-        prompt = "\n\n".join([*parts, task])
-        output, used = llm_for("write").parse(writer_system, prompt, WriterOutput, effort["write"])
-        charge(used)
-        writer_system, review_system = systems(absorb(output))
+            letter_task = "Write the cover letter for this application."
+        prompt = "\n\n".join(parts)
+        languages = {"de": "German", "en": "English"}
+        letter_effort = effort.get("letter", effort["write"])
+
+        def write_cv(current: CvPart | None = None, todo: list[str] | None = None) -> CvPart:
+            extra = []
+            if current is not None:
+                extra = [
+                    tag("current_draft", current.model_dump_json(indent=1)),
+                    "The review found these problems in <current_draft>; fix them there and "
+                    "keep everything else:\n" + "\n".join(f"- {p}" for p in todo or []),
+                ]
+            part, used = llm_for("write").parse(
+                cv_system, "\n\n".join([prompt, task, *extra]), CvPart, effort["write"]
+            )
+            charge(used)
+            refresh(absorb(part))
+            return part
+
+        def cv_text(part: CvPart) -> str:
+            try:
+                return cv_markdown(resolve_cv(part.cv, profile.master, part.language))
+            except DraftError:  # the checks report it; the letter writer still sees the choice
+                return part.cv.model_dump_json(indent=1)
+
+        def write_letter(cv: CvPart, current: LetterPart | None = None,
+                         todo: list[str] | None = None) -> LetterPart:  # fmt: skip
+            extra = []
+            if current is not None:
+                extra = [
+                    tag("current_draft", current.letter.model_dump_json(indent=1)),
+                    "The review found these problems in the letter in <current_draft>; fix "
+                    "them there and keep everything else:\n"
+                    + "\n".join(f"- {p}" for p in todo or []),
+                ]
+            part, used = llm_for("letter").parse(
+                letter_system,
+                "\n\n".join([prompt, tag("cv", cv_text(cv)),
+                              f"{letter_task} Write it in {languages[cv.language]}.", *extra]),
+                LetterPart,
+                letter_effort,
+            )  # fmt: skip
+            charge(used)
+            return part
+
+        cv_part = write_cv()
+        letter_part = write_letter(cv_part)
+        output = combine(cv_part, letter_part)
         count = len(feedback) + len(reviewed)
         read_as = output.feedback if count else []  # how the owner's comments were read
-        ctx.step("draft written" + (f" (feedback: {count})" if count else ""))
+        ctx.step(
+            "draft written: CV, then cover letter" + (f" (feedback: {count})" if count else "")
+        )
 
         # 3. check, 4. revise
         fixed: list[str] = []
         rendered, problems = validate(output, profile)
+        cv_todo, letter_todo = split_problems(problems)
         review: Review | None = None
         last_failed: list[int] = []  # checks that failed in the last review
         # the last draft that passed the deterministic checks and was reviewed: kept if a
@@ -569,7 +759,8 @@ def make_application_writer(
                 charge(used)
                 failed = [c for c in review.checks if not c.passed]
                 ctx.step(f"review: {len(review.checks) - len(failed)}/{len(review.checks)} passed")
-                problems = list(review.fixes)
+                cv_todo, letter_todo = list(review.fixes), list(review.letter_fixes)
+                problems = cv_todo + letter_todo
                 numbers = sorted(c.number for c in failed)
                 kept = (output, rendered, review, list(problems), list(fixed))
                 if numbers and numbers == last_failed:  # a revision did not help: owner decides
@@ -583,21 +774,17 @@ def make_application_writer(
             if ctx.cost_eur >= budget:
                 ctx.step(f"budget of {budget:.2f} € reached: no further revision")
                 break
-            revision_prompt = "\n\n".join([
-                prompt,
-                tag("current_draft", output.model_dump_json(indent=1)),
-                "The review found these problems in <current_draft>; fix them there and keep "
-                "everything else:\n"
-                + "\n".join(f"- {p}" for p in problems),
-            ])  # fmt: skip
-            output, used = llm_for("write").parse(
-                writer_system, revision_prompt, WriterOutput, effort["write"]
-            )
-            charge(used)
-            writer_system, review_system = systems(absorb(output))
+            if cv_todo:
+                cv_part = write_cv(cv_part, cv_todo)
+            if letter_todo:
+                letter_part = write_letter(cv_part, letter_part, letter_todo)
+            output = combine(cv_part, letter_part)
             fixed += [p for p in problems if p not in fixed]
-            ctx.step(f"revision {round_no + 1}")
+            which = " and ".join(n for n, todo in (("CV", cv_todo), ("cover letter", letter_todo))
+                                 if todo)  # fmt: skip
+            ctx.step(f"revision {round_no + 1}: {which}")
             rendered, problems = validate(output, profile)
+            cv_todo, letter_todo = split_problems(problems)
         discarded: list[str] = []
         if rendered is None:
             if kept is None:
