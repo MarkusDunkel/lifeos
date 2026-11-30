@@ -27,8 +27,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 from urllib.parse import quote
@@ -54,6 +55,8 @@ from lifeos.modules.applications.model import Draft, DraftError, resolve_cv
 from lifeos.modules.applications.profile import (
     EXAMPLE_CVS_DIR,
     EXAMPLES_DIR,
+    FIRST_DRAFT_CV,
+    FIRST_DRAFT_LETTER,
     GUIDE_FILE,
     MASTER_FILE,
     ProfileError,
@@ -78,7 +81,9 @@ DEFAULT_FILES = {
     "research": "Research.md",
     "notes": "Notes.md",
 }
-MAX_EXAMPLES = 3
+MAX_EXAMPLES = 12  # sent examples per kind, newest first; the writer picks the similar ones
+# sections of the agent file that are for the owner only, not for the model
+HIDDEN_SECTIONS = {"verlauf", "verworfen", "history", "rejected"}
 
 
 # -- structured outputs ------------------------------------------------------------------
@@ -122,7 +127,9 @@ class FeedbackItem(BaseModel):
     )
     proposal_title: str = Field(
         description="for a general point not starting with 'KI:': title of a proposal to change "
-        "the agent's instructions; empty otherwise"
+        "the agent's instructions, but only for a hard ban or a lesson that the sent examples "
+        "and the owner's corrections in them cannot show; otherwise empty (the examples carry "
+        "it: say so in 'understood')"
     )
     proposal_body: str = Field(
         description="Markdown for that proposal: occasion (quote), current instructions, proposed "
@@ -187,9 +194,11 @@ marked `check: true`. The code applies them to the master CV before the draft is
 so the CV can use them right away (select a new point by its new id). Choices for this
 posting only (leave out, shorten, reorder, reword) are not master updates.
 
-The example CVs were sent and passed the owner's review; the first is the newest. Start from
-the newest one – its selection, wording and order – and weigh older ones less; adapt to this
-posting and add from the master CV what is missing but fits.
+The example letters and CVs were sent and passed the owner's review; the first is the newest.
+Start from the examples most similar to this posting (role, industry) – their selection,
+wording, order and tone – and weigh newer ones more; adapt to this posting and add from the
+master CV what is missing but fits. An example may also show your first draft and the owner's
+comments on it: learn from what he changed, and avoid those mistakes from the start.
 
 The notes always describe the draft you return as a whole – the key decisions in it, what
 you are unsure about, what the owner should check – never the changes against a previous
@@ -268,6 +277,17 @@ def tag(name: str, text: str) -> str:
     return f"<{name}>\n{text.strip()}\n</{name}>"
 
 
+def instructions(body: str) -> str:
+    """The agent file body for the model: without the owner's history sections."""
+    parts = re.split(r"(?m)^(?=## )", body)
+    kept = [
+        p
+        for p in parts
+        if p.split("\n", 1)[0].removeprefix("## ").strip().lower() not in HIDDEN_SECTIONS
+    ]
+    return "".join(kept).rstrip() + "\n"  # fmt: skip
+
+
 # -- the workflow ----------------------------------------------------------------------------
 
 Settings = LlmSettings  # model access settings of the writer
@@ -333,6 +353,7 @@ def make_application_writer(
         files = DEFAULT_FILES | (raw.get("files") or {})
         max_searches = int(raw.get("max_searches", 5))
         max_revisions = int(raw.get("max_revisions", 2))
+        models = raw.get("models") or {}  # per step, e.g. {write: claude-fable-5-2}
         budget = float(raw.get("budget_eur", 1.0))
         spent = Usage()
 
@@ -359,7 +380,16 @@ def make_application_writer(
             profile = load_profile(ctx.vault)
         except ProfileError as exc:
             raise AgentBlocked(f"The master CV cannot be read: {exc}") from exc
-        llm = make_llm(agent)
+        llms: dict[str, Llm] = {}
+
+        def llm_for(step: str) -> Llm:
+            """The model of a step (``models``), else the agent's ``model``."""
+            model = str(models.get(step) or agent.model)
+            if model not in llms:
+                llms[model] = make_llm(replace(agent, model=model))
+            return llms[model]
+
+        body = instructions(agent.body)
         guide = read_text(ctx, GUIDE_FILE)
         master = read_text(ctx, MASTER_FILE)
         feedback = ctx.owner_feedback()
@@ -395,7 +425,7 @@ def make_application_writer(
         # 1. research: new, or on a revision checked and completed (above all what the
         # owner's comments ask about)
         if research and previous:
-            research, used = llm.research(
+            research, used = llm_for("research").research(
                 RESEARCH_UPDATE_SYSTEM.format(searches=max_searches),
                 "\n\n".join(p for p in (tag("posting", posting), tag("research", research),
                                         owner) if p),
@@ -406,7 +436,7 @@ def make_application_writer(
             write_atomic(ctx.vault.resolve(research_rel), research + "\n")
             ctx.step(f"research: updated, {used.searches} web searches")
         else:
-            research, used = llm.research(
+            research, used = llm_for("research").research(
                 RESEARCH_SYSTEM.format(searches=max_searches),
                 tag("posting", posting),
                 max_searches,
@@ -421,9 +451,9 @@ def make_application_writer(
 
         def systems(master_text: str) -> tuple[str, str]:
             return (
-                WRITER_SYSTEM.format(rules=RULES, agent=agent.body, guide=guide,
+                WRITER_SYSTEM.format(rules=RULES, agent=body, guide=guide,
                                      master=master_text, examples=letters, example_cvs=cvs),
-                REVIEW_SYSTEM.format(rules=RULES, agent=agent.body, guide=guide,
+                REVIEW_SYSTEM.format(rules=RULES, agent=body, guide=guide,
                                      master=master_text),
             )  # fmt: skip
 
@@ -434,15 +464,21 @@ def make_application_writer(
             parts.append(tag("previous_draft", previous))
         if owner:
             parts.append(owner)
+        if owner and previous:
             task = (
                 "Revise the previous draft: apply every comment of the owner, put the facts "
                 "they state into master_updates, and leave everything nobody commented on "
                 "as it is."
             )
+        elif owner:
+            task = (
+                "Write the draft for this application. The owner's comments are the briefing "
+                "for it: follow them, and put the facts they state into master_updates."
+            )
         else:
             task = "Write the draft for this application."
         prompt = "\n\n".join([*parts, task])
-        output, used = llm.parse(writer_system, prompt, WriterOutput, effort["write"])
+        output, used = llm_for("write").parse(writer_system, prompt, WriterOutput, effort["write"])
         charge(used)
         writer_system, review_system = systems(absorb(output))
         count = len(feedback) + len(reviewed)
@@ -453,10 +489,11 @@ def make_application_writer(
         fixed: list[str] = []
         rendered, problems = validate(output, profile)
         review: Review | None = None
+        last_failed: list[int] = []  # checks that failed in the last review
         for round_no in range(max_revisions + 1):
             if rendered is not None:
                 before = tag("previous_draft", previous) if previous else ""
-                review, used = llm.parse(
+                review, used = llm_for("review").parse(
                     review_system,
                     "\n\n".join(p for p in (tag("posting", posting), owner, before,
                                              tag("draft", output.model_dump_json(indent=1))) if p),
@@ -468,6 +505,11 @@ def make_application_writer(
                 failed = [c for c in review.checks if not c.passed]
                 ctx.step(f"review: {len(review.checks) - len(failed)}/{len(review.checks)} passed")
                 problems = list(review.fixes)
+                numbers = sorted(c.number for c in failed)
+                if numbers and numbers == last_failed:  # a revision did not help: owner decides
+                    ctx.step(f"no progress on checks {', '.join(map(str, numbers))}: stop")
+                    break
+                last_failed = numbers
             else:
                 ctx.step(f"check failed: {'; '.join(problems)}")
             if not problems or round_no == max_revisions:
@@ -482,7 +524,9 @@ def make_application_writer(
                 "everything else:\n"
                 + "\n".join(f"- {p}" for p in problems),
             ])  # fmt: skip
-            output, used = llm.parse(writer_system, revision_prompt, WriterOutput, effort["write"])
+            output, used = llm_for("write").parse(
+                writer_system, revision_prompt, WriterOutput, effort["write"]
+            )
             charge(used)
             writer_system, review_system = systems(absorb(output))
             fixed += [p for p in problems if p not in fixed]
@@ -503,6 +547,8 @@ def make_application_writer(
             ctx.vault.resolve(f"{folder}/{stale}").unlink(missing_ok=True)
         write_atomic(ctx.vault.resolve(out["draft"]), output.draft.model_dump_json(indent=1) + "\n")
         write_review_package(ctx, folder, files, output.draft, profile)
+        if not previous:  # the first draft stays as it was, for the examples once sent
+            write_first_draft(ctx, folder, output.draft, profile)
         paths = [folder]
         if applied.changed:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(applied.data))
@@ -631,6 +677,17 @@ def write_review_package(
               "notes": t("review_notes"), "research": t("review_research")}  # fmt: skip
     package = package_yaml(ctx.ticket.title, ctx.ticket.ref, files, labels)
     write_atomic(ctx.vault.resolve(f"{folder}/{PACKAGE_FILE}"), package)
+
+
+def write_first_draft(ctx: RunContext, folder: str, draft: Draft, profile: Any) -> None:
+    """Letter and CV of the first run, never overwritten: when the application is sent, the
+    examples show them next to the owner's comments, so later drafts avoid those mistakes."""
+    letter = ctx.vault.resolve(f"{folder}/{FIRST_DRAFT_LETTER}")
+    if not letter.exists():
+        write_atomic(letter, letter_markdown(draft))
+    cv = ctx.vault.resolve(f"{folder}/{FIRST_DRAFT_CV}")
+    if not cv.exists():
+        write_atomic(cv, cv_markdown(resolve_cv(draft.cv, profile.master)))
 
 
 def build_report(

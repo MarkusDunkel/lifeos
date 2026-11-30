@@ -30,7 +30,13 @@ from lifeos.modules.applications.board import (
     STATUS,
     split_project,
 )
-from lifeos.modules.applications.profile import APPLICATIONS_DIR, EXAMPLE_CVS_DIR, EXAMPLES_DIR
+from lifeos.modules.applications.profile import (
+    APPLICATIONS_DIR,
+    EXAMPLE_CVS_DIR,
+    EXAMPLES_DIR,
+    FIRST_DRAFT_CV,
+    FIRST_DRAFT_LETTER,
+)
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.store import JobStore
 
@@ -324,9 +330,37 @@ class Applications:
             "date": day,
             "source": f"LifeOS, sent application ({folder}/draft.json)",
         }
-        body = self.vault.resolve(letter).read_text(encoding="utf-8")
-        write_atomic(self.vault.resolve(rel), dump_front(front) + "\n" + body)
+        body = self.vault.resolve(letter).read_text(encoding="utf-8").rstrip("\n")
+        body += self._lessons(folder, letter, FIRST_DRAFT_LETTER)
+        write_atomic(self.vault.resolve(rel), dump_front(front) + "\n" + body + "\n")
         return rel
+
+    def _lessons(self, folder: str, source: str, first_draft: str) -> str:
+        """What the owner corrected: the writer's first draft and every comment of the sealed
+        review rounds on the document, oldest first. Empty without a first draft."""
+        from lifeos.modules.workspaces.rounds import FeedbackRounds
+
+        first = self.vault.resolve(f"{folder}/{first_draft}")
+        if not first.is_file():
+            return ""
+        text = first.read_text(encoding="utf-8").strip()
+        out = f"\n\n## First draft by the writer\n\n````markdown\n{text}\n````"
+        rounds = FeedbackRounds(self.vault)
+        lines = []
+        for info in reversed(rounds.rounds(source, current_sha="")):
+            if info.state != "sealed":
+                continue
+            for item in rounds.sealed(source, info.round).items:
+                quote = " ".join(item.quote.split())
+                comment = " ".join(item.feedback.split())
+                if item.region is not None:
+                    where = f"page {item.region.page}" + (f", “{quote}”" if quote else "")
+                else:
+                    where = f"“{quote}”" if quote else "(whole document)"
+                lines.append(f"- {where} → {comment}")
+        if lines:
+            out += "\n\n## The owner's comments on the drafts\n\n" + "\n".join(lines)
+        return out
 
     def _example_cv(self, folder: str, cv: str, entry: dict[str, Any], day: str) -> str:
         """The sent CV in ``Examples/CV/`` with its selection from the master CV (ids)."""
@@ -345,6 +379,7 @@ class Applications:
             if selection:
                 text = json.dumps(selection, ensure_ascii=False, indent=1)
                 body += f"\n\n## Selection\n\n```json\n{text}\n```"
+        body += self._lessons(folder, cv, FIRST_DRAFT_CV)
         write_atomic(self.vault.resolve(rel), dump_front(front) + "\n" + body + "\n")
         return rel
 

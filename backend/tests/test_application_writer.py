@@ -470,3 +470,138 @@ def test_sent_cvs_are_examples_newest_first(gh, vault) -> None:
     block = system[system.index("<example_cvs>") :]
     assert block.index("1. 2026-03-01 New AG – Dev (newest)") < block.index("2. 2026-01-01 Old")
     assert "<example_letters>\n(none)" in system  # cover letters are separate
+
+
+# -- models per step, plateau stop, briefing, first draft, examples with lessons ----------
+
+
+def with_agent(vault, extra_front: str = "", extra_body: str = "") -> None:
+    path = vault.resolve("agents/writer.md")
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("budget_eur: 5\n", f"budget_eur: 5\n{extra_front}") + extra_body
+    path.write_text(text, encoding="utf-8")
+
+
+def test_each_step_can_have_its_own_model(gh, vault) -> None:
+    with_agent(vault, "model: claude-opus-5-5\nmodels: {write: claude-fable-5-2}\n")
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    opus = FakeLlm([review(2, fixes=["Firmenbezug"]), review()])
+    fable = FakeLlm([output(), output()])
+    made: list[str] = []
+
+    def factory(agent):
+        made.append(agent.model)
+        return fable if agent.model == "claude-fable-5-2" else opus
+
+    workflow = make_application_writer(llm_factory=factory)
+    team(gh, vault, "apps", {"application-writer": workflow}, git=FakeGit()).poll()
+    assert [c[0] for c in opus.calls] == ["research", "Review", "Review"]
+    assert [c[0] for c in fable.calls] == ["WriterOutput", "WriterOutput"]
+    assert made == ["claude-opus-5-5", "claude-fable-5-2"]  # one model access per model
+
+
+def test_a_revision_without_progress_stops_the_loop(gh, vault) -> None:
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    stuck = review(2, fixes=["Firmenbezug konkretisieren"])
+    llm = FakeLlm([output(), stuck, output(), stuck.model_copy()])
+    run(gh, vault, llm)
+    assert [c[0] for c in llm.calls] == [
+        "research",
+        "WriterOutput",
+        "Review",
+        "WriterOutput",
+        "Review",
+    ]  # max_revisions 2, but no third draft
+    report = gh.comments[-1][1]
+    assert "1 of 2 checks passed" in report and "Firmenbezug konkretisieren" in report
+
+
+def test_comments_before_the_first_draft_are_its_briefing(gh, vault) -> None:
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    gh.add_comment("I1", "Betone SQL, lass das Studium kurz.")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    prompt = llm.calls[1][2]
+    assert "<owner_feedback>" in prompt and "Betone SQL" in prompt
+    assert "comments are the briefing" in prompt and "Revise the previous draft" not in prompt
+    assert "<previous_draft>" not in prompt
+    assert "update the research notes" not in llm.calls[0][1]  # new research, not an update
+
+
+def test_the_first_draft_is_kept_and_never_overwritten(gh, vault) -> None:
+    from lifeos.modules.applications.profile import FIRST_DRAFT_CV, FIRST_DRAFT_LETTER
+
+    mirrored(gh, vault)
+    item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    run(gh, vault, FakeLlm([output(), review()]))
+    folder = vault.resolve(FOLDER)
+    letter, cv = folder / FIRST_DRAFT_LETTER, folder / FIRST_DRAFT_CV
+    assert "Mit freundlichen Grüßen" in letter.read_text(encoding="utf-8")
+    assert "## Arbeitserfahrung" in cv.read_text(encoding="utf-8")
+    letter.write_text("first version\n", encoding="utf-8")
+    gh.add_comment("I1", "Einleitung kürzer.")
+    gh.values(item)["Status"] = "Active"
+    run(gh, vault, FakeLlm([output(), review()]))
+    assert letter.read_text(encoding="utf-8") == "first version\n"
+
+
+def test_history_sections_of_the_agent_file_are_not_sent_to_the_model(gh, vault) -> None:
+    with_agent(vault, extra_body="\n## Verlauf\n\n- secret history\n\n## Verworfen\n\n- old idea\n")
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    for _, system, _ in llm.calls[1:]:
+        assert "Review checklist" in system
+        assert "secret history" not in system and "old idea" not in system
+
+
+def test_up_to_twelve_examples_are_given(gh, vault) -> None:
+    from lifeos.modules.applications.profile import EXAMPLES_DIR
+
+    for month in range(1, 14):
+        path = vault.resolve(f"{EXAMPLES_DIR}/2026-{month:02d}-01 Firma {month} – Dev.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"Letter {month}\n", encoding="utf-8")
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    system = llm.calls[1][1]
+    assert "Letter 13" in system and "Letter 2\n" in system and "Letter 1\n" not in system
+    assert "most similar to this posting" in system
+
+
+def test_a_sent_example_shows_the_first_draft_and_the_owners_comments(gh, vault) -> None:
+    from types import SimpleNamespace
+
+    from lifeos.modules.applications.profile import EXAMPLES_DIR, FIRST_DRAFT_LETTER
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.reviews.service import ReviewService
+
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    run(gh, vault, FakeLlm([output(), review()]))
+    folder = vault.resolve(FOLDER)
+    (folder / FIRST_DRAFT_LETTER).write_text("# Erster Brief\n\nZu lang.\n", encoding="utf-8")
+    gh.issue = lambda repo, number: {"id": "I1", "url": "https://github.com/x/issues/1"}
+    service = ReviewService(vault, generators={}, github=lambda: gh)
+    rid = service.start(FOLDER, 0)["round"]
+    service.add_item(FOLDER, 0, rid, start_line=1, end_line=1, scope="blocks",
+                     feedback="Betreff\nzu lang.")  # fmt: skip
+    service.send(FOLDER)
+    apps = Applications(vault, JobStore(vault), None, None, None,
+                        committer=lambda paths, msg: None)  # fmt: skip
+
+    apps.sent(SimpleNamespace(number=1))
+
+    example = vault.resolve(f"{EXAMPLES_DIR}/{folder.name}.md").read_text(encoding="utf-8")
+    assert example.index("Mit freundlichen Grüßen") < example.index("## First draft")
+    assert "# Erster Brief\n\nZu lang." in example
+    assert "## The owner's comments on the drafts" in example and "→ Betreff zu lang." in example
+    cv = vault.resolve(f"{EXAMPLES_DIR}/CV/{folder.name}.md").read_text(encoding="utf-8")
+    assert "## First draft by the writer" in cv and "Betreff" not in cv  # its own comments only

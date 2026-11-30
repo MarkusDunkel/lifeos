@@ -19,6 +19,9 @@ APPLICATIONS_DIR = f"{CAREER}/Applications"
 EXAMPLES_DIR = f"{APPLICATIONS_DIR}/Examples"  # sent cover letters
 EXAMPLE_CVS_DIR = f"{EXAMPLES_DIR}/CV"  # sent CVs with their selection
 GUIDE_FILE = f"{CAREER}/Application-Guide.md"
+# in an application folder: the writer's first draft, kept for the examples once sent
+FIRST_DRAFT_LETTER = "first-draft-letter.md"
+FIRST_DRAFT_CV = "first-draft-cv.md"
 
 
 class ProfileError(Exception):

@@ -34,6 +34,8 @@ MAX_CONTINUATIONS = 3
 
 # USD per million tokens (input, output); cache writes cost 1.25× input, reads 0.05×.
 PRICES = {
+    "claude-fable-5-2": (8.0, 40.0),
+    "claude-fable-5-1": (10.0, 50.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
