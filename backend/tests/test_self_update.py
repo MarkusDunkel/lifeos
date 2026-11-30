@@ -189,6 +189,19 @@ def test_control_room_shows_when_the_pc_falls_behind(tmp_path):
     assert teams(tmp_path, None)["app"] is None
 
 
+def test_other_branch_at_the_server_commit_is_no_warning(tmp_path):
+    other = {"version": "def5678", "update": "not updated: the app is on x, not on y",
+             "ok": False}  # fmt: skip
+    p = teams(tmp_path, other)
+    assert p["level"] == OK and p["app"]["ok"] is False and p["app"]["behind"] is False
+    # behind the server, or local changes on the deployed commit: still a warning
+    assert teams(tmp_path, other | {"version": "abc1234"})["level"] == WARN
+    dirty = {"version": "def5678", "update": "not updated: the app has uncommitted changes",
+             "ok": False}  # fmt: skip
+    assert teams(tmp_path, dirty)["level"] == WARN
+    assert teams(tmp_path, other, server=None)["level"] == WARN
+
+
 def test_cli_restarts_after_an_update(monkeypatch, tmp_path):
     from lifeos import cli
     from lifeos.core import self_update

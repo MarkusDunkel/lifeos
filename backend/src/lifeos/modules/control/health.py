@@ -227,12 +227,22 @@ def _one(
         health.running_since = running["since"].isoformat(timespec="seconds")
     health.level, health.reason = _light(p, entry, checks, now, tz, worker, running)
     app = health.app
-    if app and app["ok"] is False and health.level == OK:
+    if app and app["ok"] is False and health.level == OK and not _same_code_elsewhere(app):
         health.level = WARN
         health.reason = f"PC app not updated: {app['update']}" + (
             f" (PC at {app['version']}, server at {app['serverVersion']})" if app["behind"] else ""
         )
     return health
+
+
+def _same_code_elsewhere(app: dict) -> bool:
+    """The PC copy sits on another branch (e.g. the next release series) but at exactly the
+    commit the server runs: the task runs the deployed code, so there is nothing to warn."""
+    return (
+        str(app.get("update") or "").startswith("not updated: the app is on ")
+        and bool(app.get("version") and app.get("serverVersion"))
+        and not app["behind"]
+    )
 
 
 def _pc_app(app: dict | None, server: str | None) -> dict | None:
