@@ -306,7 +306,7 @@ def market_import_job(settings: Settings) -> Callable[[], JobResult]:
         if not sources:
             return JobResult("skipped", "no market sources (LIFEOS_EXTENSIONS)")
         service = MarketService(store, jobs, FitIndex(vault, jobs),
-                                Geocoder(store, settings.ors_api_key))  # fmt: skip
+                                Geocoder(store))  # fmt: skip
         events = service.run(sources, settings.market_fetch_budget, settings.market_promote_fit)
         failed = any(" failed:" in e or " blocked:" in e for e in events)
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing new")

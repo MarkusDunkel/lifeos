@@ -404,7 +404,7 @@ def build_catalog(s: Settings) -> Catalog:
             s.market_import_interval if s.extensions else 0,
             inputs=("market-sources",),
             outputs=("market-pool", "job-postings"),
-            via="OpenRouteService geocoder",
+            via="OpenStreetMap Nominatim",
             quiet_skips=("nothing new",),
             description="Fetches every posting of the market boards (a time budget per round), "
             "scores it against the job profiles and hands the promising ones to the job search.",

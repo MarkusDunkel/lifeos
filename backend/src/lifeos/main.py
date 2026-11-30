@@ -68,7 +68,7 @@ def _market_router(settings: Settings, vault: Vault, jobs: JobStore, fit: FitInd
     from lifeos.modules.market.store import MarketStore
 
     store = MarketStore(Database.for_vault(vault))
-    service = MarketService(store, jobs, fit, Geocoder(store, None))
+    service = MarketService(store, jobs, fit, Geocoder(store, enabled=False))
     return build_router(store, service, jobs, market_sources(settings),
                         settings.market_promote_fit)  # fmt: skip
 

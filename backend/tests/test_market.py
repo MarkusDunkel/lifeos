@@ -69,18 +69,19 @@ PLACES = {"Graz": (47.07, 15.44), "Wien": (48.21, 16.37)}
 
 def geocoder(store: MarketStore, calls: list[str] | None = None) -> Geocoder:
     def handler(request: httpx.Request) -> httpx.Response:
-        text = request.url.params["text"]
+        text = request.url.params["q"]
         if calls is not None:
             calls.append(text)
         city = text.split(",")[0]
+        if city == "Broken":
+            return httpx.Response(410)
         if city not in PLACES:
-            return httpx.Response(200, json={"features": []})
+            return httpx.Response(200, json=[])
         lat, lon = PLACES[city]
-        feature = {"geometry": {"coordinates": [lon, lat]}, "properties": {"label": city}}
-        return httpx.Response(200, json={"features": [feature]})
+        return httpx.Response(200, json=[{"lat": str(lat), "lon": str(lon), "display_name": city}])
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    return Geocoder(store, "key", http=http, sleep=lambda s: None)
+    return Geocoder(store, http=http, sleep=lambda s: None)
 
 
 @pytest.fixture
@@ -152,9 +153,19 @@ def test_geocoder_caches_found_and_unknown_places(market: MarketStore) -> None:
     assert query_of("Salzburg (Stadt)", "Salzburg", "at") == "Salzburg|AT"
 
 
-def test_geocoder_without_key_leaves_places_open(market: MarketStore) -> None:
+def test_geocoder_switched_off_leaves_places_open(market: MarketStore) -> None:
     p = board_posting("1", "x")
-    assert Geocoder(market, None).locate(p) is False and p.locations[0].lat is None
+    assert Geocoder(market, enabled=False).locate(p) is False and p.locations[0].lat is None
+
+
+def test_geocoder_stops_at_an_error_and_logs_no_url(market: MarketStore, caplog) -> None:
+    calls: list[str] = []
+    geo = geocoder(market, calls)
+    p = board_posting("1", "x", city="Broken")
+    p.locations.append(Location(city="Graz"))
+    assert geo.locate(p) is False and calls == ["Broken, Steiermark"]  # no second call
+    assert "410" in caplog.text and "http" not in caplog.text.lower()
+    assert market.geo("Broken, Steiermark|AT") is None  # not cached: tried again later
 
 
 # -- the round ------------------------------------------------------------------------------

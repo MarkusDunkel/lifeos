@@ -306,8 +306,8 @@ Worker job `market-import` (every `LIFEOS_MARKET_IMPORT_INTERVAL` seconds) runs 
    `LIFEOS_MARKET_FETCH_BUDGET` seconds, so the other jobs run in between; a failed posting
    is tried again in later rounds (three times), a gone one is marked, a refusal (403, 429,
    robots.txt) stops the source for the round,
-3. **triage**: missing coordinates from the OpenRouteService geocoder (cached in
-   `market_geo`), skills from the text with a vocabulary of the curated board's skill lists
+3. **triage**: missing coordinates from OpenStreetMap Nominatim (one request a second,
+   each place once: cached in `market_geo`), skills from the text with a vocabulary of the curated board's skill lists
    and the profiles' terms (`modules/market/skills.py`), then the prefilter fit against
    **all** profiles; rescored when profiles, homes or vocabulary change,
 4. **promote**: reachable postings with a fit from `LIFEOS_MARKET_PROMOTE_FIT` (default 25,
