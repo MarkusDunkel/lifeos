@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from lifeos.core.config import Settings
 
 GIT_TIMEOUT = 120
+# Windows: no console window per git call. Under pythonw (scheduled PC tasks) every git
+# call would otherwise open its own console; closing one ends git with STATUS_CONTROL_C_EXIT.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_LISTED_FILES = 20
 
 log = logging.getLogger("lifeos.git")
@@ -267,6 +270,7 @@ class GitSync:
                 errors="replace",
                 timeout=GIT_TIMEOUT,
                 env=env,
+                creationflags=_NO_WINDOW,
             )
         except subprocess.TimeoutExpired as exc:
             raise GitError(f"git {args[0]} timed out") from exc
