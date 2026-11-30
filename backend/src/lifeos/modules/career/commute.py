@@ -51,6 +51,13 @@ def factor(minutes: float | None, home: Home) -> float:
     return 1.0 - 0.5 * (minutes - home.comfort_minutes) / span
 
 
+def describe(exc: Exception) -> str:
+    """A short reason for the job message (status code, not the HTML error page)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code} from {exc.request.url.host}"
+    return f"{type(exc).__name__}: {exc}"[:120]
+
+
 class OrsClient:
     def __init__(self, api_key: str, http: httpx.Client | None = None,
                  sleep: Callable[[float], None] = time.sleep) -> None:  # fmt: skip
@@ -58,6 +65,7 @@ class OrsClient:
         self.http = http or httpx.Client(timeout=60)
         self.sleep = sleep
         self.requests = 0
+        self.last_error = ""
 
     def durations(
         self, mode: str, home: Home, targets: list[tuple[float, float]]
@@ -150,6 +158,7 @@ class Commutes:
                             results[c][mode] = m
                 except (httpx.HTTPError, ValueError) as exc:
                     log.warning("commute for %s failed: %s", label, exc)
+                    client.last_error = describe(exc)
                     failed += len(chunk)
                     continue
                 cache.setdefault(label, {}).update(results)

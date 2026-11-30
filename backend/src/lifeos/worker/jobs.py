@@ -279,9 +279,13 @@ def commute_job(settings: Settings) -> Callable[[], JobResult]:
         if not settings.ors_api_key:
             return JobResult("skipped", "LIFEOS_ORS_API_KEY not set")
         keys = [k for k, e in store.index().items() if is_active(e)]
-        done = commutes.fill(OrsClient(settings.ors_api_key), fit, keys)
+        client = OrsClient(settings.ors_api_key)
+        done = commutes.fill(client, fit, keys)
         status = "error" if done["failed"] else "ok"
-        return JobResult(status, ", ".join(f"{v} {k}" for k, v in done.items()))
+        message = ", ".join(f"{v} {k}" for k, v in done.items())
+        if client.last_error:
+            message += f" ({client.last_error})"
+        return JobResult(status, message)
 
     return run
 

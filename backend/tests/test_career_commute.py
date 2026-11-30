@@ -104,6 +104,21 @@ def test_failed_requests_are_reported(vault: Vault, store: JobStore) -> None:
         lambda r: httpx.Response(403, json={"error": "quota"}))), sleep=lambda s: None)  # fmt: skip
     done = Commutes(vault).fill(broken, FitIndex(vault, store), list(store.index()))
     assert done["failed"] == 2 and not vault.resolve(CACHE_FILE).exists()
+    assert broken.last_error == "HTTP 403 from api.heigit.org"
+
+
+def test_requests_go_to_the_heigit_host(vault: Vault, store: JobStore) -> None:
+    seen: list[str] = []
+
+    def fake(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"durations": [[600.0, 900.0]]})
+
+    ors = OrsClient("KEY", httpx.Client(transport=httpx.MockTransport(fake)), sleep=lambda s: None)
+    Commutes(vault).fill(ors, FitIndex(vault, store), list(store.index()))
+    assert seen and all(
+        u.startswith("https://api.heigit.org/openrouteservice/v2/matrix/") for u in seen
+    )
 
 
 def test_annotate_and_sorting_weigh_the_commute(vault: Vault, store: JobStore) -> None:
