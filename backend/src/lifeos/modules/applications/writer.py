@@ -285,7 +285,7 @@ def instructions(body: str) -> str:
         for p in parts
         if p.split("\n", 1)[0].removeprefix("## ").strip().lower() not in HIDDEN_SECTIONS
     ]
-    return "".join(kept).rstrip() + "\n"  # fmt: skip
+    return "".join(kept).rstrip() + "\n"
 
 
 # -- the workflow ----------------------------------------------------------------------------
