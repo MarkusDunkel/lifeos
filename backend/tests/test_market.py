@@ -151,6 +151,9 @@ def test_geocoder_caches_found_and_unknown_places(market: MarketStore) -> None:
     geo.locate(board_posting("2", "y"))
     assert calls == ["Graz, Steiermark", "Nirgendwo"]  # the cache answers the second time
     assert query_of("Salzburg (Stadt)", "Salzburg", "at") == "Salzburg|AT"
+    assert query_of("Wien 3. Bezirk", "Wien", "AT") == "Wien|AT"
+    assert query_of("Wien 10., Favoriten", "Wien", "AT") == "Wien|AT"
+    assert query_of("St. Pölten", "Niederösterreich", "AT") == "St. Pölten, Niederösterreich|AT"
 
 
 def test_geocoder_switched_off_leaves_places_open(market: MarketStore) -> None:

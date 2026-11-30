@@ -76,6 +76,13 @@ MIGRATIONS = [
         at TEXT NOT NULL
     )
     """,
+    # geocoding v2 (settlements only, city districts): forget the old places and read the
+    # postings located with them again (those not decided yet)
+    """
+    DELETE FROM market_geo;
+    UPDATE market_postings SET posting = NULL, fetched_at = NULL, fit = NULL,
+        fit_signature = NULL, skills = NULL WHERE decision IS NULL
+    """,
 ]
 
 

@@ -29,8 +29,10 @@ NOT_PLACES = {"remote", "homeoffice", "home office", "österreich", "austria", "
 
 
 def query_of(city: str, region: str = "", country: str = "") -> str | None:
-    """'Salzburg (Stadt)', 'Salzburg', 'AT' → 'Salzburg|AT'."""
+    """'Salzburg (Stadt)', 'Salzburg', 'AT' → 'Salzburg|AT'; 'Wien 3. Bezirk' → 'Wien'
+    (a district number would be taken for a house number)."""
     city = re.sub(r"\(.*?\)", " ", city or "")
+    city = re.sub(r"\s*,?\s*\d{1,2}\.\s*(Bezirk\b)?.*$", "", city)
     city = re.sub(r"\s+", " ", city).strip(" ,-")
     if not city or city.casefold() in NOT_PLACES:
         return None
@@ -80,7 +82,8 @@ class Geocoder:
         if self.stopped or self.calls >= self.max_calls:
             return None
         text, _, country = q.partition("|")
-        params = {"q": text, "format": "jsonv2", "limit": "1"}
+        # settlements only: no street addresses, no centroids of whole states
+        params = {"q": text, "format": "jsonv2", "limit": "1", "featureType": "settlement"}
         if len(country) == 2:
             params["countrycodes"] = country.lower()
         if self.calls:
