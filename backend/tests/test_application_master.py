@@ -104,3 +104,23 @@ def test_any_field_of_an_entry_can_be_corrected() -> None:
     assert "Data Engineer" in acme.title_variants  # the old title stays usable
     assert applied.master.education[0].degree == "DI Informatik"
     assert len(applied.rejected) == 2  # a position has no degree; unknown field
+
+
+def test_english_values_are_fields_of_an_entry() -> None:
+    import yaml
+
+    from lifeos.modules.applications.master import MasterUpdate, apply_updates
+
+    data = yaml.safe_load(
+        "positions:\n  - {id: acme, title: Dev, company: ACME, place: Wien, period: '2024'}\n"
+        "education:\n  - {id: tu, institution: TU Wien, degree: MSc Informatik, period: '2020'}\n"
+    )
+    updates = [
+        MasterUpdate(comment=1, op="set_field", entry="acme", field="place_en", text="Vienna"),
+        MasterUpdate(comment=1, op="set_field", entry="tu", field="degree_en", text="MSc CS"),
+        MasterUpdate(comment=1, op="set_field", entry="acme", field="degree_en", text="x"),
+    ]
+    applied = apply_updates(data, updates, {1: "o"})
+    assert applied.master.positions[0].place_en == "Vienna"
+    assert applied.master.education[0].degree_en == "MSc CS"
+    assert len(applied.rejected) == 1 and "degree_en" in applied.rejected[0]

@@ -37,14 +37,18 @@ Op = Literal[
     "add_education",
 ]
 SKILL_FIELDS = ("technical", "interests", "languages")
-ENTRY_FIELDS = ("title", "company", "place", "period", "detail", "institution", "degree")
+ENTRY_FIELDS = ("title", "company", "place", "period", "detail", "institution", "degree",
+                "place_en", "institution_en", "degree_en", "detail_en")  # fmt: skip
+EDUCATION_ONLY = ("detail", "institution", "degree", "institution_en", "degree_en", "detail_en")
+POSITION_ONLY = ("title", "company", "place", "place_en")
 
 
 class MasterUpdate(BaseModel):
     comment: int = Field(description="number of the owner comment that states this fact")
     op: Op = Field(
         description="set_field: `entry`, `field` (title, company, place, period, detail,"
-        " institution, degree) + `text` – any fact of a position or education entry;"
+        " institution, degree, or the English values place_en, institution_en, degree_en,"
+        " detail_en) + `text` – any fact of a position or education entry;"
         " set_period / set_detail / add_title_variant: `entry` + `text`;"
         " add_bullet / edit_bullet: `entry`, `bullet` (id, new ids in kebab-case) and `text`;"
         " remove_bullet: `bullet`; confirm: `bullet` or `entry` (removes check);"
@@ -118,9 +122,7 @@ def _apply_one(data: dict[str, Any], u: MasterUpdate, origin: str) -> str:
         if u.field not in ENTRY_FIELDS:
             raise UpdateError(f"unknown field {u.field!r}")
         is_position = "company" in target
-        if u.field in (
-            ("detail", "institution", "degree") if is_position else ("title", "company", "place")
-        ):
+        if u.field in (EDUCATION_ONLY if is_position else POSITION_ONLY):
             raise UpdateError(f"{u.entry!r} has no field {u.field!r}")
         old = target.get(u.field)
         if u.field == "title" and old and old != text:

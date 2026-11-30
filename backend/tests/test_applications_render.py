@@ -238,3 +238,71 @@ def test_the_cv_is_spread_over_the_page_and_pictured_for_the_reviewer(vault: Vau
     assert filled.images["letter"][0].startswith(bytes([0x89]) + b"PNG")
     d.cv.layout.fill_pages = False
     assert render(d, load_profile(vault)).spread == 1.0
+
+
+# -- documents in English ---------------------------------------------------------------------
+
+
+def test_dates_and_periods_follow_the_language() -> None:
+    from datetime import date
+
+    from lifeos.modules.applications.model import localize_period, long_date
+
+    assert long_date(date(2026, 11, 30), "de") == "30. November 2026"
+    assert long_date(date(2026, 11, 30), "en") == "30 November 2026"
+    assert localize_period("Februar 2026 – März 2026", "en") == "February 2026 – March 2026"
+    assert localize_period("seit Jänner 2024", "en") == "since January 2024"
+    assert localize_period("seit Jänner 2024", "de") == "seit Jänner 2024"
+    assert localize_period("2018 – 2020", "en") == "2018 – 2020"
+
+
+def test_an_english_cv_uses_the_english_values_of_the_master(vault: Vault) -> None:
+    import io
+
+    from pypdf import PdfReader
+
+    from lifeos.modules.applications.render import render
+
+    path = vault.resolve(MASTER_FILE)
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("    place: Wien\n", "    place: Wien\n    place_en: Vienna\n")
+    degree = "    degree: MSc Informatik\n"
+    text = text.replace(degree, degree + "    degree_en: MSc Computer Science\n")
+    path.write_text(text, encoding="utf-8")
+    profile = load_profile(vault)
+    d = draft()
+    german = resolve_cv(d.cv, profile.master)
+    assert german["positions"][0]["place"] == "Wien"
+    assert german["positions"][0]["period"] == "seit 2024"
+    d.language = "en"
+    english = resolve_cv(d.cv, profile.master, "en")
+    assert english["positions"][0]["place"] == "Vienna"
+    assert english["positions"][0]["period"] == "since 2024"
+    assert english["education"][0]["degree"] == "MSc Computer Science"
+    assert english["education"][0]["institution"] == "TU Wien"  # no English value: German stays
+    assert [r["label"] for r in english["rows"]] == ["Technical skills", "Languages"]
+
+    from datetime import date
+
+    rendered = render(d, profile, date(2026, 11, 30))
+    letter = PdfReader(io.BytesIO(rendered.letter)).pages[0].extract_text()
+    assert "30 November 2026" in letter and "30. November" not in letter
+    cv = PdfReader(io.BytesIO(rendered.cv)).pages[0].extract_text()
+    assert "Vienna" in cv and "since 2024" in cv
+
+
+def test_no_line_of_the_contact_row_starts_with_the_separator(vault: Vault) -> None:
+    import io
+
+    from pypdf import PdfReader
+
+    from lifeos.modules.applications.render import render
+
+    profile = load_profile(vault)
+    profile.personal.street = "Eine sehr lange Beispielstraße 123/4/56"
+    profile.personal.github = "github.com/a-rather-long-account-name"
+    profile.personal.linkedin = "linkedin.com/in/a-rather-long-profile-name"
+    text = PdfReader(io.BytesIO(render(draft(), profile).cv)).pages[0].extract_text()
+    lines = [line.strip() for line in text.splitlines() if "|" in line or "github" in line]
+    assert len(lines) > 1  # the row wraps
+    assert not any(line.startswith("|") or line.endswith("|") for line in lines)

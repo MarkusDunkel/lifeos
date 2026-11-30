@@ -21,7 +21,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from lifeos.modules.applications.model import Draft, german_date, resolve_cv
+from lifeos.modules.applications.model import SECTIONS, Draft, long_date, resolve_cv
 from lifeos.modules.applications.profile import Profile
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "typst"
@@ -65,9 +65,11 @@ def render(
         data = {
             "personal": profile.personal.model_dump(),
             "photo": photo,
-            "date": german_date(on or date.today()),
+            "lang": draft.language,
+            "cv_title": SECTIONS[draft.language]["cv"],
+            "date": long_date(on or date.today(), draft.language),
             "letter": draft.letter.model_dump(),
-            "cv": resolve_cv(draft.cv, profile.master),
+            "cv": resolve_cv(draft.cv, profile.master, draft.language),
         }
         payload = json.dumps(data, ensure_ascii=False)
 
