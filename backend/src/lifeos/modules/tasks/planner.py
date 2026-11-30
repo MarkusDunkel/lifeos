@@ -74,6 +74,7 @@ CATEGORIES = {
 BUDGET = 120_000  # characters of notes per run
 NOTE_CAP = 12_000  # characters per note; chats keep their newest part
 KEEP_CLOSED_DAYS = 30
+OWN_COMMENT_CAP = 1500  # characters of our last comment shown to the model
 STUDIES = "Studium"  # under knowledge/: subjects with their question banks
 BANK_SUFFIX = " - Prüfen.md"
 BANK_WINDOW_DAYS = 28  # remind about a missing question bank this long before the exam
@@ -163,6 +164,15 @@ remove the hint. If you are unsure whether a bank belongs to the exam, say so in
 The owner's comments on a ticket are binding corrections, with the reliability the owner
 states. Follow them; question them only for very urgent reasons, and then only in a comment,
 without overriding them.
+
+Questions to the owner: ask a question once. A ticket's "lastOwnComment" is your last comment
+on it (time and text, "now" is the current local time) and "ownerRepliedSince" says whether
+the owner commented after it. If that comment already asks the question and the owner has not
+replied, do not ask again – unless a new fact came up (then ask once more, naming exactly
+that fact) or at least 48 hours have passed (then one short reminder). If it is urgent (due
+date or exam today or tomorrow), at most one short reminder in the morning (before noon) of
+that day. Do not repeat a hint or remark that is already in the ticket text or in your last
+comment either.
 
 New tickets: one per task, sub-steps as a checklist, written in the language of the course
 material, no personal data that is not in the source. Body layout:
@@ -269,11 +279,23 @@ class UniPlanner:
         return out
 
     def owner_comments(self, gh: Any, ticket: Ticket) -> list[dict[str, str]]:
-        return [
-            {"at": c["createdAt"], "text": c["body"]}
-            for c in gh.issue_comments(ticket.issue_id)
-            if comments.agent_of(c["body"]) is None
-        ]
+        return self.comment_info(gh, ticket)["ownerCorrections"]
+
+    def comment_info(self, gh: Any, ticket: Ticket) -> dict[str, Any]:
+        """The owner's comments, our own last comment and whether the owner replied since –
+        so the model asks a question once instead of on every run (lifeos-board#74)."""
+        owner, own = [], None
+        for c in gh.issue_comments(ticket.issue_id):
+            who = comments.agent_of(c["body"])
+            if who is None:
+                owner.append({"at": c["createdAt"], "text": c["body"]})
+            elif who == AGENT and (own is None or c["createdAt"] >= own["at"]):
+                own = {"at": c["createdAt"], "text": c["body"][:OWN_COMMENT_CAP]}
+        info: dict[str, Any] = {"ownerCorrections": owner}
+        if own is not None:
+            info["lastOwnComment"] = own
+            info["ownerRepliedSince"] = any(o["at"] > own["at"] for o in owner)
+        return info
 
     # -- one run --------------------------------------------------------------------------
 
@@ -334,15 +356,17 @@ class UniPlanner:
                 "text": t.body[:2500],
             }  # fmt: skip
             if t in touched or t.state == "OPEN":
-                notes = self.owner_comments(gh, t)
-                if notes:
-                    entry["ownerCorrections"] = notes
+                info = self.comment_info(gh, t)
+                if not info["ownerCorrections"]:
+                    del info["ownerCorrections"]
+                entry.update(info)
             ticket_data.append(entry)
 
         language = agent.raw.get("language")
         system = SYSTEM.format(language=f"Write comments in {language}." if language else "")
         prompt = json.dumps({
             "today": today,
+            "now": now.astimezone(self.tz).isoformat(timespec="minutes"),
             "columns": list(project.fields[STATUS].options),
             "tickets": ticket_data,
             "moodleFactsChanged": list(facts.values()),
