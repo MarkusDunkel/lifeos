@@ -286,6 +286,34 @@ def commute_job(settings: Settings) -> Callable[[], JobResult]:
     return run
 
 
+def market_import_job(settings: Settings) -> Callable[[], JobResult]:
+    """List, fetch and score the postings of the market sources (extensions) and hand the
+    promising ones to the job search (see :mod:`lifeos.modules.market.service`)."""
+    from lifeos.core.db import Database
+    from lifeos.core.extensions import market_sources
+    from lifeos.modules.career.prefilter import FitIndex
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.market.geo import Geocoder
+    from lifeos.modules.market.service import MarketService
+    from lifeos.modules.market.store import MarketStore
+
+    vault = Vault.open(settings.vault_root)
+    jobs = JobStore(vault)
+    store = MarketStore(Database.for_vault(vault))
+
+    def run() -> JobResult:
+        sources = market_sources(settings)
+        if not sources:
+            return JobResult("skipped", "no market sources (LIFEOS_EXTENSIONS)")
+        service = MarketService(store, jobs, FitIndex(vault, jobs),
+                                Geocoder(store, settings.ors_api_key))  # fmt: skip
+        events = service.run(sources, settings.market_fetch_budget, settings.market_promote_fit)
+        failed = any(" failed:" in e or " blocked:" in e for e in events)
+        return JobResult("error" if failed else "ok", "; ".join(events) or "nothing new")
+
+    return run
+
+
 def calendar_job(settings: Settings) -> Callable[[], JobResult]:
     """Fetch the input calendars, mirror them into the LifeOS target calendar and queue a
     re-plan when appointments in the planning horizon changed."""
@@ -499,6 +527,9 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))
     if settings.ors_api_key:
         jobs.append(Job("commute", Every(3600), commute_job(settings)))
+    if settings.market_import_interval > 0:
+        every = Every(settings.market_import_interval)
+        jobs.append(Job("market-import", every, market_import_job(settings)))
     if settings.calendar_sync_interval > 0:
         jobs.append(
             Job("calendar-sync", Every(settings.calendar_sync_interval), calendar_job(settings))

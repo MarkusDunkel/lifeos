@@ -2,6 +2,7 @@
 #   lifeos/app     this repository
 #   lifeos/vault   private data (git; pushed only to its private sync repository)
 #   lifeos/deploy  .env with secrets, state/ with connector tokens, ssh/ with the vault deploy key
+#   lifeos/private optional private extensions (LIFEOS_EXTENSIONS), mounted read-only
 # Override paths with LIFEOS_VAULT / LIFEOS_ENV_FILE if your layout differs.
 # The image has a user for uid 1000 (needed by ssh in the worker); keep LIFEOS_UID at 1000
 # or extend the Dockerfile when the host user has another uid.
@@ -17,10 +18,13 @@ x-lifeos: &lifeos
   env_file: ${LIFEOS_ENV_FILE:-../deploy/.env}
   environment:
     LIFEOS_STATE_DIR: /state
+    PYTHONPATH: /private
   volumes:
     - ${LIFEOS_VAULT:-../vault}:/vault
     # Connector tokens, kept out of the vault (create the folder before the first start).
     - ${LIFEOS_STATE:-../deploy/state}:/state
+    # Private extensions (an empty folder when there are none).
+    - ${LIFEOS_PRIVATE:-../private}:/private:ro
   user: "${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}"
   restart: unless-stopped
 
@@ -41,6 +45,7 @@ services:
         required: false
     environment:
       LIFEOS_STATE_DIR: /state
+      PYTHONPATH: /private
       # Claude Code (agents with `billing: subscription`) keeps its config in the state folder.
       CLAUDE_CONFIG_DIR: /state/claude
       # Deploy key with write access to the private vault repository only.
@@ -50,6 +55,7 @@ services:
     volumes:
       - ${LIFEOS_VAULT:-../vault}:/vault
       - ${LIFEOS_STATE:-../deploy/state}:/state
+      - ${LIFEOS_PRIVATE:-../private}:/private:ro
       - ${LIFEOS_SSH:-../deploy/ssh}:/ssh:ro
     healthcheck:
       disable: true

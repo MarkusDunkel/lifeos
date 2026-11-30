@@ -58,6 +58,21 @@ from lifeos.modules.workspaces.router import build_router as workspaces_router
 from lifeos.modules.workspaces.service import FeedbackError, WorkspaceService
 
 
+def _market_router(settings: Settings, vault: Vault, jobs: JobStore, fit: FitIndex):
+    """The market pool (``lifeos.db``); its sources come from the extensions."""
+    from lifeos.core.db import Database
+    from lifeos.core.extensions import market_sources
+    from lifeos.modules.market.geo import Geocoder
+    from lifeos.modules.market.router import build_router
+    from lifeos.modules.market.service import MarketService
+    from lifeos.modules.market.store import MarketStore
+
+    store = MarketStore(Database.for_vault(vault))
+    service = MarketService(store, jobs, fit, Geocoder(store, None))
+    return build_router(store, service, jobs, market_sources(settings),
+                        settings.market_promote_fit)  # fmt: skip
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     vault = Vault.open(settings.vault_root)
@@ -159,6 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     fit.warm()
     matcher = Matcher(vault, jobs, fit, settings.timezone)
     app.include_router(jobsearch_router(jobs, settings.timezone, fit, matcher, Commutes(vault)))
+    app.include_router(_market_router(settings, vault, jobs, fit))
     applications = Applications(
         vault,
         jobs,

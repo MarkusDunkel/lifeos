@@ -169,12 +169,14 @@ class Scorer:
             aliases[skill_key(lvl.name)] = lvl.aliases
         canonical = overview.aliases()
         self.patterns: dict[str, list[re.Pattern[str]]] = {}
+        self.terms: list[str] = []  # every spelling looked for, e.g. to extract skills
         for p in self.profiles:
             for need in p.skills:
                 key = canonical.get(skill_key(need.name), skill_key(need.name))
                 if need.name not in self.patterns:
                     found = terms(need.name, aliases.get(key, []))
                     self.patterns[need.name] = [_pattern(t) for t in found]
+                    self.terms += found
 
     def _where(self, posting: Posting, fit: Fit) -> None:
         text = " ".join([posting.title, *(loc.city for loc in posting.locations),
@@ -271,6 +273,11 @@ class FitIndex:
 
     def homes(self) -> list[Home]:
         return load_homes(self.vault)
+
+    def scorer(self) -> tuple[str, Scorer]:
+        """The signature of the current inputs and a scorer for them (the market pool
+        scores its postings with the same rules)."""
+        return self._inputs()
 
     def profiles(self) -> list[dict[str, str]]:
         _, scorer = self._inputs()

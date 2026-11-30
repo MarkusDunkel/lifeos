@@ -2,8 +2,9 @@
 
 The rule prefilter (``prefilter.py``) is cheap and runs for every posting; the matcher is
 expensive and runs only for postings that pass it – the best ones first, up to a daily limit
-from the agent file (``agents/job-matcher.md``: ``daily_limit``), plus every posting the
-owner asks for with "Assess" in the job list (``manual_limit`` per day). Per posting:
+from the agent file (``agents/job-matcher.md``: ``daily_limit``, or ``daily_quota`` per
+board so that boards with less structured postings get their share), plus every posting
+the owner asks for with "Assess" in the job list (``manual_limit`` per day). Per posting:
 
 1. **research** – the company and the role with web search (``max_searches``),
 2. **assess** – structured output (:class:`Assessment`): recommendation apply / maybe / no,
@@ -251,11 +252,14 @@ class Matcher:
         agent = load_config(self.vault).agents.get(AGENT)
         state = self._read(STATE_FILE, {})
         day = state.get("days", {}).get(self._today(), {})
+        limits = daily_limits(agent.raw) if agent else {}
         return {
             "configured": agent is not None,
-            "dailyLimit": int(agent.raw.get("daily_limit", 10)) if agent else 0,
+            "dailyLimit": sum(limits.values()),
+            "dailyLimits": limits,
             "manualLimit": int(agent.raw.get("manual_limit", 20)) if agent else 0,
             "autoToday": day.get("auto", 0),
+            "autoBySource": day.get("bySource", {}),
             "manualToday": day.get("manual", 0),
             "queued": len(self.queue()),
         }
@@ -278,23 +282,22 @@ class Matcher:
         agent = cfg.agents.get(AGENT)
         if agent is None:
             return []
-        daily = int(agent.raw.get("daily_limit", 10))
+        limits = daily_limits(agent.raw)
         manual_limit = int(agent.raw.get("manual_limit", 20))
         state = self._read(STATE_FILE, {})
         day = state.setdefault("days", {}).setdefault(self._today(), {"auto": 0, "manual": 0})
+        by_source: dict[str, int] = day.setdefault("bySource", {})
         events: list[str] = []
         llm = llm_for(agent)
         for _ in range(per_tick):
             queue = self.queue()
             if queue and day["manual"] < manual_limit:
                 key, kind = queue[0], "manual"
-            elif day["auto"] < daily:
-                todo = self.candidates()
+            else:
+                todo = [k for k in self.candidates() if _room(limits, by_source, day, k)]
                 if not todo:
                     break
                 key, kind = todo[0], "auto"
-            else:
-                break
             try:
                 self.assess(key, agent, llm, settings)
                 events.append(f"assessed {key} ({kind})")
@@ -305,6 +308,9 @@ class Matcher:
                     self._store(key, {"key": key, "at": self.clock().isoformat(),
                                       "error": str(exc)[:500]})  # fmt: skip
             day[kind] += 1
+            if kind == "auto":
+                source = key.partition(":")[0]
+                by_source[source] = by_source.get(source, 0) + 1
             if kind == "manual":
                 with self._locked():
                     write_atomic(self.vault.resolve(QUEUE_FILE),
@@ -390,6 +396,39 @@ class Matcher:
         state = self._read(STATE_FILE, {})
         state["proposed"] = sorted(set(state.get("proposed", [])) | {skill_key(s) for s in skills})
         write_atomic(self.vault.resolve(STATE_FILE), json.dumps(state))
+
+
+def daily_limits(raw: dict[str, Any]) -> dict[str, int]:
+    """The automatic assessments per day from the agent file: ``daily_quota`` per board,
+    e.g. ``{devjobs: 15, other-board: 5}`` – each board's postings then only compete with
+    each other, and a quota a board does not use lapses; ``"*"`` there is the quota of the
+    boards it does not name. Without it, ``daily_limit`` is shared by all boards
+    (``{"*": n}``)."""
+    quota = raw.get("daily_quota")
+    if isinstance(quota, dict) and quota:
+        out = {}
+        for source, n in quota.items():
+            with contextlib.suppress(TypeError, ValueError):
+                out[str(source)] = max(int(n), 0)
+        if out:
+            return out
+    try:
+        return {"*": max(int(raw.get("daily_limit", 10)), 0)}
+    except (TypeError, ValueError):
+        return {"*": 10}
+
+
+def _room(limits: dict[str, int], by_source: dict[str, int], day: dict[str, Any], key: str) -> bool:
+    """Whether today's quota leaves room for one more automatic assessment of ``key``."""
+    source = key.partition(":")[0]
+    if source in limits:
+        return by_source.get(source, 0) < limits[source]
+    if "*" not in limits:
+        return False
+    if len(limits) == 1:  # one shared limit for all boards
+        return day.get("auto", 0) < limits["*"]
+    named = sum(by_source.get(s, 0) for s in limits if s != "*")
+    return day.get("auto", 0) - named < limits["*"]
 
 
 def default_llm_for(settings: LlmSettings) -> Callable[[AgentDef], Llm]:

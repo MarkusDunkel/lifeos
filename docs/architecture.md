@@ -36,7 +36,16 @@ Browser / PWA ──HTTPS── web (FastAPI + static React build) ──┐
   client-side routes survive reloads.
 - **worker** (`lifeos worker`, compose profile `worker`) runs scheduled jobs from the same
   image (see below). Planned: more connector syncs and Claude agents.
-- **SQLite** holds only derived data (search index, job state). Deleting it loses nothing.
+- **SQLite**: the knowledge search index lives in memory and is rebuilt from the files.
+  The one database on disk is `.lifeos/lifeos.db` (`lifeos.core.db`) for bulk machine data
+  that files cannot carry well, so far the job market pool. Each module owns tables with
+  its prefix and brings its schema as numbered steps (`schema_versions`); WAL mode lets web
+  and worker share it. Unlike a cache it is **not reproducible** (offline postings cannot be
+  fetched again), so it belongs in a backup of `.lifeos/`.
+- **Extensions** (`lifeos.core.extensions`): code outside this public repository, listed in
+  `LIFEOS_EXTENSIONS` as `module:callable` and mounted read-only at `/private`
+  (`LIFEOS_PRIVATE`, default `../private`; the deployer pulls its checkout on every deploy).
+  An extension can add market sources. A broken one is logged and skipped.
 
 ## Vault sync
 
@@ -265,8 +274,9 @@ and a restarting server (502–504) are retried with growing pauses; a refusal i
 
 **Duplicates.** Company and title are normalised (legal forms, gender suffixes such as
 `(m/w/d)` or `:in`, punctuation). A new posting that matches an active one in a shared city
-gets `duplicateOf` (the earliest active posting of the job); one that matches only offline
-postings gets `repostOf`. When the first posting of a job goes offline, its earliest
+gets `duplicateOf` (the leading active posting of the job: one of the curated board
+devjobs.at first, `SOURCE_PRIORITY`, then the earliest); one that matches only offline
+postings gets `repostOf`. When the leading posting of a job goes offline, its next
 duplicate takes over. Postings offline for a year (365 days) are deleted at the end of an import.
 
 **Daily run on the PC.** `lifeos jobsearch install-autostart --env-file <deploy/.env>`
@@ -280,6 +290,39 @@ result. If devjobs.at refuses the importer it stops for the day. Log and state l
 
 The **Jobs** page of the web app shows the import status and the postings (search, new
 since, duplicates and offline postings on request, details with the full text).
+
+## Job market pool
+
+Boards that carry everything (not just one field) are collected for **market analysis**,
+and their promising postings join the job search (`modules/market/`). The boards are
+market sources from extensions (`MarketSource`: `listing()` → ids with last change,
+`fetch(id)` → posting and facts such as job level, home office, agency, company size).
+
+Worker job `market-import` (every `LIFEOS_MARKET_IMPORT_INTERVAL` seconds) runs one round:
+
+1. **list** every 6 h: new ids are added, ids that disappeared get `gone_at` (rows stay,
+   they are the market's history); an empty listing is refused,
+2. **fetch** the newest unfetched postings, paced by the source's `min_delay`, for at most
+   `LIFEOS_MARKET_FETCH_BUDGET` seconds, so the other jobs run in between; a failed posting
+   is tried again in later rounds (three times), a gone one is marked, a refusal (403, 429,
+   robots.txt) stops the source for the round,
+3. **triage**: missing coordinates from the OpenRouteService geocoder (cached in
+   `market_geo`), skills from the text with a vocabulary of the curated board's skill lists
+   and the profiles' terms (`modules/market/skills.py`), then the prefilter fit against
+   **all** profiles; rescored when profiles, homes or vocabulary change,
+4. **promote**: reachable postings with a fit from `LIFEOS_MARKET_PROMOTE_FIT` (default 25,
+   below the prefilter's pass mark: missing a good posting costs more than a weak one) go
+   to the job search through `JobStore.diff`/`add`, as `source:id` like any import; postings
+   that go offline or are rejected leave it again. A promotion sticks when profiles change.
+
+The owner can add a posting by hand or reject one (`POST /api/market/postings/{source}/{id}/decision`).
+`GET /api/market/stats` analyses the online postings (regions, levels, home office,
+agencies, salaries, skills, titles, employers, fit per profile, how many are only on this
+board). The **Market** tab of the Jobs page shows both.
+
+**AI quota per board.** `daily_quota` in `agents/job-matcher.md` (e.g. `{devjobs: 15,
+other-board: 5}`) gives each board its own share of the automatic assessments, ranked within
+the board; an unused share lapses. Without it, `daily_limit` is shared.
 
 ## Tickets: one repository, several projects
 

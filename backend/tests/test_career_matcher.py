@@ -184,3 +184,26 @@ def test_api_sorts_by_recommendation_and_queues(vault: Vault, store: JobStore) -
     assert client.post("/api/jobsearch/postings/devjobs/zz/assess").status_code == 404
     status = client.get("/api/jobsearch/matcher").json()
     assert status["dailyLimit"] == 2 and status["queued"] == 1
+
+
+def test_daily_quota_per_board(vault: Vault, store: JobStore) -> None:
+    from lifeos.modules.career.matcher import daily_limits
+
+    agent = vault.resolve(f"agents/{AGENT}.md")
+    agent.write_text(AGENT_FILE.replace("daily_limit: 2", "daily_limit: 2\ndaily_quota:\n"
+                                        "  devjobs: 1\n  board: 1"), encoding="utf-8")  # fmt: skip
+    other = posting("z1", "Analytics Engineer", ["SQL", "Python"]).model_copy(
+        update={"source": "board", "company": "Other Co"}
+    )
+    store.add([other])
+    m = matcher(vault, store)
+    llm = FakeLlm([verdict(), verdict(), verdict()])
+    events = m.run(lambda agent: llm, LlmSettings(), per_tick=5)
+    # the best devjobs posting and the best of the other board, although devjobs has
+    # better fits left
+    assert events == ["assessed devjobs:a1 (auto)", "assessed board:z1 (auto)"]
+    status = m.status()
+    assert status["dailyLimits"] == {"devjobs": 1, "board": 1}
+    assert status["autoBySource"] == {"devjobs": 1, "board": 1} and status["dailyLimit"] == 2
+    assert daily_limits({"daily_limit": 7}) == {"*": 7}
+    assert daily_limits({"daily_quota": {"devjobs": "3", "x": "bad"}}) == {"devjobs": 3}

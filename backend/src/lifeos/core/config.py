@@ -173,6 +173,37 @@ class Settings(BaseSettings):
         ),
     )
 
+    extensions: str = Field(
+        default="",
+        description=(
+            "Comma-separated extensions to load, each `module:callable` (the callable gets the "
+            "settings and returns a `lifeos.core.extensions.Extension`), e.g. private market "
+            "sources. The module must be importable (PYTHONPATH)."
+        ),
+    )
+    market_import_interval: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Seconds between rounds of the worker job `market-import`: list the market "
+            "sources of the extensions, fetch new postings (a time budget per round), score "
+            "them and hand the promising ones to the job search. 0 = off."
+        ),
+    )
+    market_fetch_budget: int = Field(
+        default=180, ge=10, description="Seconds a `market-import` round may spend fetching."
+    )
+    market_promote_fit: int = Field(
+        default=25,
+        ge=0,
+        le=100,
+        description=(
+            "Prefilter fit (0–100) from which a reachable market posting is handed to the job "
+            "search. Deliberately lower than the prefilter's pass mark: missing a good posting "
+            "costs more than seeing a weak one."
+        ),
+    )
+
     applications_project: str | None = Field(
         default=None,
         description=(

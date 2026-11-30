@@ -10,7 +10,8 @@ I work together with AI agents — study notes, a knowledge hub, short-lived AI 
 
 - **Files are the source of truth.** All content lives in a vault of Markdown/JSONL
   files, versioned with git. The app, Obsidian, VS Code and AI agents all work on the
-  same files; a small SQLite index exists only for search and job state.
+  same files; one SQLite database (`.lifeos/lifeos.db`) holds bulk machine data such as
+  the job market pool.
 - **Data is separated from code by sensitivity.** This repository contains only code.
   The vault is a separate git repository, pushed only to its own private sync
   repository; secrets live in a third folder outside of any repository.

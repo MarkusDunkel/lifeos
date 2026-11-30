@@ -42,6 +42,8 @@ BRANCH = os.environ.get("LIFEOS_DEPLOY_BRANCH", "main")
 HEALTH = os.environ.get("LIFEOS_HEALTH_URL", "http://127.0.0.1:8000/api/health")
 HEALTH_SECONDS = int(os.environ.get("LIFEOS_HEALTH_SECONDS", "120"))
 WORKER_SECONDS = int(os.environ.get("LIFEOS_WORKER_SECONDS", "240"))
+# private extensions (LIFEOS_EXTENSIONS of the app), mounted into the containers
+EXTENSIONS = Path(os.environ.get("LIFEOS_EXTENSIONS_DIR", "/srv/lifeos/private"))
 PRIVATE = Path(os.environ.get("LIFEOS_PRIVATE_PATTERNS", "/srv/lifeos/deploy/private-patterns.txt"))
 MARKER_MAX_AGE = 3600  # a run marker older than this is left over from a killed run
 WORKER_STARTED = "lifeos.worker job "  # logged once per job when the worker starts
@@ -177,8 +179,18 @@ def worker_started(since: str) -> bool:
     return False
 
 
+def update_extensions() -> None:
+    """Bring the private extensions up to date (a fast-forward of their checkout); they
+    are mounted, so the restart picks them up. A failure keeps the old version."""
+    if (EXTENSIONS / ".git").is_dir():
+        code, out = run(["git", "pull", "--quiet", "--ff-only"], cwd=EXTENSIONS, timeout=120)
+        if code != 0:
+            print(f"extensions not updated: {tail(out)}", file=sys.stderr)
+
+
 def deploy_head() -> tuple[int, str]:
     with_worker = worker_running()
+    update_extensions()
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     code, out = run(["docker", "compose", "build", "--quiet"], cwd=APP)
     if code != 0:

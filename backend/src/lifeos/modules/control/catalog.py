@@ -86,6 +86,8 @@ REFS: dict[str, int] = {
     "deployer": 48, "claude-usage": 50,
     # software factory (own system, only reports its heartbeat)
     "factory-boards": 51, "factory-sites": 52, "software-factory": 53,
+    # job market pool
+    "market-sources": 54, "market-pool": 55, "market-import": 56,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (25, 49)  # numbers of blocks that are gone: never hand them out again
 
@@ -197,6 +199,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("google-calendar", "Google Calendar", "source", "input calendars (read only)"),
         Node("devjobs", "devjobs.at", "source", "job postings"),
         Node("github-boards", "GitHub boards", "source", "tickets and comments"),
+        Node("market-sources", "Market job boards", "source", "all postings (extensions)"),
         # what LifeOS keeps (vault and state)
         Node("kb-moodle", "Moodle courses", "dataset", f"{kb}/{s.moodle_dir}", s.moodle_dir),
         Node("kb-teams-chats", "Teams chats", "dataset", f"{kb}/{teams}/Chats", f"{teams}/Chats"),
@@ -219,6 +222,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("applications", "Application folders", "dataset", "drafts, frozen PDFs, postings"),
         Node("job-postings", "Job postings", "dataset", "imported postings"),
         Node("postings-commute", "Postings with commute", "dataset", "car and bike times added"),
+        Node("market-pool", "Job market pool", "dataset", "every posting, in lifeos.db"),
         # actionables: what makes the owner act
         Node(
             "act-university",
@@ -393,6 +397,17 @@ def build_catalog(s: Settings) -> Catalog:
             "`lifeos jobsearch import` starts it by hand. The PC must be on.",
             description="Fetches devjobs.at from home (blocked for servers) and sends the "
             "postings to the server.",
+        ),  # fmt: skip
+        _job(
+            "market-import",
+            "Collect the job market",
+            s.market_import_interval if s.extensions else 0,
+            inputs=("market-sources",),
+            outputs=("market-pool", "job-postings"),
+            via="OpenRouteService geocoder",
+            quiet_skips=("nothing new",),
+            description="Fetches every posting of the market boards (a time budget per round), "
+            "scores it against the job profiles and hands the promising ones to the job search.",
         ),  # fmt: skip
         _job(
             "commute",

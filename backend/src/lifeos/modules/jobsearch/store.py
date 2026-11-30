@@ -7,9 +7,11 @@ Layout below ``.lifeos/jobsearch/`` (gitignored in the vault):
 - ``imports.json``: the latest import runs
 
 Duplicates (see :mod:`lifeos.modules.jobsearch.dedup`): a posting that matches an
-active one gets ``duplicateOf`` = the earliest active posting of that job; a posting
-that matches only postings that went offline gets ``repostOf`` = the latest of them.
-When a posting with duplicates goes offline, its earliest duplicate takes over.
+active one gets ``duplicateOf`` = the leading active posting of that job (the one of the
+preferred board, ``SOURCE_PRIORITY``, then the earliest; a posting of a preferred board
+takes the lead from one of another board); a posting that matches only postings that went
+offline gets ``repostOf`` = the latest of them. When a posting with duplicates goes
+offline, its leading duplicate takes over.
 Postings that have been offline for ``RETENTION_DAYS`` are deleted.
 
 Every read-modify-write of the index holds a thread lock and a file lock, so the web
@@ -33,6 +35,8 @@ from lifeos.modules.jobsearch.model import Posting
 ROOT = f"{STATE}/jobsearch"
 MAX_RUNS = 50
 RETENTION_DAYS = 365
+# Boards whose posting leads when a job is on several (lower first); others come after.
+SOURCE_PRIORITY = {"devjobs": 0}
 
 Index = dict[str, dict[str, Any]]
 
@@ -134,7 +138,7 @@ class JobStore:
                     entry.pop("goneAt", None)
                     continue
                 entry = {"firstSeen": at, "lastSeen": at, **summary(posting)}
-                _link(index, by_match.get(entry["match"], []), entry)
+                _link(index, by_match.get(entry["match"], []), entry, key)
                 duplicates += "duplicateOf" in entry
                 reposts += "repostOf" in entry
                 index[key] = entry
@@ -157,7 +161,7 @@ class JobStore:
         for key in sorted(index, key=lambda k: index[k].get("firstSeen", "")):
             entry = index[key]
             if key in missing and entry["match"]:
-                _link(index, by_match.get(entry["match"], []), entry)
+                _link(index, by_match.get(entry["match"], []), entry, key)
             by_match.setdefault(entry["match"], []).append(key)
 
     def finish(self, run: dict[str, Any]) -> dict[str, Any]:
@@ -229,16 +233,29 @@ def summary(posting: Posting) -> dict[str, Any]:
     }
 
 
-def _link(index: Index, candidates: list[str], entry: dict[str, Any]) -> None:
-    """Mark ``entry`` as duplicate of the earliest active posting of the same job, or
-    as repost of the latest offline one."""
+def priority(key: str) -> int:
+    """Which posting of a job leads when several boards carry it: a curated board first."""
+    return SOURCE_PRIORITY.get(key.partition(":")[0], len(SOURCE_PRIORITY))
+
+
+def _link(index: Index, candidates: list[str], entry: dict[str, Any], key: str) -> None:
+    """Mark ``entry`` (the posting ``key``) as duplicate of the leading active posting of
+    the same job – the one of the preferred board, then the earliest –, or as repost of the
+    latest offline one. If ``entry`` comes from a preferred board, it takes the lead."""
     same = [k for k in candidates if same_place(entry["cities"], index[k].get("cities", []))]
     primaries = sorted(
-        (k for k in same if is_primary(index[k])), key=lambda k: index[k]["firstSeen"]
+        (k for k in same if is_primary(index[k])),
+        key=lambda k: (priority(k), index[k]["firstSeen"]),
     )
     offline = sorted((k for k in same if not is_active(index[k])), key=lambda k: index[k]["goneAt"])
     if primaries:
-        entry["duplicateOf"] = primaries[0]
+        head = primaries[0]
+        if priority(key) < priority(head):
+            for k, e in index.items():
+                if k == head or e.get("duplicateOf") == head:
+                    e["duplicateOf"] = key
+        else:
+            entry["duplicateOf"] = head
     elif offline:
         entry["repostOf"] = offline[-1]
 
@@ -247,7 +264,7 @@ def _promote_duplicates(index: Index, gone_key: str) -> None:
     """The earliest active duplicate of a posting that went offline becomes the primary."""
     dupes = sorted(
         (k for k, e in index.items() if e.get("duplicateOf") == gone_key and is_active(e)),
-        key=lambda k: index[k]["firstSeen"],
+        key=lambda k: (priority(k), index[k]["firstSeen"]),
     )
     if not dupes:
         return

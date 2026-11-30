@@ -21,6 +21,7 @@ import {
   startApplication,
 } from "./api";
 import { DashboardView } from "./Dashboard";
+import { MarketView } from "../market/MarketView";
 import { ago, formatEmployment, formatSalary } from "./format";
 import { buttonClass, inputClass, Loading, pageClass, PageHeader, QueryState, Tabs } from "../../components/ui";
 
@@ -37,7 +38,7 @@ const PERIODS: [string, number | null][] = [
   ["last 30 days", 30],
 ];
 
-export type JobsView = "postings" | "dashboard";
+export type JobsView = "postings" | "dashboard" | "market";
 
 export function JobsPage({ view = "postings", onView }: { view?: JobsView; onView?: (view: JobsView) => void }) {
   const [text, setText] = useState("");
@@ -72,9 +73,10 @@ export function JobsPage({ view = "postings", onView }: { view?: JobsView; onVie
         title="Jobs"
         subtitle={
           <>
-            Job postings imported from devjobs.at. The import runs on your PC (devjobs.at blocks servers): once a day
-            it asks whether to import, or run <code className="text-xs">lifeos jobsearch import</code> there. Postings
-            for the same job are grouped; postings that went offline are kept for a year.
+            Job postings imported from devjobs.at, plus the promising ones of the market boards (tab Market). The
+            devjobs.at import runs on your PC (devjobs.at blocks servers): once a day it asks whether to import, or run{" "}
+            <code className="text-xs">lifeos jobsearch import</code> there. Postings for the same job are grouped;
+            postings that went offline are kept for a year.
           </>
         }
       />
@@ -84,10 +86,13 @@ export function JobsPage({ view = "postings", onView }: { view?: JobsView; onVie
         tabs={[
           { id: "postings", label: "Postings" },
           { id: "dashboard", label: "Dashboard" },
+          { id: "market", label: "Market" },
         ]}
       />
       {view === "dashboard" ? (
         <DashboardView />
+      ) : view === "market" ? (
+        <MarketView />
       ) : (
         <>
       <StatusCard />
@@ -306,7 +311,7 @@ function PostingItem({ row }: { row: PostingRow }) {
         </div>
         <div className="shrink-0 text-right text-xs text-slate-400">
           <div>{ago(row.firstSeen)}</div>
-          <a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex text-slate-400 hover:text-accent-600" aria-label="Open on devjobs.at">
+          <a href={row.url} target="_blank" rel="noopener noreferrer" className="inline-flex text-slate-400 hover:text-accent-600" aria-label="Open the posting">
             <ExternalLink className="size-4" />
           </a>
         </div>
