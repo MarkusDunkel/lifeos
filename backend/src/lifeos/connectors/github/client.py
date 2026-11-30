@@ -11,7 +11,9 @@ import httpx
 
 API = "https://api.github.com/graphql"
 # GitHub answers heavy or busy GraphQL reads now and then with 502/503/504; a short retry
-# rides that out. Mutations are never retried: a 504 may have been applied anyway.
+# rides that out, as do dropped connections ("Server disconnected without sending a
+# response", connect/read errors, timeouts). Mutations are never retried: a 504 or a
+# dropped connection may have been applied anyway.
 TRANSIENT_STATUS = {502, 503, 504}
 READ_RETRY_WAITS = (2.0, 5.0)
 EDITABLE_FIELD_TYPES = {"SINGLE_SELECT", "TEXT", "NUMBER", "DATE"}
@@ -145,7 +147,7 @@ class GitHubClient:
         for wait in READ_RETRY_WAITS:
             try:
                 r = self._http.post(API, json=body)
-            except httpx.TimeoutException:
+            except httpx.TransportError:
                 self._sleep(wait)
                 continue
             if r.status_code not in TRANSIENT_STATUS:

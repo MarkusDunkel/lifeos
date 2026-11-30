@@ -38,3 +38,39 @@ def test_mutation_is_not_retried():
         client.graphql("mutation { x }", {})
     assert len(calls) == 1
     assert waits == []
+
+
+def _raising(errors, ok, waits):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if errors:
+            raise errors.pop(0)
+        return ok
+
+    return GitHubClient("T", httpx.MockTransport(handler), sleep=waits.append), calls
+
+
+def test_read_retries_dropped_connection():
+    waits = []
+    ok = httpx.Response(200, json={"data": {"viewer": {"login": "x"}}})
+    errors = [
+        httpx.RemoteProtocolError("Server disconnected without sending a response."),
+        httpx.ConnectError("connection reset"),
+    ]
+    client, calls = _raising(errors, ok, waits)
+    assert client.graphql("query { viewer { login } }", {}) == {"viewer": {"login": "x"}}
+    assert len(calls) == 3
+    assert len(waits) == 2
+
+
+def test_mutation_is_not_retried_on_dropped_connection():
+    waits = []
+    ok = httpx.Response(200, json={"data": {}})
+    errors = [httpx.RemoteProtocolError("Server disconnected without sending a response.")]
+    client, calls = _raising(errors, ok, waits)
+    with pytest.raises(httpx.RemoteProtocolError):
+        client.graphql("mutation { x }", {})
+    assert len(calls) == 1
+    assert waits == []
