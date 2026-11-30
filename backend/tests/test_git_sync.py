@@ -199,3 +199,20 @@ def test_pre_push_hook_allows_only_configured_urls(tmp_path: Path) -> None:
     git(vault, "config", "--add", "lifeos.allowedPushUrl", "git@example.org:me/vault.git")
     assert push_allowed("git@example.org:me/vault.git")
     assert not push_allowed("https://example.org/other.git")
+
+
+def test_git_runs_without_console_window(tmp_path, monkeypatch):
+    """Under pythonw a console per git call could be closed and kill git (0xC000013A)."""
+    import subprocess
+
+    from lifeos.core import git_sync
+
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(cmd, 0, "abc\n", "")
+
+    monkeypatch.setattr(git_sync.subprocess, "run", fake_run)
+    git_sync.GitSync(tmp_path)._git_raw("rev-parse", "HEAD")
+    assert seen["creationflags"] == git_sync._NO_WINDOW
