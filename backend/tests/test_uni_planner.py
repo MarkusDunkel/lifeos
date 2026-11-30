@@ -297,3 +297,32 @@ def test_exam_without_question_bank_is_shown_once_per_bank_set(setup):
             "exam": "2026-12-15",
         }
     ]
+
+
+def test_last_own_comment_and_owner_reply_are_passed(setup):
+    # lifeos-board#74: the model sees its last question and whether the owner answered
+    vault, gh, planner = setup
+    gh.add(20, "[RW] Klausuranmeldung", "text")
+    marker = "<!-- lifeos-agent: uni-planner -->\n🤖 **Study planner:** "
+    gh.comments["I19"] = [
+        {"body": marker + "Bist du angemeldet?", "createdAt": "2026-11-19T08:00:00Z"},
+        {"body": marker + "Bist du angemeldet? (2)", "createdAt": "2026-11-19T09:00:00Z"},
+        {"body": "<!-- lifeos-agent: assistant -->\nanderer Agent",
+         "createdAt": "2026-11-19T10:00:00Z"},
+    ]  # fmt: skip
+    gh.comments["I20"] = [
+        {"body": marker + "Frage", "createdAt": "2026-11-19T08:00:00Z"},
+        {"body": "Ja, angemeldet", "createdAt": "2026-11-19T09:30:00Z"},
+    ]  # fmt: skip
+    llm = FakeLlm({"summary": "ok"})
+    assert planner.run(lambda agent: llm)[0] == "ok"
+    prompt = llm.prompts[0]
+    by_number = {t["number"]: t for t in prompt["tickets"]}
+    t19, t20 = by_number[19], by_number[20]
+    assert t19["lastOwnComment"]["at"] == "2026-11-19T09:00:00Z"
+    assert t19["lastOwnComment"]["text"].endswith("(2)")
+    assert t19["ownerRepliedSince"] is False and "ownerCorrections" not in t19
+    assert t20["ownerRepliedSince"] is True
+    assert t20["ownerCorrections"][0]["text"] == "Ja, angemeldet"
+    assert prompt["now"] == "2026-11-20T09:00+01:00"
+    assert "ask a question once" in llm.systems[0]
