@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from lifeos.core.auth import hash_password
 from lifeos.core.config import Settings
 from lifeos.main import create_app
-from lifeos.modules.control.catalog import build_catalog
+from lifeos.modules.control.catalog import build_catalog, interval
 from lifeos.modules.control.checks import Check
 from lifeos.modules.control.health import FAIL, OFF, OK, WARN, Sources, evaluate
 from lifeos.modules.control.store import RunRequests
@@ -705,3 +705,14 @@ def test_software_factory_heartbeat(tmp_path):
         if p["id"] == "software-factory"
     )
     assert factory["level"] == "ok"
+
+
+def test_a_short_job_is_not_late_within_one_worker_round(tmp_path):
+    # the worker runs one job at a time: an "every 2 min" job runs once per round (5-15 min)
+    assert interval(120) == (15 * 60, 30 * 60)
+    assert interval(3600) == (3 * 3600, 6 * 3600)
+    cat = build_catalog(settings(tmp_path))
+    then = iso(timedelta(minutes=11))
+    jobs = {"git-sync": {"lastRun": then, "lastSuccess": then, "status": "ok"}}
+    idle = evaluate(cat, Sources(jobs=jobs, worker=beat(None, at=timedelta(seconds=20))), NOW, TZ)
+    assert light(idle, "git-sync")[0] == OK

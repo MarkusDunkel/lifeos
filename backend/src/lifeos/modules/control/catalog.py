@@ -147,8 +147,10 @@ class Catalog:
 
 def interval(seconds: int) -> tuple[int, int]:
     """Default deadlines of an interval job: warning after 3, failure after 6 intervals,
-    at least 5 and 15 minutes."""
-    return max(3 * seconds, 5 * MIN), max(6 * seconds, 15 * MIN)
+    at least 15 and 30 minutes. The worker runs one job at a time, so a round through all
+    jobs takes about 5 minutes and 10 to 15 when an AI job runs: a short job ("every 2 min")
+    really runs once per round, and a deadline below that turned yellow without a fault."""
+    return max(3 * seconds, 15 * MIN), max(6 * seconds, 30 * MIN)
 
 
 def _every(seconds: int) -> str:
