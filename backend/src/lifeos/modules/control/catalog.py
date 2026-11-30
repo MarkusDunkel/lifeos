@@ -86,10 +86,14 @@ REFS: dict[str, int] = {
     "deployer": 48, "claude-usage": 50,
     # software factory (own system, only reports its heartbeat)
     "factory-boards": 51, "factory-sites": 52, "software-factory": 53,
-    # job market pool
-    "market-sources": 54, "market-pool": 55, "market-import": 56,
+    # job boards the server collects itself (the former "market" blocks; 55 was their pool)
+    "job-boards": 54, "job-collect": 56, "db-backup": 57,
 }  # fmt: skip
-RETIRED: tuple[int, ...] = (25, 49)  # numbers of blocks that are gone: never hand them out again
+RETIRED: tuple[int, ...] = (
+    25,
+    49,
+    55,
+)  # numbers of blocks that are gone: never hand them out again
 
 
 def ref_of(block_id: str, kind: str) -> str:
@@ -199,7 +203,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("google-calendar", "Google Calendar", "source", "input calendars (read only)"),
         Node("devjobs", "devjobs.at", "source", "job postings"),
         Node("github-boards", "GitHub boards", "source", "tickets and comments"),
-        Node("market-sources", "Market job boards", "source", "all postings (extensions)"),
+        Node("job-boards", "Further job boards", "source", "collected by the server (extensions)"),
         # what LifeOS keeps (vault and state)
         Node("kb-moodle", "Moodle courses", "dataset", f"{kb}/{s.moodle_dir}", s.moodle_dir),
         Node("kb-teams-chats", "Teams chats", "dataset", f"{kb}/{teams}/Chats", f"{teams}/Chats"),
@@ -220,9 +224,8 @@ def build_catalog(s: Settings) -> Catalog:
             local=True,
         ),  # fmt: skip
         Node("applications", "Application folders", "dataset", "drafts, frozen PDFs, postings"),
-        Node("job-postings", "Job postings", "dataset", "imported postings"),
+        Node("job-postings", "Job postings", "dataset", "the pool: every posting of every source"),
         Node("postings-commute", "Postings with commute", "dataset", "car and bike times added"),
-        Node("market-pool", "Job market pool", "dataset", "every posting, in lifeos.db"),
         # actionables: what makes the owner act
         Node(
             "act-university",
@@ -399,15 +402,16 @@ def build_catalog(s: Settings) -> Catalog:
             "postings to the server.",
         ),  # fmt: skip
         _job(
-            "market-import",
-            "Collect the job market",
-            s.market_import_interval if s.extensions else 0,
-            inputs=("market-sources",),
-            outputs=("market-pool", "job-postings"),
+            "job-collect",
+            "Collect and prefilter job postings",
+            s.jobs_collect_interval,
+            inputs=("job-boards",),
+            outputs=("job-postings",),
             via="OpenStreetMap Nominatim",
             quiet_skips=("nothing new",),
-            description="Fetches every posting of the market boards (a time budget per round), "
-            "scores it against the job profiles and hands the promising ones to the job search.",
+            description="Fetches the postings of the boards the server collects itself (a time "
+            "budget per round), prepares the postings of all sources as each source needs and "
+            "scores them against the job profiles.",
         ),  # fmt: skip
         _job(
             "commute",
@@ -426,7 +430,9 @@ def build_catalog(s: Settings) -> Catalog:
             outputs=("act-job-assessments",),
             quiet_skips=("nothing to assess",),
             ai=("job-matcher",),
-            description="The AI rates new postings against the job profiles.",
+            description="The AI stages, with a quota per source: a prescreen of the best "
+            "prefiltered postings, then the assessment. 'apply' is a recommendation you "
+            "review on the Jobs page.",
         ),  # fmt: skip
         # the application cycle: you apply → the writer drafts → you review and send
         Process(
@@ -513,6 +519,15 @@ def build_catalog(s: Settings) -> Catalog:
             run_path="/api/vault-sync/run",
             foundation=True,
             description="Commits, pulls and pushes the vault every few minutes.",
+        ),  # fmt: skip
+        _daily(
+            "db-backup",
+            "Back up the job database",
+            s.jobs_backup_at or None,
+            inputs=("job-postings",),
+            foundation=True,
+            description="Copies lifeos.db (postings, assessments, trace) to .lifeos/backup/ "
+            "and keeps the last seven copies.",
         ),  # fmt: skip
         Process(
             "deployer",

@@ -486,14 +486,14 @@ def examples(ctx: RunContext, rel: str = EXAMPLES_DIR) -> str:
 def fit_assessment(ctx: RunContext) -> str:
     """The job matcher's assessment of the posting behind this application, as text for the
     writer: recommendation, strengths, gaps. Empty when there is none (manual posting)."""
-    from lifeos.modules.career.matcher import ASSESS_DIR
+    from lifeos.modules.career.matcher import stored_assessment
 
     try:
         index = json.loads(ctx.vault.resolve(INDEX_FILE).read_text(encoding="utf-8"))
-        source, _, posting_id = str(index[str(ctx.ticket.number)]["posting"]).partition(":")
-        path = ctx.vault.resolve(f"{ASSESS_DIR}/{source}/{posting_id}.json")
-        a = json.loads(path.read_text(encoding="utf-8"))["assessment"]
+        a = stored_assessment(ctx.vault, str(index[str(ctx.ticket.number)]["posting"]))
     except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if not a:
         return ""
     lines = [f"Recommendation: {a.get('recommendation')} (fit {a.get('fit')} of 100)",
              str(a.get("summary", "")).strip()]  # fmt: skip

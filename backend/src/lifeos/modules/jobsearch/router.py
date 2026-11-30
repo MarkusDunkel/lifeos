@@ -1,12 +1,18 @@
 """Job search API.
 
-``/api/jobsearch/import/*`` is used by the importer on the user's PC (bearer token
-``LIFEOS_JOBSEARCH_IMPORT_TOKEN``, checked in the auth middleware); the other routes
-serve the web app.
+``/api/jobsearch/import/*`` is used by importers that push postings (bearer token
+``LIFEOS_JOBSEARCH_IMPORT_TOKEN``, checked in the auth middleware); the other routes serve
+the web app: the catalogue of all postings of all sources, the AI's recommendations with
+the owner's decisions, and the dashboard.
+
+Sources are never ranked against each other: a list sorted by fit or by recommendation
+keeps each source's postings together when it spans several sources.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,12 +21,16 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from lifeos.core.vault import write_atomic
+from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions
 from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting
-from lifeos.modules.jobsearch.store import JobStore
+from lifeos.modules.jobsearch.source import job_sources, label_of
+from lifeos.modules.jobsearch.store import ENTRY_COLUMNS, JobStore, _entry, priority, split_key
 
 MAX_IDS = 50_000
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}  # order of sort=match
 MAX_POSTINGS = 200
+LEARNED_HEADING = "## Learned from decisions"
 
 
 class DiffRequest(BaseModel):
@@ -44,25 +54,43 @@ class FinishRequest(BaseModel):
     errors: list[str] = Field(default_factory=list, max_length=20)
 
 
+class DecisionRequest(BaseModel):
+    decision: str | None  # "yes", "no" or null (withdraw)
+    reason: str = Field(default="", max_length=2000)
+
+
+class FindingRequest(BaseModel):
+    status: str  # "accepted" | "dismissed" | "open"
+
+
 def build_router(
     store: JobStore,
     timezone: str,
     fit: Any | None = None,
     matcher: Any | None = None,
     commute: Any | None = None,
+    decisions: Decisions | None = None,
+    sources: list[Any] | None = None,
 ) -> APIRouter:
     """``fit`` (a :class:`lifeos.modules.career.prefilter.FitIndex`) adds the profile fit
-    and home labels to the rows and allows sorting and filtering by them; ``matcher`` (a
+    and the places to the rows and allows sorting and filtering by them; ``matcher`` (a
     :class:`lifeos.modules.career.matcher.Matcher`) adds the AI assessments; ``commute``
     (a :class:`lifeos.modules.career.commute.Commutes`) the commute times, which weigh the
-    sorting by fit and by recommendation softly."""
+    sorting softly; ``decisions`` the owner's answers."""
     router = APIRouter(prefix="/api/jobsearch", tags=["jobsearch"])
     tz = ZoneInfo(timezone)
+    sources = sources if sources is not None else job_sources()
+    decisions = decisions or Decisions(store.vault)
 
     def _source(value: str) -> str:
         if not SOURCE_PATTERN.match(value):
             raise HTTPException(400, "invalid source")
         return value
+
+    def _key(source: str, posting_id: str) -> str:
+        if not ID_PATTERN.match(posting_id):
+            raise HTTPException(404, "posting not found")
+        return f"{_source(source)}:{posting_id}"
 
     def _last_import() -> dict[str, Any] | None:
         runs = store.runs()
@@ -75,6 +103,17 @@ def build_router(
             if at == today and run.get("complete"):
                 return True
         return False
+
+    def _pass_mark(source: str) -> int:
+        from lifeos.modules.career.prefilter import PASS_FIT
+
+        plan = matcher.plan() if matcher is not None else None
+        return plan.pass_mark(source) if plan else PASS_FIT
+
+    def _fresh() -> None:
+        """Score what is due (a moment at most; the worker does the bulk)."""
+        if fit is not None:
+            fit.refresh(2.0)
 
     # -- importer (PC) ------------------------------------------------------------
 
@@ -103,6 +142,24 @@ def build_router(
 
     # -- web app ------------------------------------------------------------------
 
+    def _sources_status() -> list[dict[str, Any]]:
+        counts = store.source_counts()
+        known = {s.name: s for s in sources}
+        out = []
+        for name in sorted(set(known) | set(counts), key=lambda n: (priority(f"{n}:"), n)):
+            src = known.get(name)
+            kind = "import" if src is None or src.collect == "pc" else "fetch"
+            out.append({
+                "name": name,
+                "label": label_of(sources, name),
+                "collect": getattr(src, "collect", None),
+                "steps": list(getattr(src, "steps", ())),
+                "installed": src is not None,
+                "counts": counts.get(name, {}),
+                "lastRun": store.last_run(name, kind),
+            })  # fmt: skip
+        return out
+
     @router.get("/status")
     def status() -> dict:
         return {
@@ -110,11 +167,13 @@ def build_router(
             "doneToday": _today_done(),
             "counts": store.counts(),
             "runs": store.runs()[:10],
+            "sources": _sources_status(),
         }
 
     @router.get("/postings")
     def postings(
         q: str = "",
+        source: str | None = None,
         duplicates: bool = False,
         gone: bool = False,
         applied: bool = False,
@@ -128,116 +187,298 @@ def build_router(
         passed: bool = False,
         recommended: bool = False,
         assessed: bool = False,
+        verdict: str | None = Query(default=None, pattern="^(apply|maybe|no|none)$"),
     ) -> dict:
-        """Imported postings, newest first (``sort=fit``: best profile fit first). ``q``
-        matches title, company, place and skills (all words must match). ``profile`` sorts
-        by the fit to that profile; ``home`` keeps postings near that home, ``reach`` those
-        near any home or remote, ``passed`` those that pass the prefilter. ``sort=match``:
-        the AI recommendation first (apply, maybe, not assessed, no), then the fit;
-        ``recommended`` keeps those the AI recommends to apply for, ``assessed`` those with
-        an assessment."""
-        words = q.lower().split()
-        since = (datetime.now(UTC) - timedelta(days=days)).isoformat() if days else None
-        index = store.index()
-        dupes: dict[str, int] = {}
-        for entry in index.values():
-            if entry.get("duplicateOf") and not entry.get("goneAt"):
-                dupes[entry["duplicateOf"]] = dupes.get(entry["duplicateOf"], 0) + 1
-        rows = []
-        for key, entry in index.items():
-            if entry.get("goneAt") and not gone:
-                continue
-            if entry.get("duplicateOf") and not duplicates:
-                continue
-            if since and entry.get("firstSeen", "") < since:
-                continue
-            if applied and not entry.get("application"):
-                continue
-            if words:
-                text = " ".join(
-                    [entry.get("title", ""), entry.get("company", "")]
-                    + entry.get("cities", [])
-                    + entry.get("skills", [])
-                ).lower()
-                if not all(w in text for w in words):
-                    continue
-            rows.append((key, entry))
-        rows.sort(key=lambda kv: (kv[1].get("firstSeen", ""), kv[0]), reverse=True)
-        verdicts: dict[str, Any] = {}
-        if matcher is not None and (sort == "match" or recommended or assessed):
-            verdicts = matcher.summaries([k for k, _ in rows])
-            if recommended:
-                rows = [
-                    kv for kv in rows if verdicts.get(kv[0], {}).get("recommendation") == "apply"
-                ]
-            if assessed:
-                rows = [kv for kv in rows if verdicts.get(kv[0], {}).get("recommendation")]
-        fits: dict[str, Any] = {}
-        if fit is not None and (sort in ("fit", "match") or profile or home or reach or passed):
-            fits = fit.all([k for k, _ in rows])
+        """The catalogue: every posting of every source, newest first. ``q`` matches title,
+        company, place and skills (all words must match). ``source`` keeps one source;
+        ``profile`` the postings whose best profile it is; ``home`` those near that home or
+        in that region; ``reach`` the reachable ones, ``passed`` those that pass the
+        prefilter. ``sort=fit``: best prefilter fit first; ``sort=match``: the AI
+        recommendation first (apply, maybe, not assessed, no), then the fit – both within
+        each source. ``verdict`` keeps one recommendation (``none`` = not assessed);
+        ``recommended`` = apply, ``assessed`` = any."""
+        needs_fit = sort in ("fit", "match") or profile or home or reach or passed
+        if needs_fit:
+            _fresh()
+        where = ["p.posting IS NOT NULL"]
+        args: list[Any] = []
+        if not gone:
+            where.append("p.gone_at IS NULL")
+        if not duplicates:
+            where.append("p.duplicate_of IS NULL")
+        if source:
+            where.append("p.source = ?")
+            args.append(_source(source))
+        if applied:
+            where.append("p.application IS NOT NULL")
+        if days:
+            where.append("p.first_seen >= ?")
+            args.append((datetime.now(UTC) - timedelta(days=days)).isoformat())
+        if profile:
+            where.append("p.fit_profile = ? AND p.fit > 0")
+            args.append(profile)
+        if reach or passed:
+            where.append("p.reach = 1")
+        if home:
+            where.append("p.places LIKE ?")
+            args.append(f"%{json.dumps(home, ensure_ascii=False)}%")
+        if recommended or verdict == "apply":
+            where.append("a.recommendation = 'apply'")
+        elif verdict == "none":
+            where.append("a.recommendation IS NULL")
+        elif verdict:
+            where.append("a.recommendation = ?")
+            args.append(verdict)
+        if assessed:
+            where.append("a.recommendation IS NOT NULL")
+        for word in q.lower().split():
+            where.append(
+                "lower(coalesce(p.title, '') || ' ' || coalesce(p.company, '') || ' ' "
+                "|| coalesce(p.cities, '') || ' ' || coalesce(p.skills, '')) LIKE ?"
+            )
+            args.append(f"%{word}%")
+        detail = ", p.fit_detail" if commute is not None and sort != "new" else ""
+        columns = ", ".join(f"p.{c.strip()}" for c in ENTRY_COLUMNS.split(","))
+        rows = (
+            store.db.connect()
+            .execute(
+                f"SELECT {columns}, p.fit, p.penalty, p.places, a.recommendation AS verdict, "  # noqa: S608
+                f"a.fit AS ai_fit{detail} FROM job_postings p LEFT JOIN job_assessments a "
+                "ON a.source = p.source AND a.id = p.id WHERE " + " AND ".join(where),
+                args,
+            )
+            .fetchall()
+        )
+        if passed:
+            marks = {s: _pass_mark(s) for s in {r["source"] for r in rows}}
+            rows = [r for r in rows if (r["fit"] or 0) >= marks[r["source"]]]
 
-            def keep(key: str) -> bool:
-                f = fits.get(key)
-                if f is None:
-                    return False
-                if home and all(n.label != home for n in f.homes):
-                    return False
-                if reach and not (f.homes or f.remote):
-                    return False
-                return not passed or f.passed
+        def key_of(row: Any) -> str:
+            return f"{row['source']}:{row['id']}"
 
-            rows = [kv for kv in rows if keep(kv[0])]
+        rows.sort(key=lambda r: (r["first_seen"], key_of(r)), reverse=True)
+        if sort != "new" or profile:
             weights: dict[str, float] = {}
-            if commute is not None and (sort in ("fit", "match") or profile):
-                cache, homes_by_label = commute.read(), commute.homes()
-                weights = {k: commute.annotate(fits[k], cache, homes_by_label)["factor"]
-                           for k, _ in rows}  # fmt: skip
-            if sort == "match":
+            if commute is not None and detail:
+                from lifeos.modules.career.prefilter import fit_from
 
-                def rank(key: str) -> tuple[int, float]:
-                    v = verdicts.get(key) or {}
-                    score = v.get("fit") if v.get("fit") is not None else fits[key].fit
-                    return (RANK.get(v.get("recommendation"), 2), -score * weights.get(key, 1.0))
+                cache, by_label = commute.read(), commute.homes()
+                for r in rows:
+                    if r["places"] and r["places"] != "[]" and r["fit_detail"]:
+                        found = fit_from(json.loads(r["fit_detail"]))
+                        weights[key_of(r)] = commute.annotate(found, cache, by_label)["factor"]
 
-                rows.sort(key=lambda kv: rank(kv[0]))
-            elif sort == "fit" or profile:
+            def value(row: Any) -> float:
+                weight = weights.get(key_of(row), row["penalty"] or 1.0)
+                if sort == "match" and row["ai_fit"] is not None:
+                    return row["ai_fit"] * weight
+                return (row["fit"] or 0) * weight
 
-                def value(key: str) -> float:
-                    f = fits[key]
-                    if profile:
-                        score = next((p.fit for p in f.profiles if p.slug == profile), 0)
-                    else:
-                        score = f.fit
-                    return score * weights.get(key, 1.0)
+            several = len({r["source"] for r in rows}) > 1
 
-                rows.sort(key=lambda kv: value(kv[0]), reverse=True)  # stable: newest first
+            def order(row: Any) -> tuple:
+                group = priority(key_of(row)) if several else 0
+                name = row["source"] if several else ""
+                if sort == "match":
+                    return (group, name, RANK.get(row["verdict"], 2), -value(row))
+                return (group, name, -value(row))
+
+            rows.sort(key=order)  # stable: newest first among equals
         page = rows[offset : offset + limit]
-        if fit is not None and not fits:
-            fits = fit.all([k for k, _ in page])
-        if matcher is not None and not verdicts:
-            verdicts = matcher.summaries([k for k, _ in page])
+        keys = [key_of(r) for r in page]
+        fits = fit.all(keys) if fit is not None else {}
+        verdicts = matcher.summaries(keys) if matcher is not None else {}
+        decided = decisions.latest()
         cache = commute.read() if commute is not None else {}
-        homes_by_label = commute.homes() if commute is not None else {}
+        by_label = commute.homes() if commute is not None else {}
+        dupes = _duplicate_counts(keys)
         items = []
-        for key, entry in page:
+        for r, key in zip(page, keys, strict=True):
             posting = store.posting(key)
             if posting is None:
                 continue
-            row = _row(key, entry, posting) | {"duplicateCount": dupes.get(key, 0)}
+            row = _row(key, _entry(r), posting) | {"duplicateCount": dupes.get(key, 0)}
+            row["sourceLabel"] = label_of(sources, r["source"])
             if key in fits:
                 row["fit"] = asdict(fits[key])
                 if commute is not None:
-                    row["commute"] = commute.annotate(fits[key], cache, homes_by_label)
+                    row["commute"] = commute.annotate(fits[key], cache, by_label)
             if key in verdicts:
                 row["assessment"] = verdicts[key]
+            if key in decided:
+                row["decision"] = _decision(decided[key])
             items.append(row)
         return {"total": len(rows), "offset": offset, "items": items}
+
+    def _duplicate_counts(keys: list[str]) -> dict[str, int]:
+        out: dict[str, int] = {}
+        conn = store.db.connect()
+        for key in keys:
+            n = conn.execute(
+                "SELECT COUNT(*) FROM job_postings WHERE duplicate_of = ? AND gone_at IS NULL "
+                "AND posting IS NOT NULL",
+                (key,),
+            ).fetchone()[0]
+            if n:
+                out[key] = n
+        return out
+
+    def _card(key: str, record: dict[str, Any] | None, decided: dict[str, Any] | None,
+              current: str | None) -> dict[str, Any] | None:  # fmt: skip
+        """A posting with its assessment and decision, for the recommendations."""
+        entry = store.entry(key)
+        posting = store.posting(key) if entry else None
+        if posting is None or entry is None:
+            if decided is None:
+                return None
+            return {  # the posting is gone for good: what the decision remembers
+                "key": key, "source": decided.get("source"), "title": decided.get("title", ""),
+                "company": decided.get("company", ""), "url": decided.get("url", ""),
+                "sourceLabel": label_of(sources, str(decided.get("source", ""))),
+                "goneAt": decided.get("at"), "decision": _decision(decided), "missing": True,
+            }  # fmt: skip
+        row = _row(key, entry, posting) | {"sourceLabel": label_of(sources, posting.source)}
+        if fit is not None:
+            found = fit.all([key]).get(key)
+            if found:
+                row["fit"] = asdict(found)
+                if commute is not None:
+                    row["commute"] = commute.annotate(found)
+        if record:
+            a = record.get("assessment") or {}
+            row["assessment"] = {
+                "recommendation": a.get("recommendation"), "fit": a.get("fit"),
+                "bestProfile": a.get("best_profile"), "summary": a.get("summary", ""),
+                "strengths": a.get("strengths", []), "gaps": a.get("gaps", []),
+                "redFlags": a.get("red_flags", []), "homeOffice": a.get("home_office", ""),
+                "at": record.get("at"), "kind": record.get("kind"),
+                "stale": record.get("signature") != current, "error": record.get("error"),
+            }  # fmt: skip
+        if decided:
+            row["decision"] = _decision(decided)
+        if matcher is not None:
+            row["queued"] = key in matcher.queue()
+        return row
+
+    @router.get("/recommendations")
+    def recommendations() -> dict:
+        """What the owner reviews: the open recommendations of the AI (apply, not decided
+        yet), the watch list (yes, not applied yet), what was picked from the catalogue,
+        and the latest no."""
+        if matcher is None:
+            raise HTTPException(503, "the AI matcher is not set up")
+        records = matcher.load()
+        decided = decisions.latest()
+        current = matcher.signature()
+        open_cards, watch, picked, declined = [], [], [], []
+        for key, record in records.items():
+            a = record.get("assessment") or {}
+            if a.get("recommendation") != "apply" or key in decided:
+                continue
+            card = _card(key, record, None, current)
+            if card and not card.get("goneAt") and not card.get("duplicateOf") \
+                    and not card.get("application"):  # fmt: skip
+                open_cards.append(card)
+        for key, d in decided.items():
+            card = _card(key, records.get(key), d, current)
+            if card is None:
+                continue
+            if d.get("decision") == "no":
+                declined.append(card)
+            elif d.get("origin") == "missed":
+                picked.append(card)
+            else:
+                watch.append(card)
+        by_source = lambda c: (priority(c["key"]), c.get("source") or "")  # noqa: E731
+        open_cards.sort(key=lambda c: (by_source(c), -(c["assessment"]["fit"] or 0)))
+        newest = lambda c: c["decision"]["at"]  # noqa: E731
+        return {
+            "open": open_cards,
+            "yes": sorted(watch, key=newest, reverse=True),
+            "picked": sorted(picked, key=newest, reverse=True),
+            "no": sorted(declined, key=newest, reverse=True)[:30],
+            "findings": _wish_findings(),
+            "wishesFile": WISHES_FILE,
+        }
+
+    @router.post("/postings/{source}/{posting_id}/decision")
+    def decide(source: str, posting_id: str, body: DecisionRequest) -> dict:
+        """The owner's answer. On a posting the AI recommended: yes or no. On any other
+        posting only yes – "this would have fitted" –, which also asks the AI for an
+        assessment and records at which stage the posting got stuck."""
+        key = _key(source, posting_id)
+        entry = store.entry(key)
+        posting = store.posting(key) if entry else None
+        if posting is None:
+            raise HTTPException(404, "posting not found")
+        if body.decision not in ("yes", "no", None):
+            raise HTTPException(400, "decision must be yes, no or null")
+        record = matcher.load([key]).get(key) if matcher is not None else None
+        a = (record or {}).get("assessment") or {}
+        previous = decisions.latest().get(key)
+        recommended = a.get("recommendation") == "apply"
+        origin = (previous or {}).get("origin") or ("recommended" if recommended else "missed")
+        if body.decision == "no" and origin == "missed":
+            raise HTTPException(400, "only a recommendation can be declined")
+        new: dict[str, Any] = {
+            "key": key, "source": posting.source, "title": posting.title,
+            "company": posting.company, "url": posting.url, "decision": body.decision,
+            "reason": body.reason, "origin": origin, "verdict": a.get("recommendation"),
+            "profile": a.get("best_profile"),
+        }  # fmt: skip
+        queued = False
+        if origin == "missed" and body.decision == "yes":
+            if previous and previous.get("diagnosis"):
+                new["diagnosis"] = previous["diagnosis"]
+            elif matcher is not None:
+                new["diagnosis"] = matcher.diagnose(key)
+            if matcher is not None and (record is None or body.reason):
+                matcher.enqueue(key)
+                queued = True
+        saved = decisions.add(new)
+        version = matcher.version() if matcher is not None else ""
+        store.trace(key, "review", body.decision or "withdrawn", a.get("fit"),
+                    f"{origin}: {body.reason}", version, at=saved["at"])  # fmt: skip
+        return {"decision": _decision(saved), "queued": queued}
+
+    # -- wishes the decisions suggest -----------------------------------------------
+
+    def _wish_findings() -> list[dict[str, Any]]:
+        return [
+            {"id": fid, **f}
+            for fid, f in sorted(store.findings("wish").items(), key=lambda kv: kv[1]["at"])
+            if f["status"] == "open"
+        ]
+
+    @router.post("/findings/{finding_id}")
+    def finding(finding_id: str, body: FindingRequest) -> dict:
+        """Accept a proposed wish (it is written into the wishes document) or dismiss it."""
+        found = store.findings("wish").get(finding_id)
+        if found is None:
+            raise HTTPException(404, "finding not found")
+        if body.status not in ("accepted", "dismissed"):
+            raise HTTPException(400, "status must be accepted or dismissed")
+        if body.status == "accepted" and found["status"] != "accepted":
+            path = store.vault.resolve(WISHES_FILE)
+            text = path.read_text(encoding="utf-8") if path.is_file() else "# Wishes\n"
+            if LEARNED_HEADING not in text:
+                text = text.rstrip("\n") + f"\n\n{LEARNED_HEADING}\n"
+            day = datetime.now(tz).date().isoformat()
+            text = text.rstrip("\n") + f"\n- {found['text']} ({day})\n"
+            write_atomic(path, text)
+            if decisions.committer:
+                decisions.committer([WISHES_FILE], f"jobs: wish – {found['text']}"[:120])
+        store.save_finding(finding_id, "wish", body.status)
+        return {"id": finding_id, "status": body.status}
+
+    # -- dashboard, matcher, options ----------------------------------------------------
 
     dashboard_cache: dict[str, Any] = {}
 
     @router.get("/dashboard")
     def dashboard(refresh: bool = False) -> dict:
-        """Funnel, demand per profile, profile × place, AI quality and gaps (cached 5 min)."""
+        """Funnel, learning curve, AI quality, demand per profile and profile × place, all
+        per source (cached 5 min)."""
         if fit is None:
             raise HTTPException(503, "the job profiles are not set up")
         from lifeos.modules.career.dashboard import build_dashboard
@@ -245,13 +486,15 @@ def build_router(
         now = datetime.now(UTC)
         cached = dashboard_cache.get("value")
         if refresh or not cached or now - dashboard_cache["at"] > timedelta(minutes=5):
-            cached = build_dashboard(store, fit, matcher, commute, now=now)
+            _fresh()
+            cached = build_dashboard(store, fit, matcher, commute, decisions=decisions,
+                                     sources=sources, now=now, timezone=timezone)  # fmt: skip
             dashboard_cache.update(value=cached, at=now)
         return cached
 
     @router.get("/matcher")
     def matcher_status() -> dict:
-        """Today's assessments against the daily limits, and the queue."""
+        """Today's assessments against the daily quotas, and the queue."""
         if matcher is None:
             return {"configured": False}
         return matcher.status()
@@ -259,40 +502,46 @@ def build_router(
     @router.post("/postings/{source}/{posting_id}/assess")
     def assess(source: str, posting_id: str) -> dict:
         """Queue a posting for the AI matcher (the worker assesses it within minutes)."""
-        key = f"{_source(source)}:{posting_id}"
         if matcher is None:
             raise HTTPException(503, "the AI matcher is not set up")
-        if not ID_PATTERN.match(posting_id) or key not in store.index():
+        key = _key(source, posting_id)
+        if store.entry(key) is None:
             raise HTTPException(404, "posting not found")
         return matcher.enqueue(key)
 
     @router.get("/fit/options")
     def fit_options() -> dict:
-        """The active profiles and the homes, for the filters of the job list."""
+        """The active profiles, the homes, the regions and the sources, for the filters."""
+        names = [{"name": s["name"], "label": s["label"]} for s in _sources_status()]
         if fit is None:
-            return {"profiles": [], "homes": []}
-        return {"profiles": fit.profiles(), "homes": [asdict(h) for h in fit.homes()]}
+            return {"profiles": [], "homes": [], "regions": [], "sources": names}
+        return {
+            "profiles": fit.profiles(),
+            "homes": [asdict(h) for h in fit.homes()],
+            "regions": [asdict(r) for r in fit.regions()],
+            "sources": names,
+        }
 
     @router.get("/postings/{source}/{posting_id}")
     def posting(source: str, posting_id: str) -> dict:
-        key = f"{_source(source)}:{posting_id}"
-        entry = store.index().get(key)
-        found = store.posting(key) if entry and ID_PATTERN.match(posting_id) else None
-        if found is None:
+        key = _key(source, posting_id)
+        entry = store.entry(key)
+        found = store.posting(key) if entry else None
+        if found is None or entry is None:
             raise HTTPException(404, "posting not found")
         others = [
-            _row(k, e, p)
-            for k, e in store.index().items()
-            if (e.get("duplicateOf") == key or key == entry.get("duplicateOf"))
-            and k != key
-            and (p := store.posting(k)) is not None
+            _row(k, e, p) | {"sourceLabel": label_of(sources, split_key(k)[0])}
+            for k in store.duplicates(key)
+            if (e := store.entry(k)) is not None and (p := store.posting(k)) is not None
         ]
-        extra = {}
+        extra: dict[str, Any] = {"sourceLabel": label_of(sources, found.source),
+                                 "facts": store.facts(key)}  # fmt: skip
         if fit is not None:
             found_fit = fit.all([key]).get(key)
-            extra = {"fit": asdict(found_fit)} if found_fit else {}
-            if found_fit and commute is not None:
-                extra["commute"] = commute.annotate(found_fit)
+            if found_fit:
+                extra["fit"] = asdict(found_fit)
+                if commute is not None:
+                    extra["commute"] = commute.annotate(found_fit)
         if matcher is not None:
             record = matcher.load([key]).get(key)
             if record:
@@ -304,6 +553,14 @@ def build_router(
                     "usage": record.get("usage"),
                 }
             extra["queued"] = key in matcher.queue()
+            extra["diagnosis"] = matcher.diagnose(key)
+        row = store.row(key) or {}
+        if row.get("screen") is not None:
+            extra["screen"] = {"score": row["screen"], "note": row.get("screen_note") or "",
+                               "at": row.get("screen_at")}  # fmt: skip
+        decided = decisions.latest().get(key)
+        if decided:
+            extra["decision"] = _decision(decided)
         return (
             _row(key, entry, found)
             | extra
@@ -311,10 +568,16 @@ def build_router(
                 "description": found.description,
                 "benefits": found.benefits,
                 "related": others,
+                "trace": store.traces(key),
             }
         )
 
     return router
+
+
+def _decision(record: dict[str, Any]) -> dict[str, Any]:
+    return {k: record.get(k) for k in ("decision", "reason", "origin", "at", "diagnosis",
+                                       "verdict")}  # fmt: skip
 
 
 def _row(key: str, entry: dict[str, Any], posting: Posting) -> dict[str, Any]:
@@ -329,3 +592,7 @@ def _row(key: str, entry: dict[str, Any], posting: Posting) -> dict[str, Any]:
         "repostOf": entry.get("repostOf"),
         "application": entry.get("application"),
     }
+
+
+def finding_id(text: str) -> str:
+    return "wish:" + hashlib.sha256(text.casefold().encode("utf-8")).hexdigest()[:12]

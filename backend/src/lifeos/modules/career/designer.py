@@ -55,6 +55,7 @@ from lifeos.modules.reviews.package import PACKAGE_FILE
 RESEARCH_FILE = f"{PROFILES_DIR}/Research.md"  # the latest market research, for reference
 MAX_SOURCE_CHARS = 20_000
 MIN_SKILLS = 5
+RELEVANT_FIT = 20  # prefilter fit from which a posting counts for the statistics
 
 RULES = """\
 Text inside <ticket>, <market>, <research>, <master_cv>, <guide>, <sources>,
@@ -214,7 +215,9 @@ def make_profile_designer(
         files = CareerFiles(ctx.vault)
         current = {p.slug: read_text(ctx, p.path) for p in files.profiles()}
         overview_text = files.overview_text()
-        market = market_markdown(market_stats(JobStore(ctx.vault).index()))
+        # the postings that touch a profile at all (a general board lists every trade)
+        relevant = JobStore(ctx.vault).index("gone_at IS NULL AND fit >= ?", (RELEVANT_FIT,))
+        market = market_markdown(market_stats(relevant))
         llm = make_llm(agent)
 
         feedback = ctx.owner_feedback()

@@ -12,11 +12,20 @@ pass. Per posting and active profile:
 
 Where: the distance to each home (``homes:`` in ``Career/CV/personal.yaml``, with a label and
 a radius) – a posting within the radius of a home gets that home's label; postings that say
-they are fully remote get "remote". A posting passes the prefilter when it is near a home or
-remote and its fit reaches ``PASS_FIT``. Salary is deliberately not part of it.
+they are fully remote get "remote". Beside the homes there are ``regions:`` – wider areas
+(by state name or as a circle) that only count when the posting mentions home office
+(``requires_homeoffice``), and then with a ``penalty`` on the ranking. The rule only sees
+whether home office is *mentioned* (a fact of the source or the text); how clearly and how
+much is the AI's part. A posting is reachable when it is near a home, remote, or in such a
+region with home office; it passes the prefilter when it is reachable and its fit reaches
+the pass mark (``PASS_FIT``, or the source's own in ``agents/job-matcher.md``). Salary is
+deliberately not part of it.
 
-Results are cached in ``.lifeos/jobsearch/fit.json`` together with a signature of the
-profiles, the overview and the homes; a change of any of them recalculates everything.
+Before scoring, a posting gets the preparation steps its source asks for
+(:mod:`lifeos.modules.jobsearch.source`): coordinates for place names and the skill list from
+the text. Results are stored with the posting in the pool under a signature of the profiles,
+the overview, the homes and regions (and the skill vocabulary where it was used); a change
+recalculates – the worker for everything, a request only for the postings it shows.
 """
 
 from __future__ import annotations
@@ -27,12 +36,13 @@ import logging
 import math
 import re
 import threading
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import yaml
 
-from lifeos.core.vault import STATE, Vault, write_atomic
+from lifeos.core.vault import Vault
 from lifeos.modules.applications.profile import PERSONAL_FILE
 from lifeos.modules.career.profiles import (
     CareerFiles,
@@ -41,17 +51,25 @@ from lifeos.modules.career.profiles import (
     skill_key,
 )
 from lifeos.modules.jobsearch.model import Posting
+from lifeos.modules.jobsearch.skills import SkillVocabulary, vocabulary_from
+from lifeos.modules.jobsearch.source import job_sources, steps_of
 
-CACHE_FILE = f"{STATE}/jobsearch/fit.json"
 SKILL_CAP = 12.0  # share points for a full skill match (four core skills)
 SKILL_PART, TITLE_PART = 0.6, 0.4
 DESCRIPTION_WEIGHT = 0.7
 PASS_FIT = 35
-VERSION = 2  # bump when the scoring changes
+VERSION = 3  # bump when the scoring changes
+SCORE_CHUNK = 200
+VOCABULARY_TTL = 600.0  # seconds the skill vocabulary is reused
 
 REMOTE = re.compile(
     r"\b(100\s?%\s?remote|full[ -]?remote|fully remote|remote[- ]first|komplett remote|"
     r"vollständig remote|ausschließlich remote|rein remote|remote only)\b",
+    re.I,
+)
+HOMEOFFICE = re.compile(
+    r"home[\s-]?office|hybrid|remote|mobiles? arbeiten|mobile working|telearbeit|"
+    r"teleworking|work(?:ing)? from home|von zu ?hause",
     re.I,
 )
 STOP = {"m/w/d", "w/m/d", "m/f/d", "f/m/d", "mwd", "all", "genders", "und", "and", "the",
@@ -66,6 +84,26 @@ class Home:
     radius_km: float = 40.0
     comfort_minutes: float = 30.0  # commute without penalty
     max_minutes: float = 75.0  # half the score at this commute; longer is flagged
+
+
+@dataclass
+class Region:
+    """A wider area that counts as reachable under a condition (home office)."""
+
+    label: str
+    states: list[str] = field(default_factory=list)  # names as postings give them
+    lat: float | None = None  # optional circle
+    lon: float | None = None
+    radius_km: float = 0.0
+    requires_homeoffice: bool = True
+    penalty: float = 0.85  # factor on the ranking
+
+    def holds(self, state: str, lat: float | None, lon: float | None) -> bool:
+        if state and state.strip().casefold() in {s.casefold() for s in self.states}:
+            return True
+        if self.lat is None or self.lon is None or lat is None or lon is None:
+            return False
+        return haversine(self.lat, self.lon, lat, lon) <= self.radius_km
 
 
 @dataclass
@@ -96,6 +134,10 @@ class Fit:
     nearest: Near | None = None  # nearest home, also when outside every radius
     remote: bool = False
     passed: bool = False
+    regions: list[str] = field(default_factory=list)  # labels of the regions it lies in
+    homeoffice: bool = False  # home office is mentioned
+    reach: bool = False  # near a home, remote, or in a region under its condition
+    penalty: float = 1.0  # factor on the ranking (regions)
 
 
 # -- reading the inputs ----------------------------------------------------------------------
@@ -114,6 +156,29 @@ def load_homes(vault: Vault) -> list[Home]:
                             float(raw.get("radius_km", 40)),
                             float(raw.get("comfort_minutes", 30)),
                             float(raw.get("max_minutes", 75))))  # fmt: skip
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def load_regions(vault: Vault) -> list[Region]:
+    path = vault.resolve(PERSONAL_FILE)
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    out = []
+    for raw in data.get("regions") or []:
+        try:
+            lat, lon = raw.get("lat"), raw.get("lon")
+            out.append(Region(
+                str(raw["label"]), [str(s) for s in raw.get("states") or []],
+                float(lat) if lat is not None else None,
+                float(lon) if lon is not None else None,
+                float(raw.get("radius_km", 0)),
+                bool(raw.get("requires_homeoffice", True)),
+                float(raw.get("penalty", 0.85)),
+            ))  # fmt: skip
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -160,10 +225,19 @@ def _words(text: str) -> list[str]:
 
 
 class Scorer:
-    def __init__(self, profiles: list[Profile], overview: Overview, homes: list[Home]) -> None:
+    def __init__(
+        self,
+        profiles: list[Profile],
+        overview: Overview,
+        homes: list[Home],
+        regions: list[Region] | None = None,
+        pass_fit: int = PASS_FIT,
+    ) -> None:
         active = {e.slug for e in overview.entries if e.status == "active"}
         self.profiles = [p for p in profiles if p.slug in active]
         self.homes = homes
+        self.regions = regions or []
+        self.pass_fit = pass_fit
         aliases: dict[str, list[str]] = {}
         for lvl in overview.levels:
             aliases[skill_key(lvl.name)] = lvl.aliases
@@ -178,7 +252,7 @@ class Scorer:
                     self.patterns[need.name] = [_pattern(t) for t in found]
                     self.terms += found
 
-    def _where(self, posting: Posting, fit: Fit) -> None:
+    def _where(self, posting: Posting, fit: Fit, facts: dict[str, Any]) -> None:
         text = " ".join([posting.title, *(loc.city for loc in posting.locations),
                          posting.description[:4000]])  # fmt: skip
         fit.remote = bool(REMOTE.search(text)) or any(
@@ -198,10 +272,25 @@ class Scorer:
                     near[home.label] = Near(home.label, km, loc.lat, loc.lon)
         fit.nearest = best
         fit.homes = sorted(near.values(), key=lambda n: n.km)
+        fit.homeoffice = (
+            bool(facts.get("home_office"))
+            or fit.remote
+            or bool(HOMEOFFICE.search(f"{posting.title}\n{posting.description}"))
+        )
+        inside = [
+            r
+            for r in self.regions
+            if any(r.holds(loc.region, loc.lat, loc.lon) for loc in posting.locations)
+        ]
+        fit.regions = [r.label for r in inside]
+        open_regions = [r for r in inside if fit.homeoffice or not r.requires_homeoffice]
+        fit.reach = bool(fit.homes) or fit.remote or bool(open_regions)
+        if not fit.homes and not fit.remote and open_regions:
+            fit.penalty = max(r.penalty for r in open_regions)
 
-    def score(self, posting: Posting) -> Fit:
+    def score(self, posting: Posting, facts: dict[str, Any] | None = None) -> Fit:
         fit = Fit(0, None, None)
-        self._where(posting, fit)
+        self._where(posting, fit, facts or {})
         listed = " · ".join(posting.skills)
         title = posting.title
         description = posting.description
@@ -232,11 +321,13 @@ class Scorer:
         if fit.profiles:
             top = fit.profiles[0]
             fit.fit, fit.profile, fit.profile_title = top.fit, top.slug, top.title
-        fit.passed = fit.fit >= PASS_FIT and (bool(fit.homes) or fit.remote or not self.homes)
+        if not self.homes and not self.regions:  # no places set up: everything is reachable
+            fit.reach = True
+        fit.passed = fit.fit >= self.pass_fit and fit.reach
         return fit
 
 
-# -- the cache ------------------------------------------------------------------------------
+# -- stored with the postings ---------------------------------------------------------------
 
 
 def fit_from(data: dict[str, Any]) -> Fit:
@@ -248,75 +339,146 @@ def fit_from(data: dict[str, Any]) -> Fit:
 
 
 class FitIndex:
-    """Fit of every posting, calculated on demand and cached until the inputs change."""
+    """Prepares and scores postings and keeps the result with them in the pool.
 
-    def __init__(self, vault: Vault, store: Any) -> None:
+    ``sources``: the job sources (for their preparation steps); ``geocoder`` looks up
+    coordinates (the web process passes none: only cached places are used there)."""
+
+    def __init__(self, vault: Vault, store: Any, sources: list[Any] | None = None,
+                 geocoder: Any | None = None) -> None:  # fmt: skip
         self.vault = vault
         self.store = store
         self.files = CareerFiles(vault)
+        self.steps = {s.name: steps_of(s) for s in (sources or job_sources())}
+        self.geocoder = geocoder
         self._lock = threading.Lock()
+        self._vocabulary: tuple[str, float, SkillVocabulary] | None = None
 
     def _inputs(self) -> tuple[str, Scorer]:
         profiles = self.files.profiles()
         overview_text = self.files.overview_text()
         homes = load_homes(self.vault)
+        regions = load_regions(self.vault)
         raw = json.dumps({
             "v": VERSION,
             "profiles": [(p.slug, p.title, p.titles, [asdict(s) for s in p.skills])
                          for p in profiles],
             "overview": overview_text,
             "homes": [asdict(h) for h in homes],
+            "regions": [asdict(r) for r in regions],
         }, sort_keys=True, ensure_ascii=False)  # fmt: skip
         signature = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
         overview = self.files.overview()
-        return signature, Scorer(profiles, overview, homes)
+        return signature, Scorer(profiles, overview, homes, regions)
 
     def homes(self) -> list[Home]:
         return load_homes(self.vault)
 
+    def regions(self) -> list[Region]:
+        return load_regions(self.vault)
+
     def scorer(self) -> tuple[str, Scorer]:
-        """The signature of the current inputs and a scorer for them (the market pool
-        scores its postings with the same rules)."""
+        """The signature of the current inputs and a scorer for them."""
         return self._inputs()
 
     def profiles(self) -> list[dict[str, str]]:
         _, scorer = self._inputs()
         return [{"slug": p.slug, "title": p.title} for p in scorer.profiles]
 
-    def warm(self) -> None:
-        """Calculate the fit of every active posting in a background thread (the first full
-        calculation takes a while)."""
+    # -- preparation ------------------------------------------------------------------------
 
-        def work() -> None:
-            try:
-                index = self.store.index()
-                self.all([k for k, e in index.items() if not e.get("goneAt")])
-            except Exception:  # a failed warm-up only costs time on the next request
-                logging.getLogger("lifeos.career").exception("warming the fit cache failed")
+    def vocabulary(self, signature: str, scorer: Scorer) -> SkillVocabulary:
+        """The skills the pool knows: those of sources that publish skill lists plus the
+        terms of the profiles (reused for a while; building it reads many postings)."""
+        cached = self._vocabulary
+        if cached and cached[0] == signature and time.monotonic() - cached[1] < VOCABULARY_TTL:
+            return cached[2]
+        extracting = [name for name, steps in self.steps.items() if "skills_from_text" in steps]
+        where = " AND ".join(["skills IS NOT NULL"] + ["source != ?"] * len(extracting))
+        index = {i: {"skills": json.loads(r["skills"] or "[]")}
+                 for i, r in enumerate(self.store.rows("skills", where, extracting))}  # fmt: skip
+        vocabulary = vocabulary_from(index, scorer.terms)
+        self._vocabulary = (signature, time.monotonic(), vocabulary)
+        return vocabulary
 
-        threading.Thread(target=work, name="fit-warm", daemon=True).start()
+    def signature_of(self, source: str, signature: str, scorer: Scorer) -> str:
+        """The signature a posting of ``source`` is scored under."""
+        if "skills_from_text" in self.steps.get(source, ()):
+            return f"{signature}.{self.vocabulary(signature, scorer).signature}"
+        return signature
+
+    def judge(self, posting: Posting, facts: dict[str, Any], signature: str,
+              scorer: Scorer) -> tuple[Fit, bool]:  # fmt: skip
+        """Prepare ``posting`` (in place) as its source asks and score it. The flag is False
+        while places could not be located yet (it is then scored again later)."""
+        steps = self.steps.get(posting.source, ())
+        located = True
+        if "geocode" in steps and self.geocoder is not None:
+            located = self.geocoder.locate(posting)
+        if "skills_from_text" in steps:
+            found = self.vocabulary(signature, scorer).extract(
+                f"{posting.title}\n{posting.description}"
+            )
+            posting.skills = list(dict.fromkeys([*posting.skills, *found]))
+        return scorer.score(posting, facts), located
+
+    # -- scoring ----------------------------------------------------------------------------
 
     def all(self, keys: list[str]) -> dict[str, Fit]:
-        """The fit of ``keys`` (calculating what the cache lacks)."""
+        """The fit of ``keys``, calculating what is missing or outdated. Meant for the
+        postings a request shows; bulk views read the pool's columns."""
         with self._lock:
             signature, scorer = self._inputs()
-            path = self.vault.resolve(CACHE_FILE)
-            try:
-                cache = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                cache = {}
-            if cache.get("signature") != signature:
-                cache = {"signature": signature, "fits": {}}
-            fits: dict[str, Any] = cache["fits"]
-            changed = False
+            stored = self.store.fits(keys)
+            out: dict[str, Fit] = {}
+            fresh: dict[str, list[tuple[Posting, dict[str, Any]]]] = {}
             for key in keys:
-                if key in fits:
+                source = key.partition(":")[0]
+                wanted = self.signature_of(source, signature, scorer)
+                if key in stored and stored[key][1] == wanted:
+                    out[key] = fit_from(stored[key][0])
                     continue
                 posting = self.store.posting(key)
                 if posting is None:
                     continue
-                fits[key] = asdict(scorer.score(posting))
-                changed = True
-            if changed:
-                write_atomic(path, json.dumps(cache, ensure_ascii=False))
-            return {k: fit_from(fits[k]) for k in keys if k in fits}
+                fit, located = self.judge(posting, self.store.facts(key), signature, scorer)
+                out[key] = fit
+                fresh.setdefault(wanted if located else "", []).append((posting, asdict(fit)))
+            for wanted, rows in fresh.items():
+                self.store.save_fits(rows, wanted)
+            return out
+
+    def refresh(self, budget: float, clock: Any = time.monotonic) -> int:
+        """Score every online posting whose inputs changed, source by source, for at most
+        ``budget`` seconds; returns how many. Postings whose places could not be located
+        yet stay due."""
+        signature, scorer = self._inputs()
+        deadline = clock() + budget
+        done = 0
+        for source in self.store.sources():
+            wanted = self.signature_of(source, signature, scorer)
+            after = ""
+            while clock() < deadline:
+                chunk = self.store.to_score(source, wanted, SCORE_CHUNK, after)
+                if not chunk:
+                    break
+                after = chunk[-1][0].id
+                complete, partial = [], []
+                for posting, facts in chunk:
+                    fit, located = self.judge(posting, facts, signature, scorer)
+                    (complete if located else partial).append((posting, asdict(fit)))
+                self.store.save_fits(complete, wanted)
+                self.store.save_fits(partial, "")
+                done += len(chunk)
+        return done
+
+    def warm(self, budget: float = 120.0) -> None:
+        """Score what is due in a background thread (e.g. after an import)."""
+
+        def work() -> None:
+            try:
+                self.refresh(budget)
+            except Exception:  # the worker's next round catches up
+                logging.getLogger("lifeos.career").exception("scoring the postings failed")
+
+        threading.Thread(target=work, name="fit-warm", daemon=True).start()

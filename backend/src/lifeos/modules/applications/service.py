@@ -166,7 +166,7 @@ class Applications:
             imported = None
             if posting_key is not None:
                 posting = self.jobs.posting(posting_key)
-                entry = self.jobs.index().get(posting_key)
+                entry = self.jobs.entry(posting_key)
                 if posting is None or entry is None:
                     raise ApplicationError("posting not found", 404)
                 if entry.get("application"):
@@ -267,7 +267,7 @@ class Applications:
             if entry is None:
                 return False
             posting = entry.get("posting")
-            if posting and posting in self.jobs.index():
+            if posting and self.jobs.entry(posting) is not None:
                 self.jobs.mark(posting, application=None)
             folder = entry.get("folder")
             archived = self.archive(folder, f"ticket #{number} {reason}") if folder else None

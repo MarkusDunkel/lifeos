@@ -212,19 +212,21 @@ def agents_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
 
 
 def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
-    """Assess queued and the best prefiltered postings with the AI (``agents/job-matcher.md``,
-    daily limit there), then file skills that keep missing from the profiles as proposals."""
+    """The AI stages of the job pipeline (``agents/job-matcher.md``, quotas per source
+    there): prescreen, assess queued postings and the best of each source, and keep the
+    learning loops up (skills of older assessments, wishes the decisions suggest)."""
     from lifeos.agents.config import load_config
-    from lifeos.agents.inbox import assistant_option, create_inbox_ticket
     from lifeos.agents.workflows import llm_settings
-    from lifeos.connectors.github.client import GitHubClient, GitHubError
     from lifeos.modules.career.matcher import AGENT, Matcher, default_llm_for
     from lifeos.modules.career.prefilter import FitIndex
+    from lifeos.modules.jobsearch.geo import Geocoder
+    from lifeos.modules.jobsearch.source import job_sources
     from lifeos.modules.jobsearch.store import JobStore
 
     vault = Vault.open(settings.vault_root)
     store = JobStore(vault)
-    matcher = Matcher(vault, store, FitIndex(vault, store), settings.timezone)
+    fit = FitIndex(vault, store, job_sources(settings), Geocoder(store, enabled=False))
+    matcher = Matcher(vault, store, fit, settings.timezone)
     model = llm_settings(settings)
 
     def run() -> JobResult:
@@ -233,31 +235,6 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
         if agent is None:
             return JobResult("skipped", f"no agents/{AGENT}.md in the vault")
         events = matcher.run(default_llm_for(model), model)
-        at_least = int(agent.raw.get("propose_after", 3))
-        missing = matcher.missing_skills(at_least) if settings.github_token else []
-        if missing:
-            repo = next(iter(settings.github_repo_list), None)
-            lines = [
-                f"- **{skill}** – in {len(keys)} assessed postings: "
-                + ", ".join(f"`{k}`" for k in keys[:8])
-                for skill, keys in missing
-            ]
-            body = (
-                "The AI job matcher found skills that postings stress but none of the job "
-                "profiles lists:\n\n" + "\n".join(lines) + "\n\nApprove (move to Todo) to "
-                "add them to the fitting profiles, or close the ticket if they do not matter."
-            )
-            try:
-                url = create_inbox_ticket(
-                    GitHubClient(settings.github_token), cfg, repo,
-                    "Profile schärfen: " + ", ".join(s for s, _ in missing[:4]), body,
-                    author=AGENT, responsible=assistant_option(cfg),
-                )  # fmt: skip
-                if url:
-                    matcher.mark_proposed([s for s, _ in missing])
-                    events.append(f"proposal {url}")
-            except GitHubError as exc:
-                events.append(f"proposal failed: {exc}")
         failed = any(" failed" in e for e in events)
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing to assess")
 
@@ -268,17 +245,20 @@ def commute_job(settings: Settings) -> Callable[[], JobResult]:
     """Fetch missing commute times (car, bike) from the homes to the postings near them."""
     from lifeos.modules.career.commute import Commutes, OrsClient
     from lifeos.modules.career.prefilter import FitIndex
-    from lifeos.modules.jobsearch.store import JobStore, is_active
+    from lifeos.modules.jobsearch.geo import Geocoder
+    from lifeos.modules.jobsearch.source import job_sources
+    from lifeos.modules.jobsearch.store import JobStore
 
     vault = Vault.open(settings.vault_root)
     store = JobStore(vault)
-    fit = FitIndex(vault, store)
+    fit = FitIndex(vault, store, job_sources(settings), Geocoder(store, enabled=False))
     commutes = Commutes(vault)
 
     def run() -> JobResult:
         if not settings.ors_api_key:
             return JobResult("skipped", "LIFEOS_ORS_API_KEY not set")
-        keys = [k for k, e in store.index().items() if is_active(e)]
+        near = store.rows("source, id", "gone_at IS NULL AND reach = 1 AND places != '[]'")
+        keys = [f"{r['source']}:{r['id']}" for r in near]
         client = OrsClient(settings.ors_api_key)
         done = commutes.fill(client, fit, keys)
         status = "error" if done["failed"] else "ok"
@@ -290,30 +270,63 @@ def commute_job(settings: Settings) -> Callable[[], JobResult]:
     return run
 
 
-def market_import_job(settings: Settings) -> Callable[[], JobResult]:
-    """List, fetch and score the postings of the market sources (extensions) and hand the
-    promising ones to the job search (see :mod:`lifeos.modules.market.service`)."""
-    from lifeos.core.db import Database
-    from lifeos.core.extensions import market_sources
+def job_collect_job(settings: Settings) -> Callable[[], JobResult]:
+    """List and fetch the postings of the sources the server collects itself, then prepare
+    and score the postings of all sources (see :mod:`lifeos.modules.jobsearch.collect`)."""
     from lifeos.modules.career.prefilter import FitIndex
+    from lifeos.modules.jobsearch.collect import Collector
+    from lifeos.modules.jobsearch.geo import Geocoder
+    from lifeos.modules.jobsearch.source import job_sources
     from lifeos.modules.jobsearch.store import JobStore
-    from lifeos.modules.market.geo import Geocoder
-    from lifeos.modules.market.service import MarketService
-    from lifeos.modules.market.store import MarketStore
 
     vault = Vault.open(settings.vault_root)
-    jobs = JobStore(vault)
-    store = MarketStore(Database.for_vault(vault))
+    store = JobStore(vault)
 
     def run() -> JobResult:
-        sources = market_sources(settings)
-        if not sources:
-            return JobResult("skipped", "no market sources (LIFEOS_EXTENSIONS)")
-        service = MarketService(store, jobs, FitIndex(vault, jobs),
-                                Geocoder(store))  # fmt: skip
-        events = service.run(sources, settings.market_fetch_budget, settings.market_promote_fit)
+        sources = job_sources(settings)
+        geocoder = Geocoder(store)
+        collector = Collector(store, FitIndex(vault, store, sources, geocoder), geocoder)
+        events = collector.run(sources, settings.jobs_fetch_budget)
         failed = any(" failed:" in e or " blocked:" in e for e in events)
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing new")
+
+    return run
+
+
+def db_backup_job(settings: Settings) -> Callable[[], JobResult]:
+    """Copy ``lifeos.db`` to ``.lifeos/backup/`` (SQLite's online backup; the last 7 kept)."""
+    import sqlite3
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from lifeos.core.db import DB_FILE
+    from lifeos.core.vault import STATE
+
+    vault = Vault.open(settings.vault_root)
+    keep = 7
+
+    def run() -> JobResult:
+        source = vault.resolve(DB_FILE)
+        if not source.is_file():
+            return JobResult("skipped", "no database yet")
+        folder = vault.resolve(f"{STATE}/backup")
+        folder.mkdir(parents=True, exist_ok=True)
+        day = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
+        target = folder / f"lifeos-{day}.db"
+        tmp = target.with_suffix(".tmp")
+        src = sqlite3.connect(source)
+        dst = sqlite3.connect(tmp)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        tmp.replace(target)
+        old = sorted(folder.glob("lifeos-*.db"))[:-keep]
+        for path in old:
+            path.unlink()
+        size = target.stat().st_size / 1_000_000
+        return JobResult("ok", f"{target.name} ({size:.0f} MB), {len(old)} old removed")
 
     return run
 
@@ -531,9 +544,12 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))
     if settings.ors_api_key:
         jobs.append(Job("commute", Every(3600), commute_job(settings)))
-    if settings.market_import_interval > 0:
-        every = Every(settings.market_import_interval)
-        jobs.append(Job("market-import", every, market_import_job(settings)))
+    if settings.jobs_collect_interval > 0:
+        every = Every(settings.jobs_collect_interval)
+        jobs.append(Job("job-collect", every, job_collect_job(settings)))
+    if settings.jobs_backup_at:
+        when = Daily(parse_time(settings.jobs_backup_at), ZoneInfo(settings.timezone))
+        jobs.append(Job("db-backup", when, db_backup_job(settings)))
     if settings.calendar_sync_interval > 0:
         jobs.append(
             Job("calendar-sync", Every(settings.calendar_sync_interval), calendar_job(settings))

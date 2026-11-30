@@ -36,9 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     jobs = sub.add_parser("jobsearch", help="job search: import postings on the PC")
     jobs.add_argument(
         "action",
-        choices=["import", "autorun", "install-autostart", "uninstall-autostart"],
+        choices=["import", "autorun", "install-autostart", "uninstall-autostart", "migrate"],
         help="import: now, with progress; autorun: what the scheduled task runs (asks first); "
-        "install-/uninstall-autostart: register the Windows scheduled task",
+        "install-/uninstall-autostart: register the Windows scheduled task; migrate (on the "
+        "server, once): move the postings and assessments kept in files into the pool",
     )
     jobs.add_argument("--limit", type=int, default=None, help="fetch at most N new postings")
     jobs.add_argument(
@@ -358,6 +359,13 @@ def _jobsearch(args) -> int:
         run_import,
     )
 
+    if args.action == "migrate":
+        from lifeos.core.config import get_settings
+        from lifeos.core.vault import Vault
+        from lifeos.modules.jobsearch.migrate import migrate
+
+        migrate(Vault.open(get_settings().vault_root))
+        return 0
     if args.action in ("install-autostart", "uninstall-autostart"):
         from lifeos.modules.jobsearch.autostart import AutostartError, install, uninstall
 

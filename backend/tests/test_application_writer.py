@@ -657,7 +657,8 @@ def test_limits_go_to_the_report_and_cause_no_revision(gh, vault) -> None:
 
 
 def test_the_matchers_assessment_reaches_the_writer(gh, vault) -> None:
-    from lifeos.modules.career.matcher import ASSESS_DIR
+    from lifeos.modules.career.matcher import save_record
+    from lifeos.modules.jobsearch.store import JobStore
 
     index = vault.resolve(INDEX_FILE)
     data = json.loads(index.read_text(encoding="utf-8"))
@@ -666,9 +667,7 @@ def test_the_matchers_assessment_reaches_the_writer(gh, vault) -> None:
     record = {"assessment": {"recommendation": "maybe", "fit": 62, "summary": "KI-Rolle.",
                              "strengths": ["SQL aus der Praxis"], "gaps": ["keine LLM-Praxis"],
                              "red_flags": []}}  # fmt: skip
-    path = vault.resolve(f"{ASSESS_DIR}/devjobs/abc.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record), encoding="utf-8")
+    save_record(JobStore(vault), "devjobs:abc", record)
     mirrored(gh, vault)
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     llm = FakeLlm([output(), review()])

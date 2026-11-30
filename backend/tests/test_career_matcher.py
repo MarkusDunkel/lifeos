@@ -143,17 +143,6 @@ def test_assessments_get_stale_when_profiles_change(vault: Vault, store: JobStor
     assert m.summaries(["devjobs:a1"])["devjobs:a1"]["stale"] is True
 
 
-def test_missing_skills_become_one_proposal(vault: Vault, store: JobStore) -> None:
-    m = matcher(vault, store)
-    llm = FakeLlm([verdict(missing=["Snowflake", "Python"]), verdict(missing=["snowflake"])])
-    m.run(lambda agent: llm, LlmSettings(), per_tick=2)
-    missing = m.missing_skills(2)
-    assert [s for s, _ in missing] == ["Snowflake"]  # Python is in a profile already
-    assert sorted(missing[0][1]) == ["devjobs:a1", "devjobs:a2"]
-    m.mark_proposed(["Snowflake"])
-    assert m.missing_skills(2) == []
-
-
 def test_where_text_names_homes_and_remote(vault: Vault, store: JobStore) -> None:
     fits = FitIndex(vault, store).all(["devjobs:a1", "devjobs:b2"])
     assert where_text(fits["devjobs:a1"]).startswith("Home A:")

@@ -128,6 +128,7 @@ class Commutes:
                 too_far = quickest > home.max_minutes
         if fit.remote:  # a remote posting is not slowed down by the office location
             weight, too_far = 1.0, False
+        weight *= fit.penalty  # a region that only counts with home office
         return {"homes": per_home, "minutes": best, "factor": round(weight, 3), "tooFar": too_far}
 
     def fill(self, client: OrsClient, fit: FitIndex, keys: list[str],

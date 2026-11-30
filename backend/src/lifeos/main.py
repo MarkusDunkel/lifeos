@@ -38,7 +38,10 @@ from lifeos.modules.career.router import CareerService
 from lifeos.modules.career.router import build_router as career_router
 from lifeos.modules.control.router import build_router as control_router
 from lifeos.modules.control.service import Control
+from lifeos.modules.jobsearch.decisions import Decisions
+from lifeos.modules.jobsearch.geo import Geocoder
 from lifeos.modules.jobsearch.router import build_router as jobsearch_router
+from lifeos.modules.jobsearch.source import job_sources
 from lifeos.modules.jobsearch.store import JobStore
 from lifeos.modules.knowledge.index import KnowledgeIndex
 from lifeos.modules.knowledge.router import build_router as knowledge_router
@@ -56,21 +59,6 @@ from lifeos.modules.study.service import StudyService
 from lifeos.modules.vault_sync.router import build_router as vault_sync_router
 from lifeos.modules.workspaces.router import build_router as workspaces_router
 from lifeos.modules.workspaces.service import FeedbackError, WorkspaceService
-
-
-def _market_router(settings: Settings, vault: Vault, jobs: JobStore, fit: FitIndex):
-    """The market pool (``lifeos.db``); its sources come from the extensions."""
-    from lifeos.core.db import Database
-    from lifeos.core.extensions import market_sources
-    from lifeos.modules.market.geo import Geocoder
-    from lifeos.modules.market.router import build_router
-    from lifeos.modules.market.service import MarketService
-    from lifeos.modules.market.store import MarketStore
-
-    store = MarketStore(Database.for_vault(vault))
-    service = MarketService(store, jobs, fit, Geocoder(store, enabled=False))
-    return build_router(store, service, jobs, market_sources(settings),
-                        settings.market_promote_fit)  # fmt: skip
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -155,12 +143,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notes_router(NotesStore(vault)))
     app.include_router(workspaces_router(WorkspaceService(vault)))
     token = settings.github_token
-    app.include_router(reviews_router(ReviewService(
+    reviews = ReviewService(
         vault,
         github=(lambda: GitHubClient(token)) if token else None,
         committer=background_committer(git),
         public_url=settings.public_url,
-    )))  # fmt: skip
+    )
+    app.include_router(reviews_router(reviews))
 
     app.include_router(_presentations(settings, vault))
     app.include_router(_moodle_router(settings, vault))
@@ -170,11 +159,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(control_router(control))
     app.include_router(study_router(study))
     jobs = JobStore(vault)
-    fit = FitIndex(vault, jobs)
-    fit.warm()
+    sources = job_sources(settings)
+    # the web process never calls the geocoder: only places already looked up are used
+    fit = FitIndex(vault, jobs, sources, Geocoder(jobs, enabled=False))
     matcher = Matcher(vault, jobs, fit, settings.timezone)
-    app.include_router(jobsearch_router(jobs, settings.timezone, fit, matcher, Commutes(vault)))
-    app.include_router(_market_router(settings, vault, jobs, fit))
+    decisions = Decisions(vault, committer=background_committer(git))
+    app.include_router(jobsearch_router(jobs, settings.timezone, fit, matcher, Commutes(vault),
+                                        decisions, sources))  # fmt: skip
     applications = Applications(
         vault,
         jobs,
@@ -185,7 +176,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         timezone=settings.timezone,
     )
     app.include_router(applications_router(applications))
-    app.include_router(career_router(CareerService(vault, committer=background_committer(git))))
+    app.include_router(career_router(CareerService(
+        vault, committer=background_committer(git), jobs=jobs, matcher=matcher,
+        decisions=decisions, reviews=reviews,
+    )))  # fmt: skip
     calendar, google, google_missing = build_calendar(settings, vault)
     app.include_router(calendar_router(calendar, google, google_missing, settings.public_url))
     planner = build_planner(settings, vault, calendar, study.overview)

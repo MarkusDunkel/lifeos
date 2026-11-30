@@ -2,12 +2,12 @@
 
 Files stay the source of truth for content (notes, profiles, applications). The database
 holds bulk machine data that is too large for files and is queried in many ways, such as
-the job market pool (:mod:`lifeos.modules.market`). Unlike a cache it is **not
+the pool of job postings (:mod:`lifeos.modules.jobsearch.store`). Unlike a cache it is **not
 reproducible**: postings that went offline cannot be fetched again.
 
 Rules:
 
-- one file for all modules; every module owns tables with its own prefix (``market_…``),
+- one file for all modules; every module owns tables with its own prefix (``job_…``),
 - a module brings its schema as numbered steps (:meth:`Database.migrate`); the version
   reached per module is kept in ``schema_versions``, steps never change once released,
 - WAL mode, so the web process and the worker read and write at the same time; one

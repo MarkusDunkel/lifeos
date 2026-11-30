@@ -82,9 +82,8 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
     assert row["counts"]["Home A"] == 2 and row["counts"]["Wien"] == 1
     assert row["counts"]["Linz"] == 1
-    wanted = {w["skill"]: w for w in d["gaps"]["wanted"]}
-    assert wanted["Python"]["level"] == 2 and wanted["Python"]["count"] == 2
-    assert wanted["Kubernetes"]["level"] is None and d["gaps"]["basis"] == 2
+    assert "gaps" not in d  # the gaps live on the profile pages now
+    assert d["funnel"]["bySource"]["devjobs"]["active"] == 6
 
 
 def test_dashboard_with_assessments_and_commute(vault: Vault, store: JobStore) -> None:
@@ -101,7 +100,6 @@ def test_dashboard_with_assessments_and_commute(vault: Vault, store: JobStore) -
     assert q["aiMean"] == 50 and q["offset"] == q["prefilterMean"] - 50
     assert q["byProfile"][0]["counts"] == {"apply": 1, "maybe": 0, "no": 1}
     assert q["stale"] == 0 and q["failed"] == 0 and len(q["points"]) == 2
-    assert d["gaps"]["missing"] == [{"skill": "Snowflake", "count": 2}]
     assert d["places"]["commuteMedian"]["Home A"] == pytest.approx(7.0)
 
 

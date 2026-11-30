@@ -177,33 +177,30 @@ class Settings(BaseSettings):
         default="",
         description=(
             "Comma-separated extensions to load, each `module:callable` (the callable gets the "
-            "settings and returns a `lifeos.core.extensions.Extension`), e.g. private market "
+            "settings and returns a `lifeos.core.extensions.Extension`), e.g. private job "
             "sources. The module must be importable (PYTHONPATH)."
         ),
     )
-    market_import_interval: int = Field(
+    jobs_collect_interval: int = Field(
         default=0,
         ge=0,
         description=(
-            "Seconds between rounds of the worker job `market-import`: list the market "
-            "sources of the extensions, fetch new postings (a time budget per round), score "
-            "them and hand the promising ones to the job search. 0 = off."
+            "Seconds between rounds of the worker job `job-collect`: list the job sources "
+            "the server collects itself (extensions), fetch new postings (a time budget per "
+            "round), prepare them (the steps each source asks for) and score them with the "
+            "prefilter. 0 = off."
         ),
     )
-    market_fetch_budget: int = Field(
-        default=180, ge=10, description="Seconds a `market-import` round may spend fetching."
+    jobs_fetch_budget: int = Field(
+        default=180, ge=10, description="Seconds a `job-collect` round may spend fetching."
     )
-    market_promote_fit: int = Field(
-        default=25,
-        ge=0,
-        le=100,
+    jobs_backup_at: str = Field(
+        default="",
         description=(
-            "Prefilter fit (0–100) from which a reachable market posting is handed to the job "
-            "search. Deliberately lower than the prefilter's pass mark: missing a good posting "
-            "costs more than seeing a weak one."
+            "Time of day (HH:MM, LIFEOS_TIMEZONE) of the nightly copy of `lifeos.db` to "
+            "`.lifeos/backup/` (the last 7 are kept), e.g. `03:30`. Empty = off."
         ),
     )
-
     applications_project: str | None = Field(
         default=None,
         description=(

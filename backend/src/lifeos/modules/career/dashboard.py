@@ -1,24 +1,36 @@
-"""The job search dashboard: funnel, demand per profile, profile × place, AI quality, gaps.
+"""The job search dashboard: funnel, learning curve, AI quality, demand per profile and
+profile × place.
 
-Everything is derived from what already exists – the posting index, the prefilter cache,
-the AI assessments, the commute cache and the career overview – so building it is cheap.
-"Good fit" means a prefilter fit of at least :data:`GOOD_FIT` to the best profile.
+Every section is split by source: sources deliver postings of different maturity and are
+not compared with each other, so nothing here adds their scores up – only counts.
+Everything is derived from the pool (postings, prefilter columns, assessments, trace), the
+owner's decisions and the commute cache, so building it is cheap. "Good fit" means a
+prefilter fit of at least :data:`GOOD_FIT` to the best profile.
+
+The learning curve is the measure of the job loop: of what the AI recommended, how much the
+owner said yes to (per source and week), which postings the owner had to pick by hand and
+at which stage those got stuck, and what the sample slots below the cut turned up.
 """
 
 from __future__ import annotations
 
+import json
 import statistics
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from lifeos.modules.career.profiles import CareerFiles, skill_key
-from lifeos.modules.jobsearch.store import JobStore, is_primary
+from lifeos.modules.career.profiles import CareerFiles
+from lifeos.modules.jobsearch.decisions import Decisions
+from lifeos.modules.jobsearch.source import job_sources, label_of
+from lifeos.modules.jobsearch.store import JobStore, priority
 
 GOOD_FIT = 50
 TOP_CITIES = 5
-TOP_SKILLS = 15
+WEEKS = 8
 REMOTE = "Remote"
+STAGES = ("active", "reach", "passed", "screened", "assessed", "apply", "yes", "applied")
 
 
 def _median(values: list[float]) -> float | None:
@@ -29,190 +41,336 @@ def _mean(values: list[float]) -> float | None:
     return round(statistics.fmean(values), 1) if values else None
 
 
+def _week(at: str, tz: ZoneInfo) -> str:
+    """The Monday of the week of an ISO timestamp, in the owner's time zone."""
+    moment = datetime.fromisoformat(at)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    day = moment.astimezone(tz).date()
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
 def build_dashboard(
     store: JobStore,
     fit: Any,
     matcher: Any | None = None,
     commutes: Any | None = None,
     files: CareerFiles | None = None,
+    decisions: Decisions | None = None,
+    sources: list[Any] | None = None,
     now: datetime | None = None,
+    timezone: str = "UTC",
 ) -> dict[str, Any]:
     now = now or datetime.now(UTC)
+    tz = ZoneInfo(timezone)
     files = files or CareerFiles(store.vault)
-    index = store.index()
-    keys = [k for k, e in index.items() if is_primary(e)]
-    fits = fit.all(keys)
+    decisions = decisions or Decisions(store.vault)
+    sources = sources if sources is not None else job_sources()
+    fit.refresh(2.0)  # a moment at most; the worker does the bulk
     overview = files.overview()
     weights = {e.slug: e.weight for e in overview.entries if e.status == "active"}
     total_weight = sum(weights.values()) or 1
     titles = {p.slug: p.title for p in files.profiles() if p.slug in weights}
     homes = [h.label for h in fit.homes()]
+    regions = [r.label for r in fit.regions()]
+    plan = matcher.plan() if matcher is not None else None
+    status = matcher.status() if matcher is not None else {}
+    version = matcher.version() if matcher is not None else None
 
-    reach = [k for k in keys if k in fits and (fits[k].homes or fits[k].remote)]
-    passed = [k for k in keys if k in fits and fits[k].passed]
-    good = [k for k in keys if k in fits and fits[k].fit >= GOOD_FIT and fits[k].profile]
-    postings = {k: p for k in good if (p := store.posting(k)) is not None}
+    rows = store.rows(
+        "source, id, title, first_seen, date_posted, cities, fit, fit_profile, reach, places, "
+        "fit_detail, application, screen, screen_version",
+        "gone_at IS NULL AND duplicate_of IS NULL",
+    )
+    names = sorted({r["source"] for r in rows} | {s.name for s in sources},
+                   key=lambda n: (priority(f"{n}:"), n))  # fmt: skip
+    key_of = lambda r: f"{r['source']}:{r['id']}"  # noqa: E731
+    by_key = {key_of(r): r for r in rows}
 
-    def published(key: str) -> str:
-        """When the posting was published (the first import saw everything at once)."""
-        posting = postings.get(key)
-        return (posting.date_posted if posting and posting.date_posted
-                else index[key].get("firstSeen", ""))  # fmt: skip
+    def mark(source: str) -> int:
+        from lifeos.modules.career.prefilter import PASS_FIT
 
-    def city_names(key: str) -> set[str]:
-        posting = postings.get(key)
-        return {loc.city for loc in posting.locations if loc.city} if posting else set()
+        return plan.pass_mark(source) if plan else PASS_FIT
 
-    # -- AI assessments --------------------------------------------------------------------
-    records = matcher.load(keys) if matcher is not None else {}
-    signature = matcher.signature() if matcher is not None and records else None
+    records = matcher.load() if matcher is not None else {}
     assessed = {k: r for k, r in records.items() if r.get("assessment")}
     failed = [k for k, r in records.items() if r.get("error") and not r.get("assessment")]
-    verdicts = Counter(r["assessment"]["recommendation"] for r in assessed.values())
-    open_candidates = [k for k in passed if k not in records and not index[k].get("application")]
-    status = matcher.status() if matcher is not None else {}
-    daily = status.get("dailyLimit") or 0
-    funnel = {
-        "active": len(keys),
-        "reach": len(reach),
-        "passed": len(passed),
-        "assessed": len(assessed),
-        "verdicts": {v: verdicts.get(v, 0) for v in ("apply", "maybe", "no")},
-        "applied": sum(1 for k in keys if index[k].get("application")),
-        "open": len(open_candidates),
-        "daysLeft": -(-len(open_candidates) // daily) if daily else None,
-        "matcher": status,
-    }
+    decided = decisions.latest()
 
-    # -- demand per profile -----------------------------------------------------------------
-    week = (now - timedelta(days=7)).isoformat()
+    # -- funnel -------------------------------------------------------------------------------
+    per: dict[str, Counter[str]] = {n: Counter() for n in names}
+    for r in rows:
+        key, c = key_of(r), per[r["source"]]
+        c["active"] += 1
+        if not r["reach"]:
+            continue
+        c["reach"] += 1
+        if (r["fit"] or 0) < mark(r["source"]):
+            continue
+        c["passed"] += 1
+        c["screened"] += r["screen"] is not None and r["screen_version"] == version
+        if key not in records and not r["application"]:
+            c["open"] += 1
+    for key, r in assessed.items():
+        source = key.partition(":")[0]
+        c = per.setdefault(source, Counter())
+        if key in by_key:
+            c["assessed"] += 1
+            verdict = r["assessment"]["recommendation"]
+            c[verdict] += 1
+    for d in decided.values():
+        if d.get("decision") == "yes":
+            per.setdefault(str(d.get("source", "")), Counter())["yes"] += 1
+    for r in rows:
+        per[r["source"]]["applied"] += bool(r["application"])
+    names = [n for n in names if n in per] + [n for n in per if n not in names]
+    counts = store.source_counts()
+    total: Counter[str] = Counter()
+    for c in per.values():
+        total.update(c)
+    daily = status.get("dailyLimit") or 0
+    ops = []
+    for n in names:
+        src = next((s for s in sources if s.name == n), None)
+        kind = "import" if src is None or src.collect == "pc" else "fetch"
+        ops.append({
+            "source": n,
+            "collect": getattr(src, "collect", None),
+            "lastRun": (store.last_run(n, kind) or {}).get("at"),
+            "pending": counts.get(n, {}).get("pending", 0),
+            "unscored": counts.get(n, {}).get("unscored", 0),
+            "quota": plan.quota(n) if plan and not plan.shared else None,
+            "used": (status.get("autoBySource") or {}).get(n, 0),
+            "screenQuota": plan.screen_quota(n) if plan else 0,
+            "screened": (status.get("screenedBySource") or {}).get(n, 0),
+            "sampleSlots": plan.sample_slots(n) if plan else 0,
+            "samples": (status.get("samplesBySource") or {}).get(n, 0),
+        })  # fmt: skip
+    funnel = {
+        "stages": list(STAGES),
+        "bySource": {n: {s: per[n].get(s, 0) for s in (*STAGES, "maybe", "no", "open")}
+                     for n in names},
+        "total": {s: total.get(s, 0) for s in (*STAGES, "maybe", "no", "open")},
+        "active": total["active"],
+        "reach": total["reach"],
+        "passed": total["passed"],
+        "assessed": total["assessed"],
+        "verdicts": {v: total.get(v, 0) for v in ("apply", "maybe", "no")},
+        "applied": total["applied"],
+        "open": total["open"],
+        "daysLeft": -(-total["open"] // daily) if daily else None,
+        "matcher": status,
+        "ops": ops,
+    }  # fmt: skip
+
+    # -- learning curve -----------------------------------------------------------------------
+    first_week = _week((now - timedelta(weeks=WEEKS - 1)).isoformat(), tz)
+    weeks: dict[str, dict[str, Counter[str]]] = {}
+    picked_weeks: dict[str, Counter[str]] = {}
+    learn: dict[str, Counter[str]] = {n: Counter() for n in names}
+    for key, r in assessed.items():
+        if r["assessment"]["recommendation"] != "apply":
+            continue
+        source = key.partition(":")[0]
+        d = decided.get(key)
+        if d and d.get("origin") == "missed":
+            continue  # counted with what the owner picked
+        answer = d.get("decision") if d else None
+        bucket = "yes" if answer == "yes" else "no" if answer == "no" else "undecided"
+        learn.setdefault(source, Counter()).update(["recommended", bucket])
+        week = _week(r.get("at") or now.isoformat(), tz)
+        if week >= first_week:
+            weeks.setdefault(week, {}).setdefault(source, Counter()).update(["recommended",
+                                                                             bucket])  # fmt: skip
+    picked: Counter[str] = Counter()
+    for d in decided.values():
+        if d.get("origin") != "missed" or d.get("decision") != "yes":
+            continue
+        stage = (d.get("diagnosis") or {}).get("stage", "unknown")
+        picked[stage] += 1
+        learn.setdefault(str(d.get("source", "")), Counter())["picked"] += 1
+        week = _week(d["at"], tz)
+        if week >= first_week:
+            picked_weeks.setdefault(week, Counter())[stage] += 1
+    for key, r in assessed.items():
+        if r.get("kind") != "sample":
+            continue
+        c = learn.setdefault(key.partition(":")[0], Counter())
+        c["samples"] += 1
+        c["sampleApply"] += r["assessment"]["recommendation"] == "apply"
+        c["sampleYes"] += (decided.get(key) or {}).get("decision") == "yes"
+    week_list = []
+    monday = datetime.fromisoformat(first_week).date()
+    for i in range(WEEKS):
+        week = (monday + timedelta(weeks=i)).isoformat()
+        week_list.append({
+            "week": week,
+            "bySource": {n: {k: weeks.get(week, {}).get(n, Counter()).get(k, 0)
+                             for k in ("recommended", "yes", "no", "undecided")}
+                         for n in names},
+            "picked": dict(picked_weeks.get(week, {})),
+        })  # fmt: skip
+    watch = sum(
+        1 for k, d in decided.items()
+        if d.get("decision") == "yes" and k in by_key and not by_key[k]["application"]
+    )  # fmt: skip
+    learning = {
+        "weeks": week_list,
+        "bySource": {
+            n: {
+                "recommended": c["recommended"], "yes": c["yes"], "no": c["no"],
+                "undecided": c["undecided"], "picked": c["picked"],
+                "yesRate": round(c["yes"] / (c["yes"] + c["no"]), 3) if c["yes"] + c["no"]
+                else None,
+                "samples": c["samples"], "sampleApply": c["sampleApply"],
+                "sampleYes": c["sampleYes"],
+            }
+            for n, c in ((n, learn.get(n, Counter())) for n in names)
+        },
+        "picked": [{"stage": s, "count": n} for s, n in picked.most_common()],
+        "watch": watch,
+        "applied": total["applied"],
+    }  # fmt: skip
+
+    # -- good postings: demand per profile, profile × place -------------------------------------
+    good = [r for r in rows if (r["fit"] or 0) >= GOOD_FIT and r["fit_profile"] in titles]
+    week_ago = (now - timedelta(days=7)).isoformat()
     fortnight = (now - timedelta(days=14)).isoformat()
+
+    def published(r: Any) -> str:
+        """When the posting was published (the first import saw everything at once)."""
+        return r["date_posted"] or r["first_seen"] or ""
+
     demand = []
     for slug, title in titles.items():
-        mine = [k for k in good if fits[k].profile == slug]
-        near = [k for k in mine if fits[k].homes or fits[k].remote]
-        new = sum(1 for k in mine if published(k) >= week)
-        before = sum(1 for k in mine if fortnight <= published(k) < week)
+        mine = [r for r in good if r["fit_profile"] == slug]
+        near = [r for r in mine if r["reach"]]
         demand.append({
             "slug": slug, "title": title, "good": len(mine), "near": len(near),
             "share": round(len(mine) / len(good), 3) if good else 0.0,
             "weight": round(weights[slug] / total_weight, 3),
-            "newWeek": new, "newWeekBefore": before,
+            "newWeek": sum(1 for r in mine if published(r) >= week_ago),
+            "newWeekBefore": sum(1 for r in mine if fortnight <= published(r) < week_ago),
+            "bySource": {n: {"good": sum(1 for r in mine if r["source"] == n),
+                             "near": sum(1 for r in near if r["source"] == n)}
+                         for n in names},
         })  # fmt: skip
     demand.sort(key=lambda d: -d["good"])
 
-    # -- profile × place ----------------------------------------------------------------------
+    details = {key_of(r): json.loads(r["fit_detail"]) for r in good if r["fit_detail"]}
+
+    def spots(r: Any) -> list[str]:
+        """Where a good posting counts: its homes and regions when reachable, remote, or
+        else its cities."""
+        detail = details.get(key_of(r), {})
+        out = json.loads(r["places"] or "[]") if r["reach"] else []
+        if detail.get("remote"):
+            out = [*out, REMOTE]
+        return out or [f"city:{c}" for c in json.loads(r["cities"] or "[]")]
+
     cities: Counter[str] = Counter()
-    for k in good:
-        if not fits[k].homes and not fits[k].remote:
-            for city in city_names(k):
-                cities[city] += 1
-    columns = homes + [REMOTE] + [c for c, _ in cities.most_common(TOP_CITIES)]
-    matrix: dict[str, dict[str, int]] = {slug: dict.fromkeys(columns, 0) for slug in titles}
-    for k in good:
-        f = fits[k]
-        row = matrix.get(f.profile)
-        if row is None:
-            continue
-        labels = {n.label for n in f.homes}
-        for label in labels:
-            row[label] += 1
-        if f.remote:
-            row[REMOTE] += 1
-        if not labels and not f.remote:
-            for city in city_names(k):
-                if city in row:
-                    row[city] += 1
+    for r in good:
+        cities.update(s[5:] for s in spots(r) if s.startswith("city:"))
+    columns = homes + regions + [REMOTE] + [c for c, _ in cities.most_common(TOP_CITIES)]
+    matrix: dict[str, dict[str, Counter[str]]] = {
+        slug: {c: Counter() for c in columns} for slug in titles
+    }
+    for r in good:
+        for spot in spots(r):
+            column = spot[5:] if spot.startswith("city:") else spot
+            if column in matrix[r["fit_profile"]]:
+                matrix[r["fit_profile"]][column][r["source"]] += 1
     commute_median: dict[str, float | None] = {}
     if commutes is not None:
+        from lifeos.modules.career.prefilter import fit_from
+
         cache, by_label = commutes.read(), commutes.homes()
-        for label in homes:
-            times = []
-            for k in good:
-                if any(n.label == label for n in fits[k].homes):
-                    c = commutes.annotate(fits[k], cache, by_label)["homes"].get(label) or {}
-                    values = [t for t in (c.get("car"), c.get("bike")) if t is not None]
-                    if values:
-                        times.append(min(values))
-            commute_median[label] = _median(times)
-    places = {"columns": columns, "homes": homes, "rows": [
-        {"slug": s, "title": titles[s], "counts": matrix[s]} for s in titles
-    ], "commuteMedian": commute_median}  # fmt: skip
+        times: dict[str, list[float]] = {label: [] for label in homes}
+        for detail in details.values():
+            if not detail.get("homes"):
+                continue
+            found = commutes.annotate(fit_from(detail), cache, by_label)["homes"]
+            for label in homes:
+                c = found.get(label) or {}
+                values = [t for t in (c.get("car"), c.get("bike")) if t is not None]
+                if values:
+                    times[label].append(min(values))
+        commute_median = {label: _median(times[label]) for label in homes}
+    places = {
+        "columns": columns,
+        "homes": homes,
+        "regions": regions,
+        "rows": [
+            {"slug": s, "title": titles[s],
+             "counts": {c: sum(matrix[s][c].values()) for c in columns},
+             "bySource": {c: dict(matrix[s][c]) for c in columns}}
+            for s in titles
+        ],
+        "commuteMedian": commute_median,
+    }  # fmt: skip
 
     # -- AI quality ---------------------------------------------------------------------------
     quality: dict[str, Any] | None = None
     if assessed:
-        points = []
-        same_profile = 0
-        by_profile: dict[str, Counter[str]] = {}
-        tokens, list_eur = [], []
-        for k, r in assessed.items():
-            a = r["assessment"]
-            pre = fits.get(k)
-            if pre is not None:
-                points.append({"key": k, "title": index[k].get("title", ""),
-                               "prefilter": pre.fit, "ai": a.get("fit"),
-                               "recommendation": a.get("recommendation")})  # fmt: skip
-                same_profile += pre.profile == a.get("best_profile")
-            by_profile.setdefault(a.get("best_profile") or "?", Counter())[a["recommendation"]] += 1
-            usage = r.get("usage") or {}
-            if usage.get("tokens"):
-                tokens.append(usage["tokens"])
-            if usage.get("listEur") is not None:
-                list_eur.append(usage["listEur"])
-        ranked = sorted(by_profile.items(), key=lambda kv: -sum(kv[1].values()))
-        diffs = [p["prefilter"] - p["ai"] for p in points if p["ai"] is not None]
-        quality = {
-            "points": points,
-            "prefilterMean": _mean([p["prefilter"] for p in points]),
-            "aiMean": _mean([p["ai"] for p in points if p["ai"] is not None]),
-            "offset": _mean(diffs),
-            "sameProfile": round(same_profile / len(points), 3) if points else None,
-            "hitRate": round((verdicts["apply"] + verdicts["maybe"]) / len(assessed), 3),
-            "byProfile": [{"slug": s, "title": titles.get(s, s),
-                           "counts": {v: c.get(v, 0) for v in ("apply", "maybe", "no")}}
-                          for s, c in ranked],
-            "stale": sum(1 for r in assessed.values() if r.get("signature") != signature),
-            "failed": len(failed),
-            "tokensMean": _mean(tokens),
-            "listEurMean": _mean(list_eur),
-            "listEurTotal": round(sum(list_eur), 2),
-        }  # fmt: skip
+        signature = matcher.signature()
 
-    # -- gaps -----------------------------------------------------------------------------------
-    missing: Counter[str] = Counter()
-    names: dict[str, str] = {}
-    for r in assessed.values():
-        for skill in r["assessment"].get("missing_skills", []):
-            missing[skill_key(skill)] += 1
-            names.setdefault(skill_key(skill), skill)
-    levels = overview.level_of()
-    aliases = overview.aliases()
-    wanted: Counter[str] = Counter()
-    shown: dict[str, str] = {}
-    for k in good:
-        if not (fits[k].homes or fits[k].remote):
-            continue
-        for skill in {skill_key(s) for s in index[k].get("skills") or [] if s}:
-            canonical = aliases.get(skill, skill)
-            wanted[canonical] += 1
-            shown.setdefault(
-                canonical, next(s for s in index[k]["skills"] if skill_key(s) == skill)
-            )
-    gaps = {
-        "missing": [{"skill": names[k], "count": n} for k, n in missing.most_common(TOP_SKILLS)],
-        "wanted": [{"skill": levels[k].name if k in levels else shown[k], "count": n,
-                    "level": levels[k].level if k in levels else None}
-                   for k, n in wanted.most_common(TOP_SKILLS)],
-        "basis": sum(1 for k in good if fits[k].homes or fits[k].remote),
-    }  # fmt: skip
+        def measure(keys: list[str]) -> dict[str, Any]:
+            points, tokens, list_eur = [], [], []
+            same_profile = 0
+            by_profile: dict[str, Counter[str]] = {}
+            verdicts: Counter[str] = Counter()
+            for k in keys:
+                r = assessed[k]
+                a = r["assessment"]
+                verdicts[a["recommendation"]] += 1
+                row = by_key.get(k) or store.row(k)
+                if row is not None and row["fit"] is not None:
+                    points.append({"key": k, "title": row["title"] or "",
+                                   "prefilter": row["fit"], "ai": a.get("fit"),
+                                   "recommendation": a.get("recommendation"),
+                                   "kind": r.get("kind")})  # fmt: skip
+                    same_profile += row["fit_profile"] == a.get("best_profile")
+                by_profile.setdefault(a.get("best_profile") or "?",
+                                      Counter())[a["recommendation"]] += 1  # fmt: skip
+                usage = r.get("usage") or {}
+                if usage.get("tokens"):
+                    tokens.append(usage["tokens"])
+                if usage.get("listEur") is not None:
+                    list_eur.append(usage["listEur"])
+            ranked = sorted(by_profile.items(), key=lambda kv: -sum(kv[1].values()))
+            diffs = [p["prefilter"] - p["ai"] for p in points if p["ai"] is not None]
+            return {
+                "assessed": len(keys),
+                "points": points,
+                "prefilterMean": _mean([p["prefilter"] for p in points]),
+                "aiMean": _mean([p["ai"] for p in points if p["ai"] is not None]),
+                "offset": _mean(diffs),
+                "sameProfile": round(same_profile / len(points), 3) if points else None,
+                "hitRate": round((verdicts["apply"] + verdicts["maybe"]) / len(keys), 3),
+                "byProfile": [{"slug": s, "title": titles.get(s, s),
+                               "counts": {v: c.get(v, 0) for v in ("apply", "maybe", "no")}}
+                              for s, c in ranked],
+                "stale": sum(1 for k in keys if assessed[k].get("signature") != signature),
+                "tokensMean": _mean(tokens),
+                "listEurMean": _mean(list_eur),
+                "listEurTotal": round(sum(list_eur), 2),
+            }  # fmt: skip
+
+        keys_by_source: dict[str, list[str]] = {}
+        for k in assessed:
+            keys_by_source.setdefault(k.partition(":")[0], []).append(k)
+        quality = measure(list(assessed)) | {
+            "failed": len(failed),
+            "bySource": {n: measure(keys_by_source[n]) for n in names if n in keys_by_source},
+        }
 
     return {
         "generatedAt": now.isoformat(timespec="seconds"),
         "goodFit": GOOD_FIT,
+        "sources": [{"name": n, "label": label_of(sources, n)} for n in names],
         "funnel": funnel,
+        "learning": learning,
         "demand": demand,
         "places": places,
         "quality": quality,
-        "gaps": gaps,
     }

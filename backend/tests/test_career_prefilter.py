@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.profile import PERSONAL_FILE
 from lifeos.modules.career.prefilter import (
-    CACHE_FILE,
     FitIndex,
     Home,
+    Region,
     Scorer,
     haversine,
     load_homes,
@@ -174,19 +174,51 @@ def store(vault: Vault) -> JobStore:
     return s
 
 
-def test_fit_index_caches_until_the_profiles_change(vault: Vault, store: JobStore) -> None:
+def test_fit_index_stores_until_the_profiles_change(vault: Vault, store: JobStore) -> None:
     index = FitIndex(vault, store)
     keys = list(store.index())
     first = index.all(keys)
     assert first["devjobs:a1"].profile == "data"
-    cache = vault.resolve(CACHE_FILE).read_text(encoding="utf-8")
+    signature = store.fits(keys)["devjobs:a1"][1]
     index.all(keys)
-    assert vault.resolve(CACHE_FILE).read_text(encoding="utf-8") == cache
+    assert store.fits(keys)["devjobs:a1"][1] == signature
+    assert store.row("devjobs:a1")["reach"] == 1 and store.row("devjobs:b2")["reach"] == 0
     overview = vault.resolve(OVERVIEW_FILE)
     overview.write_text(OVERVIEW.replace("| `qa` | 30 | aktiv |", "| `qa` | 30 | pausiert |"),
                         encoding="utf-8")  # fmt: skip
     again = index.all(keys)
     assert [p.slug for p in again["devjobs:b2"].profiles] == ["data"]
+    assert store.fits(keys)["devjobs:a1"][1] != signature
+
+
+def test_refresh_scores_what_is_due(vault: Vault, store: JobStore) -> None:
+    index = FitIndex(vault, store)
+    assert index.refresh(10.0) == 3 and index.refresh(10.0) == 0
+    store.add([posting("d4", "Analytics Engineer", ["SQL"])])
+    assert index.refresh(10.0) == 1
+    assert store.row("devjobs:d4")["fit_profile"] == "data"
+
+
+def test_regions_count_only_with_home_office() -> None:
+    region = Region("Capital", states=["Wien"], penalty=0.8)
+    circle = Region("North", lat=48.3, lon=14.3, radius_km=20)
+    s = Scorer([parse_profile(DATA, "data", "d")], parse_overview(OVERVIEW),
+               [Home("Home A", 47.0, 15.5, 30)], [region, circle])  # fmt: skip
+    vienna = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
+    plain = s.score(posting("r1", "Data Engineer", ["SQL", "Python"], locs=[vienna]))
+    assert plain.regions == ["Capital"] and not plain.homeoffice and not plain.reach
+    assert not plain.passed
+    hybrid = s.score(posting("r2", "Data Engineer", ["SQL", "Python"],
+                             "Hybrid: drei Tage Homeoffice pro Woche.", locs=[vienna]))  # fmt: skip
+    assert hybrid.reach and hybrid.passed and hybrid.penalty == 0.8
+    fact = s.score(posting("r3", "Data Engineer", ["SQL", "Python"], locs=[vienna]),
+                   {"home_office": True})  # fmt: skip
+    assert fact.homeoffice and fact.reach
+    linz = Location(city="Linz", lat=48.31, lon=14.29)
+    north = s.score(posting("r4", "Data Engineer", ["SQL"], "Homeoffice möglich", locs=[linz]))
+    assert north.regions == ["North"] and north.reach
+    near = s.score(posting("r5", "Data Engineer", ["SQL", "Python"]))
+    assert near.reach and near.penalty == 1.0 and near.regions == []
 
 
 def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> None:

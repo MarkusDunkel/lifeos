@@ -2,7 +2,7 @@
 
 Boards like devjobs.at publish coordinates; others only a place name. The prefilter needs
 coordinates to tell whether a posting is near a home, so missing ones are looked up with
-OpenStreetMap's Nominatim and cached in ``market_geo`` – the same few hundred place names
+OpenStreetMap's Nominatim and cached in ``job_geo`` – the same few hundred place names
 come up again and again, so the service sees each only once. Its usage policy: at most one
 request a second, an identifying ``User-Agent``, no heavy bulk use; a place it does not
 know is cached as unknown too.
@@ -18,9 +18,9 @@ from collections.abc import Callable
 import httpx
 
 from lifeos.modules.jobsearch.model import Posting
-from lifeos.modules.market.store import MarketStore
+from lifeos.modules.jobsearch.store import JobStore
 
-log = logging.getLogger("lifeos.market.geo")
+log = logging.getLogger("lifeos.jobsearch.geo")
 
 URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "LifeOS-jobsearch/0.1 (personal job search; place names of job postings)"
@@ -45,7 +45,7 @@ class Geocoder:
 
     def __init__(
         self,
-        store: MarketStore,
+        store: JobStore,
         enabled: bool = True,
         http: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,

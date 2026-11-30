@@ -7,8 +7,8 @@ image ships. A broken extension is logged and skipped: LifeOS runs without it.
 
 What an extension can contribute so far:
 
-- ``market_sources``: job boards for the market pool (see
-  :class:`lifeos.modules.market.source.MarketSource`).
+- ``job_sources``: job boards the worker collects itself (see
+  :class:`lifeos.modules.jobsearch.source.JobSource`).
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ log = logging.getLogger("lifeos.extensions")
 @dataclass
 class Extension:
     name: str
-    market_sources: list[Any] = field(default_factory=list)
+    job_sources: list[Any] = field(default_factory=list)
 
 
 def load_extensions(settings: Settings) -> list[Extension]:
@@ -62,5 +62,5 @@ def extensions(settings: Settings) -> tuple[Extension, ...]:
         return _loaded[settings.extensions]
 
 
-def market_sources(settings: Settings) -> list[Any]:
-    return [s for ext in extensions(settings) for s in ext.market_sources]
+def extension_sources(settings: Settings) -> list[Any]:
+    return [s for ext in extensions(settings) for s in ext.job_sources]
