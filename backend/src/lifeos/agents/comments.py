@@ -108,6 +108,7 @@ DEFAULT_TEXTS: dict[str, str] = {
     "report_review": "**Review:** {passed} of {total} checks passed",
     "report_fixed": "**Fixed after review**",
     "report_open": "**Still open after review**",
+    "report_limits": "**Not fixable in the draft (template or master CV)**",
     "report_research": "**Research:** {searches} web searches – {link}",
     "report_feedback": "**Your feedback applied:** {count} comment(s)",
     "report_review_link": "👀 **[Open in review]({url})** – comment on the content and the layout",

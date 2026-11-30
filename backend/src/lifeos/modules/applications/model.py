@@ -12,9 +12,13 @@ first (``master.py``), so the draft can use them in the same run.
 
 from __future__ import annotations
 
+import re
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
+
+Language = Literal["de", "en"]
 
 MONTHS_DE = (
     "Jänner", "Februar", "März", "April", "Mai", "Juni",
@@ -22,9 +26,43 @@ MONTHS_DE = (
 )  # fmt: skip
 
 
+MONTHS_EN = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
+# German words in the master's periods and their English form
+PERIOD_EN = dict(zip(MONTHS_DE, MONTHS_EN, strict=True)) | {
+    "Januar": "January", "seit": "since", "Seit": "Since", "heute": "present",
+    "laufend": "ongoing", "bis": "to",
+}  # fmt: skip
+SECTIONS = {
+    "de": {"experience": "Arbeitserfahrung", "education": "Ausbildung",
+           "more": "Fähigkeiten und Interessen", "technical": "Technische Kenntnisse",
+           "interests": "Interessen", "languages": "Sprachen", "cv": "Lebenslauf"},
+    "en": {"experience": "Experience", "education": "Education",
+           "more": "Skills and Interests", "technical": "Technical skills",
+           "interests": "Interests", "languages": "Languages", "cv": "CV"},
+}  # fmt: skip
+
+
 def german_date(day: date) -> str:
     """Austrian long date: "17. November 2026"."""
     return f"{day.day}. {MONTHS_DE[day.month - 1]} {day.year}"
+
+
+def long_date(day: date, language: str = "de") -> str:
+    """The date of the letter: "17. November 2026" or "17 November 2026"."""
+    if language == "en":
+        return f"{day.day} {MONTHS_EN[day.month - 1]} {day.year}"
+    return german_date(day)
+
+
+def localize_period(period: str, language: str = "de") -> str:
+    """A period of the master CV ("Februar 2026 – November 2026", "seit September 2026") in
+    the language of the documents. The master is kept in German; only fixed words change."""
+    if language != "en":
+        return period
+    return re.sub(r"[A-Za-zÄÖÜäöü]+", lambda m: PERIOD_EN.get(m.group(), m.group()), period)
 
 
 class DraftError(ValueError):
@@ -60,6 +98,7 @@ class Position(BaseModel):
     title_variants: list[str] = Field(default_factory=list)
     company: str
     place: str = ""
+    place_en: str = ""  # for documents in English, e.g. "Vienna"; empty = `place`
     period: str
     bullets: list[Bullet] = Field(default_factory=list)
     check: bool = False
@@ -71,6 +110,10 @@ class Education(BaseModel):
     institution: str
     degree: str
     detail: str = ""
+    # for documents in English; empty = the German value
+    institution_en: str = ""
+    degree_en: str = ""
+    detail_en: str = ""
     period: str
     inline: bool = False
     bullets: list[Bullet] = Field(default_factory=list)
@@ -162,6 +205,11 @@ class Letter(BaseModel):
 
 
 class Draft(BaseModel):
+    language: Language = Field(
+        default="de",
+        description="language of both documents = language of the posting; the code sets the "
+        "date, the periods and the `*_en` values of the master CV accordingly",
+    )
     letter: Letter
     cv: CvSelection
 
@@ -180,8 +228,13 @@ def _bullets(chosen: list[ChosenBullet], master: list[Bullet], where: str) -> li
     return out
 
 
-def resolve_cv(cv: CvSelection, master: MasterCv) -> dict:
-    """The CV as the template needs it; fails on anything not backed by the master."""
+def resolve_cv(cv: CvSelection, master: MasterCv, language: str = "de") -> dict:
+    """The CV as the template needs it; fails on anything not backed by the master.
+
+    For ``language="en"`` the periods are localized and the ``*_en`` values of the master
+    replace the German ones where they are set.
+    """
+    en = language == "en"
     positions = {p.id: p for p in master.positions}
     education = {e.id: e for e in master.education}
     out_positions = []
@@ -199,8 +252,8 @@ def resolve_cv(cv: CvSelection, master: MasterCv) -> dict:
             {
                 "title": chosen.title,
                 "company": pos.company,
-                "place": pos.place,
-                "period": pos.period,
+                "place": (en and pos.place_en) or pos.place,
+                "period": localize_period(pos.period, language),
                 "bullets": _bullets(chosen.bullets, pos.bullets, pos.id),
             }
         )
@@ -210,8 +263,14 @@ def resolve_cv(cv: CvSelection, master: MasterCv) -> dict:
         if edu is None:
             raise DraftError(f"unknown education id {chosen.id!r}")
         out_education.append(
-            edu.model_dump(exclude={"bullets", "id", "check", "origin"})
-            | {"bullets": _bullets(chosen.bullets, edu.bullets, edu.id)}
+            {
+                "institution": (en and edu.institution_en) or edu.institution,
+                "degree": (en and edu.degree_en) or edu.degree,
+                "detail": (en and edu.detail_en) or edu.detail,
+                "period": localize_period(edu.period, language),
+                "inline": edu.inline,
+                "bullets": _bullets(chosen.bullets, edu.bullets, edu.id),
+            }
         )
     return {
         "headline": cv.headline,
@@ -219,12 +278,12 @@ def resolve_cv(cv: CvSelection, master: MasterCv) -> dict:
         "positions": out_positions,
         "education": out_education,
         "sections": cv.sections.model_dump(),
-        "rows": more_rows(cv, master),
+        "rows": more_rows(cv, master, language),
         "layout": cv.layout.model_dump(),
     }
 
 
-def more_rows(cv: CvSelection, master: MasterCv) -> list[dict]:
+def more_rows(cv: CvSelection, master: MasterCv, language: str = "de") -> list[dict]:
     """Rows of the last section: ``{label, items, indent}``; a row without items is a heading.
 
     The draft's own rows win; otherwise technical skills (grouped if there are groups),
@@ -236,12 +295,16 @@ def more_rows(cv: CvSelection, master: MasterCv) -> list[dict]:
     groups = cv.skill_groups or skills.groups
     technical = cv.technical_skills.strip() or skills.technical
     rows: list[dict] = []
+    names = SECTIONS.get(language, SECTIONS["de"])
     if groups:
-        rows.append({"label": "Technische Kenntnisse", "items": "", "indent": False})
+        rows.append({"label": names["technical"], "items": "", "indent": False})
         rows += [{"label": g.label, "items": g.items, "indent": True} for g in groups]
     elif technical:
-        rows.append({"label": "Technische Kenntnisse", "items": technical, "indent": False})
-    for label, value in (("Interessen", skills.interests), ("Sprachen", skills.languages)):
+        rows.append({"label": names["technical"], "items": technical, "indent": False})
+    for label, value in (
+        (names["interests"], skills.interests),
+        (names["languages"], skills.languages),
+    ):
         if value:
             rows.append({"label": label, "items": value, "indent": False})
     return rows

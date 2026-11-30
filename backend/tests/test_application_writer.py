@@ -621,3 +621,56 @@ def test_a_sent_example_shows_the_first_draft_and_the_owners_comments(gh, vault)
     assert "## The owner's comments on the drafts" in example and "→ Betreff zu lang." in example
     cv = vault.resolve(f"{EXAMPLES_DIR}/CV/{folder.name}.md").read_text(encoding="utf-8")
     assert "## First draft by the writer" in cv and "Betreff" not in cv  # its own comments only
+
+
+# -- limits of the draft, fit assessment --------------------------------------------------------
+
+
+def test_limits_go_to_the_report_and_cause_no_revision(gh, vault) -> None:
+    mirrored(gh, vault)
+    item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    found = review(2)  # a check fails, but only for a reason the draft cannot fix
+    found.limits = ["Kontaktzeile bricht unschön um (Vorlage)."]
+    llm = FakeLlm([output(), found])
+    run(gh, vault, llm)
+    assert [c[0] for c in llm.calls] == ["research", "WriterOutput", "Review"]
+    assert gh.values(item) == {"Status": "In Review"}
+    assert "writer controls only what is in" in llm.calls[2][1]
+    report = gh.comments[-1][1]
+    assert "Not fixable in the draft" in report and "Kontaktzeile bricht" in report
+    assert "Still open after review" not in report
+
+
+def test_the_matchers_assessment_reaches_the_writer(gh, vault) -> None:
+    from lifeos.modules.career.matcher import ASSESS_DIR
+
+    index = vault.resolve(INDEX_FILE)
+    data = json.loads(index.read_text(encoding="utf-8"))
+    data["1"]["posting"] = "devjobs:abc"
+    index.write_text(json.dumps(data), encoding="utf-8")
+    record = {"assessment": {"recommendation": "maybe", "fit": 62, "summary": "KI-Rolle.",
+                             "strengths": ["SQL aus der Praxis"], "gaps": ["keine LLM-Praxis"],
+                             "red_flags": []}}  # fmt: skip
+    path = vault.resolve(f"{ASSESS_DIR}/devjobs/abc.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record), encoding="utf-8")
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    prompt = llm.calls[1][2]
+    assert "<fit_assessment>\nRecommendation: maybe (fit 62 of 100)" in prompt
+    assert "- SQL aus der Praxis" in prompt and "- keine LLM-Praxis" in prompt
+    assert "Concerns" not in prompt
+    assert "<fit_assessment>" not in llm.calls[2][2]  # the reviewer judges the documents
+
+
+def test_the_writer_is_told_about_language_and_that_corrections_are_facts(gh, vault) -> None:
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    llm = FakeLlm([output(), review()])
+    run(gh, vault, llm)
+    system = llm.calls[1][1]
+    assert "Set `language` to the language of the posting" in system
+    assert "changes what a point claims is a fact, not wording" in system
+    assert "<fit_assessment>" not in llm.calls[1][2]  # none stored for this posting

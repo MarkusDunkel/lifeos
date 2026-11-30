@@ -6,16 +6,16 @@
 #let d = json(bytes(sys.inputs.at("data")))
 #let p = d.personal
 #let cv = d.cv
-#let layout = cv.at("layout", default: (:))
+#let opts = cv.at("layout", default: (:))
 #let sp = float(sys.inputs.at("spread", default: "1"))
-#let size = layout.at("font_size", default: 10.0) * 1pt
+#let size = opts.at("font_size", default: 10.0) * 1pt
 #let titles = cv.at("sections", default: (
   experience: "Arbeitserfahrung", education: "Ausbildung", more: "Weiteres zu meiner Person",
 ))
 
-#set document(title: p.name + " – Lebenslauf", author: p.name)
+#set document(title: p.name + " – " + d.at("cv_title", default: "Lebenslauf"), author: p.name)
 #set page(paper: "a4", margin: (top: 1.45cm, bottom: 1.35cm, left: 1.8cm, right: 1.8cm))
-#set text(font: "XCharter", size: size, lang: "de", hyphenate: false)
+#set text(font: "XCharter", size: size, lang: d.at("lang", default: "de"), hyphenate: false)
 #set par(justify: false, leading: 0.68em, spacing: 0.68em)
 #show link: it => it
 
@@ -56,10 +56,25 @@
     #{
       let parts = (p.street + ", " + p.city,)
       if p.email != "" { parts.push(link("mailto:" + p.email, p.email)) }
-      if p.phone != "" { parts.push(link("tel:" + p.phone_link, p.phone)) }
+      if p.phone != "" { parts.push(box(link("tel:" + p.phone_link, p.phone))) }
       if p.github != "" { parts.push(link("https://" + p.github, p.github)) }
       if p.linkedin != "" { parts.push(link("https://" + p.linkedin, p.linkedin)) }
-      parts.join(bar)
+      // as many parts per line as fit, so no line starts or ends with the separator
+      layout(area => {
+        let lines = ()
+        let current = ()
+        for part in parts {
+          let trial = current + (part,)
+          if current.len() > 0 and measure(trial.join(bar)).width > area.width {
+            lines.push(current.join(bar))
+            current = (part,)
+          } else {
+            current = trial
+          }
+        }
+        lines.push(current.join(bar))
+        lines.join(linebreak())
+      })
     }
     #v(4mm)
     #line(length: 100%, stroke: 0.4pt)

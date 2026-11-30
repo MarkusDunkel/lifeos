@@ -6,7 +6,7 @@
 
 #set document(title: p.name + " – " + l.subject, author: p.name)
 #set page(paper: "a4", margin: (x: 2cm, y: 1.7cm))
-#set text(font: "XCharter", size: 10pt, lang: "de")
+#set text(font: "XCharter", size: 10pt, lang: d.at("lang", default: "de"))
 #set par(justify: true, leading: 0.74em, spacing: 0.95em)
 // Gap between the body paragraphs: clearly larger than the line gap, so paragraphs read
 // as separate blocks (0.95em read as too tight in review).
