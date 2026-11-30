@@ -4,7 +4,7 @@ A self-hosted personal operating system: a web app over a plain Markdown vault w
 I work together with AI agents — study notes, a knowledge hub, short-lived AI reports
 ("workspaces") with a feedback loop, and tasks synced with GitHub Issues & Projects.
 
-> Status: early development, built in reviewable increments (see [roadmap](#roadmap)).
+> Status: in daily use by its author, built in reviewable increments (see [roadmap](#roadmap)).
 
 ## Ideas behind it
 
@@ -29,7 +29,9 @@ I work together with AI agents — study notes, a knowledge hub, short-lived AI 
 | Knowledge hub: tree, Markdown view/edit, `[[wikilinks]]`, backlinks, full-text search | ✅ |
 | Notes: tasks & info in a filterable, sortable grid (JSON Lines) | ✅ |
 | Workspaces: AI reports with in-app feedback rounds (md4h-compatible) | ✅ |
-| Agents: Claude Agent SDK runner, schedules, issue-triggered jobs | planned |
+| Agents: AI teammates defined as Markdown files in the vault; they take tickets from a board, work in fixed steps (research, write, separate review), commit every result to the vault and hand it back for review | ✅ |
+| Review loop: comments on an agent's result go back to the agent as instructions; facts from them are kept for later runs | ✅ |
+| Control room: every automatic flow as a chain of source → process → dataset → actionable, with status lights and token use | ✅ |
 | Tickets: GitHub Issues + Projects v2 boards as the place where the owner and the AI teammates work together | ✅ |
 | Presentations: text mirror of OneDrive PowerPoints, one click opens PowerPoint for the web | ✅ |
 | Moodle: course materials (PDF, slides, documents, pages) as searchable text mirrors | ✅ |
@@ -85,12 +87,14 @@ cd frontend && npm test
 
 ## Roadmap
 
-Development happens in review gates; each gate is usable on its own.
+Development happens in review gates; each gate is usable on its own. The gates below are
+done; later increments (control room, planners, job market analysis) are described in
+[docs/architecture.md](docs/architecture.md).
 
 1. **R1** Foundation + knowledge hub
 2. **R2** Notes
 3. **R3** Workspaces with in-app feedback
-4. **R4** Agents (Claude Agent SDK)
+4. **R4** Agents: board teammates with review and git commits
 5. **R5** GitHub Issues & Projects sync
 6. **R6** 24/7 operation: schedules, backups, deployment guide
 7. **R7** Presentations: OneDrive PowerPoint mirror
