@@ -219,3 +219,23 @@ def test_daily_quota_per_board(vault: Vault, store: JobStore) -> None:
     assert status["autoBySource"] == {"devjobs": 1, "board": 1} and status["dailyLimit"] == 2
     assert daily_limits({"daily_limit": 7}) == {"*": 7}
     assert daily_limits({"daily_quota": {"devjobs": "3", "x": "bad"}}) == {"devjobs": 3}
+
+
+def test_lists_over_many_postings_read_the_agent_file_once(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    calls = 0
+    plan = m.plan
+
+    def counting():
+        nonlocal calls
+        calls += 1
+        return plan()
+
+    m.plan = counting  # type: ignore[method-assign]
+    app = FastAPI()
+    app.include_router(build_router(store, "UTC", m.fit, m))
+    client = TestClient(app)
+    for path in ("/api/jobsearch/map", "/api/jobsearch/fit/options"):
+        calls = 0
+        assert client.get(path, params={"below": True}).status_code == 200
+        assert calls <= 1, path  # not once per posting

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -109,6 +110,14 @@ def build_router(
 
         plan = matcher.plan() if matcher is not None else None
         return plan.pass_mark(source) if plan else PASS_FIT
+
+    def _pass_marks() -> Callable[[str], int]:
+        """The pass mark per source with the agent file read once – for loops over many
+        postings (``_pass_mark`` reads the file on every call)."""
+        from lifeos.modules.career.prefilter import PASS_FIT
+
+        plan = matcher.plan() if matcher is not None else None
+        return lambda source: plan.pass_mark(source) if plan else PASS_FIT
 
     def _fresh() -> None:
         """Score what is due (a moment at most; the worker does the bulk)."""
@@ -513,13 +522,13 @@ def build_router(
             "AND p.reach = 1 AND p.fit_detail IS NOT NULL"
         ).fetchall()  # fmt: skip
         decided = decisions.latest()
-        marks: dict[str, int] = {}
+        mark_of = _pass_marks()
         items = []
         for r in rows:
             key = f"{r['source']}:{r['id']}"
             stage = stage_of(r["application"], (decided.get(key) or {}).get("decision"),
                              r["verdict"])  # fmt: skip
-            mark = marks.setdefault(r["source"], _pass_mark(r["source"]))
+            mark = mark_of(r["source"])
             passed = (r["fit"] or 0) >= mark
             if not (below or passed or stage != "prefiltered"):
                 continue
@@ -543,11 +552,11 @@ def build_router(
         if fit is None:
             return {"profiles": [], "homes": [], "scenarios": [], "sources": names}
         counts: dict[str, dict[str, int]] = {}
-        marks: dict[str, int] = {}
+        mark_of = _pass_marks()
         for r in store.rows(
             "source, places, fit", "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1"
         ):
-            mark = marks.setdefault(r["source"], _pass_mark(r["source"]))
+            mark = mark_of(r["source"])
             for key in json.loads(r["places"] or "[]"):
                 c = counts.setdefault(key, {"reach": 0, "passed": 0})
                 c["reach"] += 1
