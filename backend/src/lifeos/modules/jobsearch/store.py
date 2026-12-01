@@ -676,7 +676,7 @@ class JobStore:
         """``rows``: (posting as prepared, its fit as a dict – see ``prefilter.Fit``)."""
         with self.db.transaction() as tx:
             for posting, fit in rows:
-                places = [n["label"] for n in fit.get("homes", [])] + list(fit.get("regions", []))
+                places = [fit["scenario"]] if fit.get("scenario") else []
                 tx.execute(
                     "UPDATE job_postings SET posting = ?, skills = ?, fit = ?, fit_profile = ?, "
                     "reach = ?, penalty = ?, places = ?, fit_detail = ?, fit_signature = ? "

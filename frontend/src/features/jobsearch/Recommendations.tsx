@@ -9,6 +9,7 @@ import { Badge, Button, Card, EmptyState, QueryState, SectionTitle } from "../..
 import { answerFinding, type Card as PostingCard, recommendationsQuery, startApplication, type WishFinding } from "./api";
 import { ago, formatSalary } from "./format";
 import { DecisionBar, FitBadges, PostingDetails, SourceBadge, STAGE, VerdictBadge } from "./posting";
+import { ScenarioSelect } from "./Scenarios";
 
 function Points({ title, items, tone }: { title: string; items: string[]; tone: string }) {
   if (items.length === 0) return null;
@@ -160,9 +161,10 @@ function Group({ title, hint, children }: { title: ReactNode; hint: string; chil
 export function RecommendationsView() {
   const recs = useQuery(recommendationsQuery);
   const [showNo, setShowNo] = useState(false);
-  const r = recs.data;
-  if (!r) return <QueryState query={recs} rows={4} what="the recommendations" />;
-  const nothing = r.open.length + r.yes.length + r.picked.length + r.no.length === 0;
+  const [scenario, setScenario] = useState("");
+  const all = recs.data;
+  if (!all) return <QueryState query={recs} rows={4} what="the recommendations" />;
+  const nothing = all.open.length + all.yes.length + all.picked.length + all.no.length === 0;
   if (nothing) {
     return (
       <EmptyState title="No recommendations yet">
@@ -171,6 +173,8 @@ export function RecommendationsView() {
       </EmptyState>
     );
   }
+  const mine = (cards: PostingCard[]) => (scenario ? cards.filter((c) => c.fit?.scenario === scenario) : cards);
+  const r = { ...all, open: mine(all.open), yes: mine(all.yes), picked: mine(all.picked), no: mine(all.no) };
   const stages = new Map<string, number>();
   for (const c of r.picked) {
     const stage = c.decision?.diagnosis?.stage ?? "unknown";
@@ -179,6 +183,9 @@ export function RecommendationsView() {
   return (
     <div className="space-y-8">
       <Wishes findings={r.findings} file={r.wishesFile} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
+        <ScenarioSelect value={scenario} onChange={setScenario} />
+      </div>
       <Group
         title={`To review (${r.open.length})`}
         hint="The AI recommends an application. Say yes if you want to apply – it stays on your watch list, also if not right now – or no, and why."

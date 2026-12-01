@@ -325,7 +325,7 @@ and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier ve
    postings paced by the source's `min_delay` for at most `LIFEOS_JOBS_FETCH_BUDGET`
    seconds; a refusal stops the source for the round, an empty listing is refused),
 2. **prepare and prefilter** – the source's steps, then the rule prefilter against all
-   active profiles (below); rescored when profiles, homes, regions or vocabulary change,
+   active profiles (below); rescored when profiles, homes, living scenarios or vocabulary change,
 3. **prescreen** (optional, `screen_quota` per source and day) – a cheap model scores the
    best prefiltered postings of a source from title and opening text,
 4. **assessment** – the best of each source up to its `daily_quota`; `sample_slots` of the
@@ -607,23 +607,28 @@ profile loop below or the review page: comment, send feedback, move the ticket b
 **Prefilter** (`modules/career/prefilter.py`): per posting and active profile a fit 0–100 =
 60 % skills (the profile's skills found in the posting's skill list and title, or at 0.7 in
 the description, weighted core 3 / secondary 2 / edge 1, full at 12 points) + 40 % title
-(best word share of a typical title). Location: distance to each home in `homes:` of
-`Career/CV/personal.yaml` (label + radius); fully remote postings are detected from the text.
-`regions:` there are wider areas (by state name or as a circle) that only count when the
-posting mentions home office, and then with a `penalty` on the ranking; the rule only sees
-whether home office is *mentioned*, how clearly is the AI's part. Salary is deliberately not
-used. A posting passes when it is reachable (near a home, remote, or in a region under its
-condition) and its fit reaches the pass mark (35, or the source's `pass_fit`). Results are
-stored with the posting under a signature of profiles, overview, homes and regions; the
-worker rescores everything, a request only the postings it shows.
+(best word share of a typical title). Salary is deliberately not used. Where: the **living
+scenario** of the posting (`modules/career/scenarios.py`, `scenarios:` in
+`Career/CV/personal.yaml`) – within so many minutes by car of a home (`homes:` there), in an
+area (state names, optionally only east of a longitude), or fully remote (detected from the
+text). Each scenario has a `rank` (the factor on the ranking, stored as `penalty`), the home
+office the owner wants to negotiate (`homeoffice_days`; not a condition here) and a few words
+on how the owner would live it. A posting gets the scenario with the highest rank it lies
+in; it passes when a scenario holds and its fit reaches the pass mark (35, or the source's
+`pass_fit`). While driving minutes that could change the scenario are missing the posting is
+`pending` and scored again later; without a routing service the minutes are estimated from
+the distance. Results are stored with the posting under a signature of profiles, overview,
+homes and scenarios; the worker rescores everything, a request only the postings it shows.
 
 **AI stages** (`modules/career/matcher.py`, agent file `agents/job-matcher.md` with
 `runner: job`): worker job `job-matcher` every 10 minutes, at most three assessments per
 round. Requests of the owner ("Assess", "Would have fitted"; `manual_limit` per day) come
 first, then per source the prescreen and the best candidates up to the source's quota. Per
 posting: research with web search, then a structured `Assessment` (apply / maybe / no, fit
-per profile, strengths, gaps, red flags, questions, how clearly home office is stated, and
-the `requirements` – what the role asks for, with importance). The prompts carry the owner's
+per profile, strengths, gaps, red flags, questions, what the posting says about home office,
+and the `requirements` – what the role asks for, with importance). The location note names the
+living scenario; home office does not influence the recommendation unless the posting rules
+it out and the scenario needs it, and what the scenario needs is added to the questions. The prompts carry the owner's
 wishes (`Career/Wishes.md`) and the most similar earlier decisions as examples. Changed
 profiles mark an assessment outdated (not redone automatically).
 
@@ -644,13 +649,13 @@ yes postings no profile fits. The owner accepts or dismisses; accepted findings 
 one review round to the profile designer. `coverage` (how much of what is asked for the
 profile lists) is recorded daily as the loop's learning curve.
 
-**Commute** (`modules/career/commute.py`): worker job `commute` (hourly, only with
-`LIFEOS_ORS_API_KEY`) fetches car and bike times from each home to the posting locations
-within its radius via the OpenRouteService matrix API, cached per home and rounded
-coordinate in `.lifeos/jobsearch/commute.json`. Rows get `commute` (times per home, the
-quickest, a soft factor); sorting by fit or recommendation multiplies the score by the
-factor: 1 up to the home's `comfort_minutes`, down to 0.5 at `max_minutes` (flagged beyond),
-1 for unknown times and remote postings.
+**Driving times** (`modules/career/commute.py`): worker job `commute` (every 10 minutes, only
+with `LIFEOS_ORS_API_KEY`) fetches the minutes by car from the homes to the locations the
+prefilter is waiting for, via the OpenRouteService matrix API, cached per home and rounded
+coordinate in `.lifeos/jobsearch/commute.json`. A location is only looked up for a home when
+it lies within a generous distance as the crow flies of it. Rows get `commute` (minutes per
+home, those of the scenario's home, the rank as factor); sorting by fit or recommendation
+multiplies the score by the rank of the scenario.
 
 **Dashboard** (`modules/career/dashboard.py`, `GET /api/jobsearch/dashboard`, cached 5 min,
 `?refresh=true`): every section is split by source. Funnel (online → reachable → prefilter →
@@ -658,7 +663,8 @@ prescreened → assessed → recommended → your yes → in application, with t
 source), learning curve (yes rate of the recommendations per source and week, postings the
 owner picked by the stage that lost them, hits of the sample slots, watch list), AI quality
 per source (hit rate, prefilter-vs-AI offset with a clickable scatter plot, verdicts per
-profile), demand per profile and profile × place (homes, regions, remote, top cities).
+profile), demand per profile, the living scenarios down the funnel and profile × scenario
+(then the top cities out of reach).
 
 ## Planning: calendars, goals, the AI day planner, journal
 

@@ -8,20 +8,21 @@ from fastapi.testclient import TestClient
 
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.profile import PERSONAL_FILE
-from lifeos.modules.career.prefilter import (
-    FitIndex,
-    Home,
-    Region,
-    Scorer,
-    haversine,
-    load_homes,
-    terms,
-)
+from lifeos.modules.career.prefilter import FitIndex, Scorer, fit_from, terms
 from lifeos.modules.career.profiles import (
     OVERVIEW_FILE,
     PROFILES_DIR,
     parse_overview,
     parse_profile,
+)
+from lifeos.modules.career.scenarios import (
+    CACHE_FILE,
+    Home,
+    Scenario,
+    coord,
+    haversine,
+    load_homes,
+    load_scenarios,
 )
 from lifeos.modules.jobsearch.model import Location, Posting
 from lifeos.modules.jobsearch.router import build_router
@@ -72,10 +73,32 @@ OVERVIEW = """| Profil | Gewicht % | Status |
 
 PERSONAL = """name: Someone
 homes:
-  - {label: Home A, lat: 47.0, lon: 15.5, radius_km: 30}
+  - {label: Home A, lat: 47.0, lon: 15.5}
   - {label: Home B, lat: 47.9, lon: 15.0}
   - {label: broken}
+scenarios:
+  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, rank: 1.0}
+  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, rank: 0.85}
+  - key: flat
+    label: Flat
+    states: [Wien]
+    east_of: {Kärnten: 14.2}
+    homeoffice_days: 2
+    rank: 0.75
+    how: a flat near the job, home at the weekend
+  - {key: remote, label: Remote, remote: true}
+  - {key: ghost, label: Ghost, home: Nowhere, max_minutes: 10}
+  - {key: near-a, label: Twice, remote: true}
+  - {label: no key}
 """
+
+HOME_A = Home("Home A", 47.0, 15.5)
+NEAR = Scenario("near-a", "Near A", 1.0, home="Home A", max_minutes=20)
+WIDER = Scenario("wider-a", "Wider A", 0.85, home="Home A", max_minutes=45, homeoffice_days=2)
+FLAT = Scenario("flat", "Flat", 0.75, states=["Wien"], east_of={"Kärnten": 14.2},
+                homeoffice_days=2)  # fmt: skip
+REMOTE = Scenario("remote", "Remote", 1.0, remote=True)
+SCENARIOS = [NEAR, WIDER, FLAT, REMOTE]
 
 GRAZ = Location(city="Graz", lat=47.07, lon=15.44)
 VIENNA = Location(city="Wien", lat=48.21, lon=16.37)
@@ -87,11 +110,15 @@ def posting(pid: str, title: str, skills: list[str], desc: str = "", locs=None) 
                    locations=locs if locs is not None else [GRAZ])  # fmt: skip
 
 
-def scorer(homes: list[Home] | None = None) -> Scorer:
+def scorer(cache: dict | None = None, drive_times: bool = False) -> Scorer:
     profiles = [parse_profile(DATA, "data", "d"), parse_profile(QA, "qa", "q"),
                 parse_profile(QA, "old", "o")]  # fmt: skip
-    return Scorer(profiles, parse_overview(OVERVIEW), homes if homes is not None else
-                  [Home("Home A", 47.0, 15.5, 30)])  # fmt: skip
+    return Scorer(profiles, parse_overview(OVERVIEW), [HOME_A], SCENARIOS, cache=cache,
+                  drive_times=drive_times)  # fmt: skip
+
+
+def minutes(loc: Location, value: float | None) -> dict:
+    return {"Home A": {coord(loc.lat, loc.lon): {"car": value}}}
 
 
 def test_terms_split_compound_skill_names() -> None:
@@ -119,15 +146,17 @@ def test_a_matching_posting_fits_its_profile_and_is_near() -> None:
     assert data.matched == ["SQL", "Python", "Databricks / Spark", "Airflow / Dagster"]
     assert [p.slug for p in fit.profiles] == ["data", "qa"]  # the dropped profile is ignored
     assert fit.homes[0].label == "Home A" and fit.homes[0].km < 10
-    assert fit.passed
+    assert fit.homes[0].estimated and fit.homes[0].minutes < 20  # no routing service: estimate
+    assert fit.scenario == "near-a" and fit.penalty == 1.0 and fit.passed
 
 
 def test_far_postings_do_not_pass_unless_remote() -> None:
     far = scorer().score(posting("2", "Data Engineer", ["SQL", "Python"], locs=[VIENNA]))
     assert not far.homes and far.nearest.label == "Home A" and not far.passed
+    assert far.scenario is None and not far.reach
     remote = scorer().score(posting("3", "Data Engineer", ["SQL", "Python"],
                                     "This role is 100% remote.", locs=[VIENNA]))  # fmt: skip
-    assert remote.remote and remote.passed
+    assert remote.remote and remote.passed and remote.scenario == "remote"
 
 
 def test_aliases_and_word_boundaries() -> None:
@@ -142,7 +171,12 @@ def test_load_homes_skips_broken_entries(tmp_path: Path) -> None:
     path = vault.resolve(PERSONAL_FILE)
     path.parent.mkdir(parents=True)
     path.write_text(PERSONAL, encoding="utf-8")
-    assert [(h.label, h.radius_km) for h in load_homes(vault)] == [("Home A", 30), ("Home B", 40)]
+    assert [h.label for h in load_homes(vault)] == ["Home A", "Home B"]
+    found = load_scenarios(vault)  # a home that does not exist, a second key, no key: skipped
+    assert [s.key for s in found] == ["near-a", "wider-a", "flat", "remote"]
+    assert found[1].condition() == "≥ 2 home office days a week"
+    assert found[0].area() == "≤ 20 min by car from Home A" and found[0].condition() == ""
+    assert found[2].public()["how"].startswith("a flat")
 
 
 # -- cache and API ---------------------------------------------------------------------------
@@ -199,26 +233,77 @@ def test_refresh_scores_what_is_due(vault: Vault, store: JobStore) -> None:
     assert store.row("devjobs:d4")["fit_profile"] == "data"
 
 
-def test_regions_count_only_with_home_office() -> None:
-    region = Region("Capital", states=["Wien"], penalty=0.8)
-    circle = Region("North", lat=48.3, lon=14.3, radius_km=20)
-    s = Scorer([parse_profile(DATA, "data", "d")], parse_overview(OVERVIEW),
-               [Home("Home A", 47.0, 15.5, 30)], [region, circle])  # fmt: skip
+def test_the_scenario_follows_the_driving_minutes() -> None:
+    def scenario_at(value: float | None) -> tuple[str | None, float]:
+        fit = scorer(minutes(GRAZ, value), drive_times=True).score(
+            posting("s", "Data Engineer", ["SQL", "Python"]))  # fmt: skip
+        return fit.scenario, fit.penalty
+
+    assert scenario_at(15) == ("near-a", 1.0)
+    assert scenario_at(20) == ("near-a", 1.0)
+    assert scenario_at(30) == ("wider-a", 0.85)
+    assert scenario_at(50) == (None, 1.0)  # beyond every limit
+    assert scenario_at(None) == (None, 1.0)  # fetched, but no road leads there
+    wider = scorer(minutes(GRAZ, 30), drive_times=True).score(posting("s", "Data Engineer", []))
+    assert wider.homeoffice_days == 2 and wider.scenario_label == "Wider A" and not wider.pending
+    assert wider.minutes == 30
+
+
+def test_missing_minutes_leave_a_posting_pending() -> None:
+    s = scorer({}, drive_times=True)
+    waiting = s.score(posting("p1", "Data Engineer", ["SQL", "Python"]))
+    assert waiting.pending and waiting.scenario is None and not waiting.passed
+    assert waiting.homes[0].minutes is None
+    # an area holds already, but a better scenario is still open
+    graz_in_area = Location(city="Graz", region="Wien", lat=47.07, lon=15.44)
+    area = s.score(posting("p2", "Data Engineer", ["SQL", "Python"], locs=[graz_in_area]))
+    assert area.scenario == "flat" and area.pending and area.passed
+    # nothing better can come: remote already has the best rank
+    remote = s.score(posting("p3", "Data Engineer", ["SQL"], "This role is 100% remote."))
+    assert remote.scenario == "remote" and not remote.pending
+
+
+def test_areas_by_state_and_east_of_a_longitude() -> None:
+    s = scorer()
     vienna = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
-    plain = s.score(posting("r1", "Data Engineer", ["SQL", "Python"], locs=[vienna]))
-    assert plain.regions == ["Capital"] and not plain.homeoffice and not plain.reach
-    assert not plain.passed
-    hybrid = s.score(posting("r2", "Data Engineer", ["SQL", "Python"],
-                             "Hybrid: drei Tage Homeoffice pro Woche.", locs=[vienna]))  # fmt: skip
-    assert hybrid.reach and hybrid.passed and hybrid.penalty == 0.8
-    fact = s.score(posting("r3", "Data Engineer", ["SQL", "Python"], locs=[vienna]),
-                   {"home_office": True})  # fmt: skip
-    assert fact.homeoffice and fact.reach
-    linz = Location(city="Linz", lat=48.31, lon=14.29)
-    north = s.score(posting("r4", "Data Engineer", ["SQL"], "Homeoffice möglich", locs=[linz]))
-    assert north.regions == ["North"] and north.reach
-    near = s.score(posting("r5", "Data Engineer", ["SQL", "Python"]))
-    assert near.reach and near.penalty == 1.0 and near.regions == []
+    fit = s.score(posting("r1", "Data Engineer", ["SQL", "Python"], locs=[vienna]))
+    assert fit.scenario == "flat" and fit.penalty == 0.75 and fit.passed
+    assert fit.homeoffice_days == 2  # to negotiate: nothing the prefilter looks for
+    klagenfurt = Location(city="Klagenfurt", region="Kärnten", lat=46.62, lon=14.31)
+    villach = Location(city="Villach", region="Kärnten", lat=46.61, lon=13.85)
+    assert s.score(posting("r2", "Data Engineer", [], locs=[klagenfurt])).scenario == "flat"
+    assert s.score(posting("r3", "Data Engineer", [], locs=[villach])).scenario is None
+    both = s.score(posting("r4", "Data Engineer", [], locs=[villach, GRAZ]))
+    assert both.scenario == "near-a"  # the best scenario of any of its locations
+
+
+def test_without_scenarios_everything_is_reachable() -> None:
+    s = Scorer([parse_profile(DATA, "data", "d")], parse_overview(OVERVIEW), [HOME_A], [])
+    fit = s.score(posting("n1", "Data Engineer", ["SQL", "Python"], locs=[VIENNA]))
+    assert fit.reach and fit.passed and fit.scenario is None
+
+
+def test_fits_of_older_versions_can_still_be_read() -> None:
+    old = {"fit": 40, "profile": "data", "profile_title": "Data", "regions": ["X"],
+           "homeoffice": True, "reach": True, "penalty": 0.85,
+           "homes": [{"label": "Home A", "km": 3.0, "lat": 47.0, "lon": 15.5}]}  # fmt: skip
+    fit = fit_from(old)
+    assert fit.fit == 40 and fit.homes[0].minutes is None and fit.scenario is None
+
+
+def test_pending_postings_are_scored_again_when_the_minutes_arrive(
+    vault: Vault, store: JobStore
+) -> None:
+    index = FitIndex(vault, store, drive_times=True)
+    assert index.refresh(10.0) == 3
+    assert store.row("devjobs:a1")["reach"] == 0  # waiting for the minutes
+    assert index.refresh(10.0) == 2  # the two in Graz stay due, Vienna is settled
+    cache = vault.resolve(CACHE_FILE)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text('{"Home A": {"47.070,15.440": {"car": 12.0}}}', encoding="utf-8")
+    assert index.refresh(10.0) == 2 and index.refresh(10.0) == 0
+    row = store.row("devjobs:a1")
+    assert row["reach"] == 1 and row["places"] == '["near-a"]' and row["penalty"] == 1.0
 
 
 def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> None:
@@ -230,8 +315,10 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     assert rows[0]["fit"]["homes"][0]["label"] == "Home A"
     by_qa = client.get("/api/jobsearch/postings", params={"profile": "qa"}).json()["items"]
     assert by_qa[0]["key"] == "devjobs:b2"
-    near = client.get("/api/jobsearch/postings", params={"home": "Home A"}).json()
+    assert rows[0]["fit"]["scenario"] == "near-a" and rows[0]["fit"]["homes"][0]["minutes"] < 20
+    near = client.get("/api/jobsearch/postings", params={"scenario": "near-a"}).json()
     assert {r["key"] for r in near["items"]} == {"devjobs:a1", "devjobs:c3"}
+    assert client.get("/api/jobsearch/postings", params={"scenario": "flat"}).json()["total"] == 0
     passed = client.get("/api/jobsearch/postings", params={"passed": True}).json()
     assert [r["key"] for r in passed["items"]] == ["devjobs:a1"]
     default = client.get("/api/jobsearch/postings").json()["items"]
@@ -239,5 +326,9 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     options = client.get("/api/jobsearch/fit/options").json()
     assert [p["slug"] for p in options["profiles"]] == ["data", "qa"]
     assert [h["label"] for h in options["homes"]] == ["Home A", "Home B"]
+    first = options["scenarios"][0]
+    assert first["key"] == "near-a" and first["reach"] == 2 and first["passed"] == 1
+    assert first["area"] == "≤ 20 min by car from Home A" and first["rank"] == 1.0
+    assert options["scenarios"][2]["condition"] == "≥ 2 home office days a week"
     detail = client.get("/api/jobsearch/postings/devjobs/a1").json()
     assert detail["fit"]["profile"] == "data"

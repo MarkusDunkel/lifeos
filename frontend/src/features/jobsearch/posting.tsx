@@ -1,6 +1,6 @@
 /** What every view of a posting shares: its badges, its details and the owner's decision. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, Copy, Globe, House, MapPin, Send, Target, ThumbsUp, Undo2, X } from "lucide-react";
+import { Bot, Check, Copy, Globe, MapPin, Send, Target, ThumbsUp, Undo2, X } from "lucide-react";
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -8,7 +8,6 @@ import { Badge, Button, Drawer, Input, QueryState } from "../../components/ui";
 import {
   type AssessmentDetail,
   type AssessmentSummary,
-  type Commute,
   type Decision,
   decide,
   type Diagnosis,
@@ -72,8 +71,19 @@ function minutes(m: number | null | undefined): string | null {
   return m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`;
 }
 
-export function FitBadges({ fit, commute }: { fit: Fit; commute?: Commute }) {
-  const far = fit.homes.length === 0 && !fit.remote;
+/** The minutes by car from the homes in reach, e.g. "Home A 48 min". */
+function driveText(fit: Fit): string {
+  return fit.homes
+    .filter((n) => n.minutes !== null && n.minutes < 9000)
+    .map((n) => `${n.label} ${n.estimated ? "~" : ""}${minutes(n.minutes)}`)
+    .join(" · ");
+}
+
+export function FitBadges({ fit }: { fit: Fit; commute?: unknown }) {
+  const drive = driveText(fit);
+  const estimated = fit.homes.some((n) => n.minutes === fit.minutes && n.estimated);
+  const negotiate =
+    fit.homeoffice_days > 0 ? `to negotiate: ≥ ${fit.homeoffice_days} home office day${fit.homeoffice_days === 1 ? "" : "s"} a week` : "";
   return (
     <>
       {fit.profile_title && (
@@ -81,52 +91,32 @@ export function FitBadges({ fit, commute }: { fit: Fit; commute?: Commute }) {
           <Target className="size-3" /> {fit.fit} · {fit.profile_title}
         </span>
       )}
-      {fit.homes.map((n) => {
-        const c = commute?.homes[n.label];
-        const car = minutes(c?.car);
-        const bike = minutes(c?.bike);
-        const style = c?.tooFar
-          ? "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300"
-          : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300";
-        return (
-          <span
-            key={n.label}
-            className={`${pill} inline-flex items-center gap-1 ${style}`}
-            title={c ? "Estimated with OpenRouteService" : "Commute not estimated yet"}
-          >
-            <MapPin className="size-3" /> {n.label} · {Math.round(n.km)} km
-            {car && ` · 🚗 ${car}`}
-            {bike && ` · 🚲 ${bike}`}
-            {c?.tooFar && " · long commute"}
-          </span>
-        );
-      })}
+      {fit.scenario && (
+        <span
+          className={`${pill} inline-flex items-center gap-1 ${
+            fit.penalty >= 1
+              ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+          }`}
+          title={[`Living scenario, ranked ${fit.penalty}`, negotiate, drive && `by car: ${drive}`].filter(Boolean).join(" · ")}
+        >
+          <MapPin className="size-3" /> {fit.scenario_label}
+          {fit.minutes !== null && fit.minutes !== undefined && ` · ${estimated ? "~" : ""}${minutes(fit.minutes)}`}
+        </span>
+      )}
+      {!fit.scenario && fit.pending && (
+        <span className={`${pill} text-slate-400`} title="The driving times are being fetched; the scenario follows">
+          driving time pending
+        </span>
+      )}
       {fit.remote && (
         <span className={`${pill} inline-flex items-center gap-1 bg-accent-50 text-accent-700 dark:bg-accent-950/60 dark:text-accent-300`}>
           <Globe className="size-3" /> remote
         </span>
       )}
-      {far &&
-        fit.regions.map((r) => (
-          <span
-            key={r}
-            className={`${pill} inline-flex items-center gap-1 ${
-              fit.homeoffice
-                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-            }`}
-            title={
-              fit.homeoffice
-                ? "A region that counts with home office: reachable, as a minus point"
-                : "A region that only counts when the posting mentions home office"
-            }
-          >
-            <House className="size-3" /> {r} · {fit.homeoffice ? "home office mentioned" : "no home office mentioned"}
-          </span>
-        ))}
-      {far && fit.regions.length === 0 && fit.nearest && (
-        <span className={`${pill} text-slate-400`}>
-          {Math.round(fit.nearest.km)} km from {fit.nearest.label}
+      {!fit.scenario && !fit.pending && !fit.reach && (
+        <span className={`${pill} text-slate-400`} title="None of your living scenarios holds here">
+          out of reach{drive ? ` · ${drive}` : fit.nearest ? ` · ${Math.round(fit.nearest.km)} km from ${fit.nearest.label}` : ""}
         </span>
       )}
     </>
@@ -380,7 +370,9 @@ function FitDetails({ fit }: { fit: Fit }) {
     <div className="space-y-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-900">
       <div className="font-medium text-slate-600 dark:text-slate-300">
         Prefilter {fit.passed ? "passed" : "not passed"} · {fit.reach ? "reachable" : "not reachable"} · fit = 60 % skills + 40 % title
-        {fit.penalty < 1 && ` · ranked at ${Math.round(fit.penalty * 100)} % (region)`}
+        {fit.scenario && ` · ${fit.scenario_label}`}
+        {fit.penalty < 1 && ` · ranked at ${Math.round(fit.penalty * 100)} %`}
+        {driveText(fit) && ` · by car: ${driveText(fit)}`}
       </div>
       {fit.profiles.map((p) => (
         <div key={p.slug} className="flex flex-wrap gap-x-2">

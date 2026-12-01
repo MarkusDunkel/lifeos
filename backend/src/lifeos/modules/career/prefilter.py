@@ -10,21 +10,24 @@ pass. Per posting and active profile:
   title contains,
 - ``fit = 60 % skills + 40 % title`` (0–100); the posting's fit is that of its best profile.
 
-Where: the distance to each home (``homes:`` in ``Career/CV/personal.yaml``, with a label and
-a radius) – a posting within the radius of a home gets that home's label; postings that say
-they are fully remote get "remote". Beside the homes there are ``regions:`` – wider areas
-(by state name or as a circle) that only count when the posting mentions home office
-(``requires_homeoffice``), and then with a ``penalty`` on the ranking. The rule only sees
-whether home office is *mentioned* (a fact of the source or the text); how clearly and how
-much is the AI's part. A posting is reachable when it is near a home, remote, or in such a
-region with home office; it passes the prefilter when it is reachable and its fit reaches
-the pass mark (``PASS_FIT``, or the source's own in ``agents/job-matcher.md``). Salary is
-deliberately not part of it.
+Where: the living scenario the posting falls into (:mod:`lifeos.modules.career.scenarios`,
+``scenarios:`` in ``Career/CV/personal.yaml``) – within so many minutes by car of a home, in
+an area, or fully remote. A posting gets the scenario with the highest rank it lies in; that
+rank is the factor on its ranking (``penalty``). A posting is reachable when a scenario
+holds; it passes the prefilter when it is reachable and its fit reaches the pass mark
+(``PASS_FIT``, or the source's own in ``agents/job-matcher.md``). Home office is not looked
+at here (the owner negotiates it; the AI only reacts to a posting that rules it out), and
+salary is deliberately not part of it either.
+
+Driving minutes come from the commute cache. While the minutes of a location are not fetched
+yet the posting is ``pending``: it is scored with what is known and scored again later.
+Without a routing service (``drive_times=False``) the minutes are estimated from the
+distance.
 
 Before scoring, a posting gets the preparation steps its source asks for
 (:mod:`lifeos.modules.jobsearch.source`): coordinates for place names and the skill list from
 the text. Results are stored with the posting in the pool under a signature of the profiles,
-the overview, the homes and regions (and the skill vocabulary where it was used); a change
+the overview, the homes and scenarios (and the skill vocabulary where it was used); a change
 recalculates – the worker for everything, a request only for the postings it shows.
 """
 
@@ -33,22 +36,29 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
-import yaml
-
 from lifeos.core.vault import Vault
-from lifeos.modules.applications.profile import PERSONAL_FILE
 from lifeos.modules.career.profiles import (
     CareerFiles,
     Overview,
     Profile,
     skill_key,
+)
+from lifeos.modules.career.scenarios import (
+    MINUTES_PER_KM,
+    Home,
+    Scenario,
+    bounds,
+    haversine,
+    load_homes,
+    load_scenarios,
+    minutes_in,
+    read_cache,
 )
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.skills import SkillVocabulary, vocabulary_from
@@ -58,7 +68,7 @@ SKILL_CAP = 12.0  # share points for a full skill match (four core skills)
 SKILL_PART, TITLE_PART = 0.6, 0.4
 DESCRIPTION_WEIGHT = 0.7
 PASS_FIT = 35
-VERSION = 3  # bump when the scoring changes
+VERSION = 4  # bump when the scoring changes
 SCORE_CHUNK = 200
 VOCABULARY_TTL = 600.0  # seconds the skill vocabulary is reused
 
@@ -67,51 +77,20 @@ REMOTE = re.compile(
     r"vollständig remote|ausschließlich remote|rein remote|remote only)\b",
     re.I,
 )
-HOMEOFFICE = re.compile(
-    r"home[\s-]?office|hybrid|remote|mobiles? arbeiten|mobile working|telearbeit|"
-    r"teleworking|work(?:ing)? from home|von zu ?hause",
-    re.I,
-)
 STOP = {"m/w/d", "w/m/d", "m/f/d", "f/m/d", "mwd", "all", "genders", "und", "and", "the",
         "für", "for", "mit", "with", "später", "-", "–", "/"}  # fmt: skip
 
 
 @dataclass
-class Home:
-    label: str
-    lat: float
-    lon: float
-    radius_km: float = 40.0
-    comfort_minutes: float = 30.0  # commute without penalty
-    max_minutes: float = 75.0  # half the score at this commute; longer is flagged
-
-
-@dataclass
-class Region:
-    """A wider area that counts as reachable under a condition (home office)."""
-
-    label: str
-    states: list[str] = field(default_factory=list)  # names as postings give them
-    lat: float | None = None  # optional circle
-    lon: float | None = None
-    radius_km: float = 0.0
-    requires_homeoffice: bool = True
-    penalty: float = 0.85  # factor on the ranking
-
-    def holds(self, state: str, lat: float | None, lon: float | None) -> bool:
-        if state and state.strip().casefold() in {s.casefold() for s in self.states}:
-            return True
-        if self.lat is None or self.lon is None or lat is None or lon is None:
-            return False
-        return haversine(self.lat, self.lon, lat, lon) <= self.radius_km
-
-
-@dataclass
 class Near:
+    """A home a scenario could reach the posting from (within the distance bound)."""
+
     label: str
     km: float
-    lat: float | None = None  # the posting's location nearest to the home
+    lat: float | None = None  # the posting's location quickest from the home
     lon: float | None = None
+    minutes: float | None = None  # by car, one way; None = not fetched yet
+    estimated: bool = False  # from the distance, not from a routing service
 
 
 @dataclass
@@ -130,58 +109,17 @@ class Fit:
     profile: str | None
     profile_title: str | None
     profiles: list[ProfileFit] = field(default_factory=list)
-    homes: list[Near] = field(default_factory=list)  # within the radius, nearest first
-    nearest: Near | None = None  # nearest home, also when outside every radius
+    homes: list[Near] = field(default_factory=list)  # within the bound, quickest first
+    nearest: Near | None = None  # nearest home, also when outside every bound
     remote: bool = False
     passed: bool = False
-    regions: list[str] = field(default_factory=list)  # labels of the regions it lies in
-    homeoffice: bool = False  # home office is mentioned
-    reach: bool = False  # near a home, remote, or in a region under its condition
-    penalty: float = 1.0  # factor on the ranking (regions)
-
-
-# -- reading the inputs ----------------------------------------------------------------------
-
-
-def load_homes(vault: Vault) -> list[Home]:
-    path = vault.resolve(PERSONAL_FILE)
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return []
-    out = []
-    for raw in data.get("homes") or []:
-        try:
-            out.append(Home(str(raw["label"]), float(raw["lat"]), float(raw["lon"]),
-                            float(raw.get("radius_km", 40)),
-                            float(raw.get("comfort_minutes", 30)),
-                            float(raw.get("max_minutes", 75))))  # fmt: skip
-        except (KeyError, TypeError, ValueError):
-            continue
-    return out
-
-
-def load_regions(vault: Vault) -> list[Region]:
-    path = vault.resolve(PERSONAL_FILE)
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return []
-    out = []
-    for raw in data.get("regions") or []:
-        try:
-            lat, lon = raw.get("lat"), raw.get("lon")
-            out.append(Region(
-                str(raw["label"]), [str(s) for s in raw.get("states") or []],
-                float(lat) if lat is not None else None,
-                float(lon) if lon is not None else None,
-                float(raw.get("radius_km", 0)),
-                bool(raw.get("requires_homeoffice", True)),
-                float(raw.get("penalty", 0.85)),
-            ))  # fmt: skip
-        except (KeyError, TypeError, ValueError):
-            continue
-    return out
+    scenario: str | None = None  # key of the scenario that counts
+    scenario_label: str = ""
+    homeoffice_days: int = 0  # what that scenario wants negotiated
+    minutes: float | None = None  # by car from the home of that scenario
+    reach: bool = False  # a scenario holds
+    penalty: float = 1.0  # factor on the ranking: the rank of the scenario
+    pending: bool = False  # driving minutes that could change the scenario are missing
 
 
 def terms(name: str, aliases: list[str]) -> list[str]:
@@ -208,14 +146,6 @@ def _pattern(term: str) -> re.Pattern[str]:
     return re.compile(r"(?<![\w])" + re.escape(term) + r"(?![\w])", re.I)
 
 
-def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
-
-
 def _words(text: str) -> list[str]:
     text = re.sub(r"\(.*?\)", " ", text.casefold())
     return [w for w in re.split(r"[\s,;:|()]+", text) if w and w not in STOP]
@@ -230,13 +160,18 @@ class Scorer:
         profiles: list[Profile],
         overview: Overview,
         homes: list[Home],
-        regions: list[Region] | None = None,
+        scenarios: list[Scenario] | None = None,
         pass_fit: int = PASS_FIT,
+        cache: dict[str, Any] | None = None,
+        drive_times: bool = False,
     ) -> None:
         active = {e.slug for e in overview.entries if e.status == "active"}
         self.profiles = [p for p in profiles if p.slug in active]
-        self.homes = homes
-        self.regions = regions or []
+        self.scenarios = scenarios or []
+        self.bounds = bounds(self.scenarios)
+        self.homes = [h for h in homes if h.label in self.bounds]
+        self.cache = cache or {}
+        self.drive_times = drive_times
         self.pass_fit = pass_fit
         aliases: dict[str, list[str]] = {}
         for lvl in overview.levels:
@@ -252,13 +187,8 @@ class Scorer:
                     self.patterns[need.name] = [_pattern(t) for t in found]
                     self.terms += found
 
-    def _where(self, posting: Posting, fit: Fit, facts: dict[str, Any]) -> None:
-        text = " ".join([posting.title, *(loc.city for loc in posting.locations),
-                         posting.description[:4000]])  # fmt: skip
-        fit.remote = bool(REMOTE.search(text)) or any(
-            loc.city.casefold() in ("remote", "homeoffice", "home office")
-            for loc in posting.locations
-        )
+    def _near(self, posting: Posting, fit: Fit) -> dict[str, Near]:
+        """Per home within its bound the posting's location quickest from it."""
         best: Near | None = None
         near: dict[str, Near] = {}
         for loc in posting.locations:
@@ -268,29 +198,55 @@ class Scorer:
                 km = round(haversine(home.lat, home.lon, loc.lat, loc.lon), 1)
                 if best is None or km < best.km:
                     best = Near(home.label, km, loc.lat, loc.lon)
-                if km <= home.radius_km and (home.label not in near or km < near[home.label].km):
-                    near[home.label] = Near(home.label, km, loc.lat, loc.lon)
+                if km > self.bounds[home.label]:
+                    continue
+                minutes = minutes_in(self.cache, home.label, loc.lat, loc.lon)
+                estimated = minutes is None and not self.drive_times
+                if estimated:
+                    minutes = round(km * MINUTES_PER_KM, 1)
+                found = Near(home.label, km, loc.lat, loc.lon, minutes, estimated)
+                old = near.get(home.label)
+                if old is None or _sooner(found, old):
+                    near[home.label] = found
         fit.nearest = best
-        fit.homes = sorted(near.values(), key=lambda n: n.km)
-        fit.homeoffice = (
-            bool(facts.get("home_office"))
-            or fit.remote
-            or bool(HOMEOFFICE.search(f"{posting.title}\n{posting.description}"))
+        return near
+
+    def _where(self, posting: Posting, fit: Fit) -> None:
+        text = " ".join([posting.title, *(loc.city for loc in posting.locations),
+                         posting.description[:4000]])  # fmt: skip
+        fit.remote = bool(REMOTE.search(text)) or any(
+            loc.city.casefold() in ("remote", "homeoffice", "home office")
+            for loc in posting.locations
         )
-        inside = [
-            r
-            for r in self.regions
-            if any(r.holds(loc.region, loc.lat, loc.lon) for loc in posting.locations)
-        ]
-        fit.regions = [r.label for r in inside]
-        open_regions = [r for r in inside if fit.homeoffice or not r.requires_homeoffice]
-        fit.reach = bool(fit.homes) or fit.remote or bool(open_regions)
-        if not fit.homes and not fit.remote and open_regions:
-            fit.penalty = max(r.penalty for r in open_regions)
+        near = self._near(posting, fit)
+        fit.homes = sorted(near.values(),
+                           key=lambda n: (n.minutes is None, n.minutes or 0.0, n.km))  # fmt: skip
+        chosen: Scenario | None = None
+        open_rank = 0.0  # the best rank a scenario with missing minutes could still give
+        for s in self.scenarios:
+            if s.remote:
+                holds = fit.remote
+            elif s.home:
+                found = near.get(s.home)
+                if found is not None and found.minutes is None:
+                    open_rank = max(open_rank, s.rank)
+                holds = bool(found and found.minutes is not None
+                             and found.minutes <= s.max_minutes)  # fmt: skip
+            else:
+                holds = any(s.holds(loc.region, loc.lon) for loc in posting.locations)
+            if holds and (chosen is None or s.rank > chosen.rank):
+                chosen = s
+        fit.pending = open_rank > (chosen.rank if chosen else 0.0)
+        if chosen is not None:
+            fit.scenario, fit.scenario_label = chosen.key, chosen.label
+            fit.homeoffice_days = chosen.homeoffice_days
+            fit.reach, fit.penalty = True, chosen.rank
+            if chosen.home and chosen.home in near:
+                fit.minutes = near[chosen.home].minutes
 
     def score(self, posting: Posting, facts: dict[str, Any] | None = None) -> Fit:
         fit = Fit(0, None, None)
-        self._where(posting, fit, facts or {})
+        self._where(posting, fit)
         listed = " · ".join(posting.skills)
         title = posting.title
         description = posting.description
@@ -321,7 +277,7 @@ class Scorer:
         if fit.profiles:
             top = fit.profiles[0]
             fit.fit, fit.profile, fit.profile_title = top.fit, top.slug, top.title
-        if not self.homes and not self.regions:  # no places set up: everything is reachable
+        if not self.scenarios:  # no scenarios set up: everything is reachable
             fit.reach = True
         fit.passed = fit.fit >= self.pass_fit and fit.reach
         return fit
@@ -330,11 +286,29 @@ class Scorer:
 # -- stored with the postings ---------------------------------------------------------------
 
 
+def _sooner(a: Near, b: Near) -> bool:
+    """Whether location ``a`` is the better one for a home: fewer minutes, else nearer."""
+    if a.minutes is not None and b.minutes is not None:
+        return a.minutes < b.minutes
+    if (a.minutes is None) != (b.minutes is None):
+        return a.minutes is not None
+    return a.km < b.km
+
+
+_FIT_FIELDS = {f.name for f in fields(Fit)} - {"profiles", "homes", "nearest"}
+_NEAR_FIELDS = {f.name for f in fields(Near)}
+
+
+def _near_from(data: dict[str, Any]) -> Near:
+    return Near(**{k: v for k, v in data.items() if k in _NEAR_FIELDS})
+
+
 def fit_from(data: dict[str, Any]) -> Fit:
-    fit = Fit(**{k: v for k, v in data.items() if k not in ("profiles", "homes", "nearest")})
+    """A stored fit; fields of older versions are dropped."""
+    fit = Fit(**{k: v for k, v in data.items() if k in _FIT_FIELDS})
     fit.profiles = [ProfileFit(**p) for p in data.get("profiles", [])]
-    fit.homes = [Near(**n) for n in data.get("homes", [])]
-    fit.nearest = Near(**data["nearest"]) if data.get("nearest") else None
+    fit.homes = [_near_from(n) for n in data.get("homes", [])]
+    fit.nearest = _near_from(data["nearest"]) if data.get("nearest") else None
     return fit
 
 
@@ -342,10 +316,13 @@ class FitIndex:
     """Prepares and scores postings and keeps the result with them in the pool.
 
     ``sources``: the job sources (for their preparation steps); ``geocoder`` looks up
-    coordinates (the web process passes none: only cached places are used there)."""
+    coordinates (the web process passes none: only cached places are used there);
+    ``drive_times``: a routing service fills the commute cache, so missing minutes are
+    waited for instead of estimated."""
 
     def __init__(self, vault: Vault, store: Any, sources: list[Any] | None = None,
-                 geocoder: Any | None = None) -> None:  # fmt: skip
+                 geocoder: Any | None = None, drive_times: bool = False) -> None:  # fmt: skip
+        self.drive_times = drive_times
         self.vault = vault
         self.store = store
         self.files = CareerFiles(vault)
@@ -358,24 +335,27 @@ class FitIndex:
         profiles = self.files.profiles()
         overview_text = self.files.overview_text()
         homes = load_homes(self.vault)
-        regions = load_regions(self.vault)
+        scenarios = load_scenarios(self.vault)
         raw = json.dumps({
             "v": VERSION,
             "profiles": [(p.slug, p.title, p.titles, [asdict(s) for s in p.skills])
                          for p in profiles],
             "overview": overview_text,
             "homes": [asdict(h) for h in homes],
-            "regions": [asdict(r) for r in regions],
+            "scenarios": [asdict(s) for s in scenarios],
+            "drive_times": self.drive_times,
         }, sort_keys=True, ensure_ascii=False)  # fmt: skip
         signature = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
         overview = self.files.overview()
-        return signature, Scorer(profiles, overview, homes, regions)
+        cache = read_cache(self.vault)
+        return signature, Scorer(profiles, overview, homes, scenarios, cache=cache,
+                                 drive_times=self.drive_times)  # fmt: skip
 
     def homes(self) -> list[Home]:
         return load_homes(self.vault)
 
-    def regions(self) -> list[Region]:
-        return load_regions(self.vault)
+    def scenarios(self) -> list[Scenario]:
+        return load_scenarios(self.vault)
 
     def scorer(self) -> tuple[str, Scorer]:
         """The signature of the current inputs and a scorer for them."""
@@ -420,7 +400,8 @@ class FitIndex:
                 f"{posting.title}\n{posting.description}"
             )
             posting.skills = list(dict.fromkeys([*posting.skills, *found]))
-        return scorer.score(posting, facts), located
+        fit = scorer.score(posting, facts)
+        return fit, located and not fit.pending
 
     # -- scoring ----------------------------------------------------------------------------
 

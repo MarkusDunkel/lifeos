@@ -18,6 +18,7 @@ from lifeos.modules.career.matcher import (
     Assessment,
     Matcher,
     ProfileRating,
+    home_office_question,
     where_text,
 )
 from lifeos.modules.career.prefilter import FitIndex
@@ -122,7 +123,7 @@ def test_run_respects_queue_and_daily_limit(vault: Vault, store: JobStore) -> No
     record = m.load(["devjobs:a1"])["devjobs:a1"]
     assert record["assessment"]["recommendation"] == "apply" and record["research"]
     assert "QA Engineer" in llm.prompts[0]  # research sees the (queued) posting
-    assert "Location: Home A" in llm.prompts[3]  # the assess prompt names the distance
+    assert 'Location: living scenario "Near A"' in llm.prompts[3]  # the scenario is named
     assert "Test Automation Engineer" in llm.systems[0]  # active profiles go to the model
 
 
@@ -143,11 +144,33 @@ def test_assessments_get_stale_when_profiles_change(vault: Vault, store: JobStor
     assert m.summaries(["devjobs:a1"])["devjobs:a1"]["stale"] is True
 
 
-def test_where_text_names_homes_and_remote(vault: Vault, store: JobStore) -> None:
-    fits = FitIndex(vault, store).all(["devjobs:a1", "devjobs:b2"])
-    assert where_text(fits["devjobs:a1"]).startswith("Home A:")
-    assert "outside every radius" in where_text(fits["devjobs:b2"])
+def test_where_text_names_the_scenario(vault: Vault, store: JobStore) -> None:
+    index = FitIndex(vault, store)
+    fits = index.all(["devjobs:a1", "devjobs:b2"])
+    near = where_text(fits["devjobs:a1"], index.scenarios()[0])
+    assert near.startswith('living scenario "Near A"; ≤ 20 min by car from Home A')
+    assert "no home office needed" in near and "by car: Home A about" in near
+    assert where_text(fits["devjobs:b2"]).startswith("no living scenario of the owner holds")
     assert where_text(None) == "unknown"
+    wider = index.scenarios()[1]
+    fits["devjobs:a1"].scenario_label = wider.label
+    text = where_text(fits["devjobs:a1"], wider)
+    assert "to negotiate in the interview: ≥ 2 home office days a week" in text
+
+
+def test_the_home_office_a_scenario_needs_becomes_a_question(vault: Vault) -> None:
+    near, wider = FitIndex(vault, JobStore(vault)).scenarios()[:2]
+    plain = verdict()
+    home_office_question(plain, near)  # the scenario needs none
+    assert plain.questions == ["Team size?"]
+    home_office_question(plain, wider)
+    assert plain.questions[-1].endswith("(Wider A needs ≥ 2 home office days a week)")
+    home_office_question(plain, wider)
+    assert len(plain.questions) == 2  # asked once
+    ruled_out = verdict("no")
+    ruled_out.home_office_ruled_out = True
+    home_office_question(ruled_out, wider)
+    assert ruled_out.questions == ["Team size?"]  # nothing left to negotiate
 
 
 def test_api_sorts_by_recommendation_and_queues(vault: Vault, store: JobStore) -> None:

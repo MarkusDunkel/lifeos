@@ -417,12 +417,14 @@ def build_catalog(s: Settings) -> Catalog:
         ),  # fmt: skip
         _job(
             "commute",
-            "Add commute times to postings",
-            HOUR if s.ors_api_key else 0,
+            "Add driving times to postings",
+            600 if s.ors_api_key else 0,
             inputs=("job-postings",),
             outputs=("postings-commute",),
             via="OpenRouteService",
-            description="Fetches commute times from the homes to the postings.",
+            quiet_skips=("nothing to fetch",),
+            description="Fetches the minutes by car from the homes to the postings; the "
+            "living scenarios are decided by them.",
         ),  # fmt: skip
         _job(
             "job-matcher",

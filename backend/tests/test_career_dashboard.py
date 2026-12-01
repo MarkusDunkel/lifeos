@@ -6,8 +6,6 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_career_commute import FakeOrs
-from test_career_commute import client as ors_client
 from test_career_matcher import AGENT_FILE, FakeLlm, verdict
 from test_career_prefilter import DATA, OVERVIEW, PERSONAL, QA, VIENNA, posting
 
@@ -15,7 +13,7 @@ from lifeos.agents.llm import LlmSettings
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.profile import MASTER_FILE, PERSONAL_FILE
 from lifeos.modules.career.commute import Commutes
-from lifeos.modules.career.dashboard import REMOTE, build_dashboard
+from lifeos.modules.career.dashboard import build_dashboard
 from lifeos.modules.career.matcher import AGENT, Matcher
 from lifeos.modules.career.prefilter import FitIndex
 from lifeos.modules.career.profiles import OVERVIEW_FILE, PROFILES_DIR
@@ -77,10 +75,13 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
     # by the published date; without one (a3, a4) the import date (today) counts
     assert data["newWeek"] == 3 and data["newWeekBefore"] == 1
     assert d["demand"][0]["slug"] == "data"  # most demanded first
-    assert d["places"]["columns"][:3] == ["Home A", "Home B", REMOTE]
-    assert set(d["places"]["columns"][3:]) == {"Wien", "Linz"}
+    assert d["places"]["columns"][:4] == ["near-a", "wider-a", "flat", "remote"]
+    assert set(d["places"]["columns"][4:]) == {"Wien", "Linz"}
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
-    assert row["counts"]["Home A"] == 2 and row["counts"]["Wien"] == 1
+    assert row["counts"]["near-a"] == 2 and row["counts"]["Wien"] == 1
+    near = d["places"]["scenarios"][0]
+    assert near["key"] == "near-a" and near["label"] == "Near A" and near["rank"] == 1.0
+    assert (near["reach"], near["passed"], near["assessed"], near["yes"]) == (3, 2, 0, 0)
     assert row["counts"]["Linz"] == 1
     assert "gaps" not in d  # the gaps live on the profile pages now
     assert d["funnel"]["bySource"]["devjobs"]["active"] == 6
@@ -90,9 +91,9 @@ def test_dashboard_with_assessments_and_commute(vault: Vault, store: JobStore) -
     fit, matcher = parts(vault, store)
     llm = FakeLlm([verdict("apply", 70, ["Snowflake"]), verdict("no", 30, ["snowflake"])])
     matcher.run(lambda agent: llm, LlmSettings())
-    commutes = Commutes(vault)
-    commutes.fill(ors_client(FakeOrs()), fit, list(store.index()))
-    d = build_dashboard(store, fit, matcher, commutes, now=NOW)
+    d = build_dashboard(store, fit, matcher, Commutes(vault), now=NOW)
+    near = d["places"]["scenarios"][0]
+    assert (near["assessed"], near["apply"]) == (2, 1)
     assert d["funnel"]["verdicts"] == {"apply": 1, "maybe": 0, "no": 1}
     assert d["funnel"]["open"] == 0 and d["funnel"]["daysLeft"] == 0
     q = d["quality"]
@@ -100,7 +101,7 @@ def test_dashboard_with_assessments_and_commute(vault: Vault, store: JobStore) -
     assert q["aiMean"] == 50 and q["offset"] == q["prefilterMean"] - 50
     assert q["byProfile"][0]["counts"] == {"apply": 1, "maybe": 0, "no": 1}
     assert q["stale"] == 0 and q["failed"] == 0 and len(q["points"]) == 2
-    assert d["places"]["commuteMedian"]["Home A"] == pytest.approx(7.0)
+    assert 5 < d["places"]["commuteMedian"]["Home A"] < 20  # estimated from the distance
 
 
 def test_dashboard_route_caches(vault: Vault, store: JobStore) -> None:

@@ -263,7 +263,7 @@ def test_picked_from_the_catalogue_is_assessed_and_diagnosed(vault, store) -> No
     body = r.json()
     assert body["queued"] is True and body["decision"]["origin"] == "missed"
     assert body["decision"]["diagnosis"]["stage"] == "reach"
-    assert "outside every radius" in body["decision"]["diagnosis"]["detail"]
+    assert "no living scenario holds" in body["decision"]["diagnosis"]["detail"]
     # only a recommendation can be declined
     assert client.post("/api/jobsearch/postings/devjobs/a3/decision",
                        json={"decision": "no"}).status_code == 400  # fmt: skip
@@ -486,6 +486,6 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store) -> Non
     data = next(x for x in d["demand"] if x["slug"] == "data")
     assert data["bySource"]["devjobs"]["good"] >= 3 and data["bySource"]["board"]["good"] >= 1
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
-    assert row["bySource"]["Home A"]["board"] >= 1
+    assert row["bySource"]["near-a"]["board"] >= 1
     ops = {o["source"]: o for o in d["funnel"]["ops"]}
     assert ops["devjobs"]["quota"] == 3 and ops["board"]["screenQuota"] == 10

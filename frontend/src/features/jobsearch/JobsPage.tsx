@@ -16,6 +16,7 @@ import { DashboardView } from "./Dashboard";
 import { ago, formatEmployment, formatSalary } from "./format";
 import { Badges, PostingDetails } from "./posting";
 import { RecommendationsView } from "./Recommendations";
+import { ScenarioSelect, ScenariosButton } from "./Scenarios";
 
 const PERIODS: [string, number | null][] = [
   ["any time", null],
@@ -33,6 +34,7 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
       <PageHeader
         icon={Briefcase}
         title="Jobs"
+        actions={<ScenariosButton />}
         subtitle={
           <>
             Every job board feeds one catalogue. The AI looks at the best postings of each board (a quota per board,
@@ -67,7 +69,7 @@ function Catalogue() {
     days: null,
     sort: "new",
     profile: "",
-    home: "",
+    scenario: "",
     reach: false,
     passed: false,
     recommended: false,
@@ -82,7 +84,6 @@ function Catalogue() {
   }, [text]);
   useEffect(() => setPages(1), [filter]);
 
-  const places = [...(options.data?.homes ?? []).map((h) => h.label), ...(options.data?.regions ?? []).map((r) => r.label)];
   const check = (key: "reach" | "passed" | "applied" | "duplicates" | "gone", label: string, title?: string) => (
     <label className="flex items-center gap-2" title={title}>
       <input type="checkbox" checked={filter[key]} onChange={(e) => setFilter({ ...filter, [key]: e.target.checked })} />
@@ -136,19 +137,7 @@ function Catalogue() {
               ))}
             </Select>
           </label>
-          {places.length > 0 && (
-            <label className="flex items-center gap-2">
-              Place
-              <Select value={filter.home} onChange={(e) => setFilter({ ...filter, home: e.target.value })}>
-                <option value="">anywhere</option>
-                {places.map((label) => (
-                  <option key={label} value={label}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          )}
+          <ScenarioSelect value={filter.scenario} onChange={(scenario) => setFilter({ ...filter, scenario })} />
           <label className="flex items-center gap-2">
             AI says
             <Select value={filter.verdict} onChange={(e) => setFilter({ ...filter, verdict: e.target.value as PostingsFilter["verdict"] })}>
@@ -159,7 +148,7 @@ function Catalogue() {
               <option value="none">not assessed</option>
             </Select>
           </label>
-          {check("reach", "Reachable", "Near a home, remote, or in a region with home office mentioned")}
+          {check("reach", "Reachable", "One of your living scenarios holds for the posting")}
           {check("passed", "Passes the prefilter", "Reachable and a fit of at least the pass mark of its source")}
           {check("applied", "In application")}
           {check("duplicates", "Show duplicates")}

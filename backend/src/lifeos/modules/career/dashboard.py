@@ -22,6 +22,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.modules.career.profiles import CareerFiles
+from lifeos.modules.career.scenarios import NO_ROUTE
 from lifeos.modules.jobsearch.decisions import Decisions
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import JobStore, priority
@@ -72,7 +73,7 @@ def build_dashboard(
     total_weight = sum(weights.values()) or 1
     titles = {p.slug: p.title for p in files.profiles() if p.slug in weights}
     homes = [h.label for h in fit.homes()]
-    regions = [r.label for r in fit.regions()]
+    scenarios = fit.scenarios()
     plan = matcher.plan() if matcher is not None else None
     status = matcher.status() if matcher is not None else {}
     version = matcher.version() if matcher is not None else None
@@ -260,18 +261,15 @@ def build_dashboard(
     details = {key_of(r): json.loads(r["fit_detail"]) for r in good if r["fit_detail"]}
 
     def spots(r: Any) -> list[str]:
-        """Where a good posting counts: its homes and regions when reachable, remote, or
-        else its cities."""
-        detail = details.get(key_of(r), {})
+        """Where a good posting counts: its living scenario when one holds, else its
+        cities."""
         out = json.loads(r["places"] or "[]") if r["reach"] else []
-        if detail.get("remote"):
-            out = [*out, REMOTE]
         return out or [f"city:{c}" for c in json.loads(r["cities"] or "[]")]
 
     cities: Counter[str] = Counter()
     for r in good:
         cities.update(s[5:] for s in spots(r) if s.startswith("city:"))
-    columns = homes + regions + [REMOTE] + [c for c, _ in cities.most_common(TOP_CITIES)]
+    columns = [s.key for s in scenarios] + [c for c, _ in cities.most_common(TOP_CITIES)]
     matrix: dict[str, dict[str, Counter[str]]] = {
         slug: {c: Counter() for c in columns} for slug in titles
     }
@@ -280,26 +278,37 @@ def build_dashboard(
             column = spot[5:] if spot.startswith("city:") else spot
             if column in matrix[r["fit_profile"]]:
                 matrix[r["fit_profile"]][column][r["source"]] += 1
-    commute_median: dict[str, float | None] = {}
-    if commutes is not None:
-        from lifeos.modules.career.prefilter import fit_from
+    times: dict[str, list[float]] = {label: [] for label in homes}
+    for detail in details.values():
+        for near in detail.get("homes") or []:
+            minutes = near.get("minutes")
+            if minutes is not None and minutes < NO_ROUTE and near.get("label") in times:
+                times[near["label"]].append(minutes)
+    commute_median = {label: _median(times[label]) for label in homes if times[label]}
 
-        cache, by_label = commutes.read(), commutes.homes()
-        times: dict[str, list[float]] = {label: [] for label in homes}
-        for detail in details.values():
-            if not detail.get("homes"):
+    # every online posting by its scenario: reachable → prefilter → assessed → apply → my yes
+    by_scenario: dict[str, Counter[str]] = {s.key: Counter() for s in scenarios}
+    for r in rows:
+        if not r["reach"]:
+            continue
+        key = key_of(r)
+        verdict = (assessed.get(key) or {}).get("assessment", {}).get("recommendation")
+        for name in json.loads(r["places"] or "[]"):
+            c = by_scenario.get(name)
+            if c is None:
                 continue
-            found = commutes.annotate(fit_from(detail), cache, by_label)["homes"]
-            for label in homes:
-                c = found.get(label) or {}
-                values = [t for t in (c.get("car"), c.get("bike")) if t is not None]
-                if values:
-                    times[label].append(min(values))
-        commute_median = {label: _median(times[label]) for label in homes}
+            c["reach"] += 1
+            c["passed"] += (r["fit"] or 0) >= mark(r["source"])
+            c["assessed"] += verdict is not None
+            c["apply"] += verdict == "apply"
+            c["yes"] += (decided.get(key) or {}).get("decision") == "yes"
     places = {
         "columns": columns,
-        "homes": homes,
-        "regions": regions,
+        "scenarios": [
+            s.public() | {n: by_scenario[s.key][n]
+                          for n in ("reach", "passed", "assessed", "apply", "yes")}
+            for s in scenarios
+        ],
         "rows": [
             {"slug": s, "title": titles[s],
              "counts": {c: sum(matrix[s][c].values()) for c in columns},

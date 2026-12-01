@@ -225,7 +225,13 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
 
     vault = Vault.open(settings.vault_root)
     store = JobStore(vault)
-    fit = FitIndex(vault, store, job_sources(settings), Geocoder(store, enabled=False))
+    fit = FitIndex(
+        vault,
+        store,
+        job_sources(settings),
+        Geocoder(store, enabled=False),
+        drive_times=bool(settings.ors_api_key),
+    )
     matcher = Matcher(vault, store, fit, settings.timezone)
     model = llm_settings(settings)
 
@@ -242,25 +248,22 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
 
 
 def commute_job(settings: Settings) -> Callable[[], JobResult]:
-    """Fetch missing commute times (car, bike) from the homes to the postings near them."""
-    from lifeos.modules.career.commute import Commutes, OrsClient
-    from lifeos.modules.career.prefilter import FitIndex
-    from lifeos.modules.jobsearch.geo import Geocoder
-    from lifeos.modules.jobsearch.source import job_sources
+    """Fetch the driving times the prefilter is waiting for (homes → posting locations)."""
+    from lifeos.modules.career.commute import Commutes, OrsClient, waiting
     from lifeos.modules.jobsearch.store import JobStore
 
     vault = Vault.open(settings.vault_root)
     store = JobStore(vault)
-    fit = FitIndex(vault, store, job_sources(settings), Geocoder(store, enabled=False))
     commutes = Commutes(vault)
 
     def run() -> JobResult:
         if not settings.ors_api_key:
             return JobResult("skipped", "LIFEOS_ORS_API_KEY not set")
-        near = store.rows("source, id", "gone_at IS NULL AND reach = 1 AND places != '[]'")
-        keys = [f"{r['source']}:{r['id']}" for r in near]
+        fits = waiting(store)
+        if not fits:
+            return JobResult("skipped", "nothing to fetch")
         client = OrsClient(settings.ors_api_key)
-        done = commutes.fill(client, fit, keys)
+        done = commutes.fill(client, fits)
         status = "error" if done["failed"] else "ok"
         message = ", ".join(f"{v} {k}" for k, v in done.items())
         if client.last_error:
@@ -285,7 +288,8 @@ def job_collect_job(settings: Settings) -> Callable[[], JobResult]:
     def run() -> JobResult:
         sources = job_sources(settings)
         geocoder = Geocoder(store)
-        collector = Collector(store, FitIndex(vault, store, sources, geocoder), geocoder)
+        fit = FitIndex(vault, store, sources, geocoder, drive_times=bool(settings.ors_api_key))
+        collector = Collector(store, fit, geocoder)
         events = collector.run(sources, settings.jobs_fetch_budget)
         failed = any(" failed:" in e or " blocked:" in e for e in events)
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing new")
@@ -543,7 +547,7 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
         jobs.append(Job("agents", Every(settings.agents_interval), agents_job(settings, git)))
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))
     if settings.ors_api_key:
-        jobs.append(Job("commute", Every(3600), commute_job(settings)))
+        jobs.append(Job("commute", Every(600), commute_job(settings)))
     if settings.jobs_collect_interval > 0:
         every = Every(settings.jobs_collect_interval)
         jobs.append(Job("job-collect", every, job_collect_job(settings)))

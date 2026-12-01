@@ -5,6 +5,7 @@ import { Button, Card, KEEP_DRAWER, SectionTitle, Segmented, Stat } from "../../
 import { type Dashboard, dashboardQuery, type LearnCounts, type Quality, type Stage, type Verdicts } from "./api";
 import { ago } from "./format";
 import { PostingDrawer, STAGE } from "./posting";
+import { ScenarioTable } from "./Scenarios";
 
 // Colors by job (dataviz reference palette). Job boards are categories: each keeps its slot
 // of the categorical order wherever it appears. The AI verdicts are states (always shown
@@ -372,14 +373,37 @@ function Demand({ d, sources }: { d: Dashboard; sources: Src[] }) {
   );
 }
 
+function Scenarios({ d }: { d: Dashboard }) {
+  const rows = d.places.scenarios;
+  if (rows.length === 0) return null;
+  return (
+    <Section
+      title="Living scenarios"
+      hint="Every online posting by the scenario it falls into, down the funnel: in the scenario, through the prefilter, assessed by the AI, recommended, and your yes. It shows where the jobs are and which way of living your yes follows."
+    >
+      <ScenarioTable
+        rows={rows}
+        extra={[
+          { label: "Postings", title: "Online postings in this scenario", value: (s) => s.reach },
+          { label: "Pass", title: "Pass the prefilter", value: (s) => s.passed },
+          { label: "Assessed", title: "Assessed by the AI", value: (s) => s.assessed },
+          { label: "Apply", title: "The AI recommends an application", value: (s) => s.apply },
+          { label: "Yes", title: "Your yes", value: (s) => s.yes },
+        ]}
+      />
+    </Section>
+  );
+}
+
 function Places({ d, sources }: { d: Dashboard; sources: Src[] }) {
-  const { columns, homes, regions, rows, commuteMedian } = d.places;
+  const { columns, scenarios, rows, commuteMedian } = d.places;
+  const labels = new Map(scenarios.map((s) => [s.key, s.label]));
   const max = Math.max(1, ...rows.flatMap((r) => columns.map((c) => r.counts[c] ?? 0)));
   const step = (v: number) => (v <= 0 ? 0 : Math.min(RAMP.length - 1, 1 + Math.floor(((RAMP.length - 2) * v) / max)));
   return (
     <Section
-      title="Profile × place"
-      hint={`Postings with a prefilter fit ≥ ${d.goodFit}. Your homes, the regions that count with home office, and remote first; then the most frequent cities out of reach. The strip under a number shows which boards the postings come from.`}
+      title="Profile × scenario"
+      hint={`Postings with a prefilter fit ≥ ${d.goodFit}. Your living scenarios first; then the most frequent cities out of reach. The strip under a number shows which boards the postings come from.`}
     >
       <Legend items={sources.map((s) => ({ label: s.label, color: s.color }))} />
       <div className="overflow-x-auto">
@@ -388,9 +412,8 @@ function Places({ d, sources }: { d: Dashboard; sources: Src[] }) {
             <tr>
               <th className="text-left font-normal text-slate-500" />
               {columns.map((c) => (
-                <th key={c} className={`px-1 text-center font-medium ${homes.includes(c) || regions.includes(c) ? "" : "text-slate-500"}`}>
-                  {c}
-                  {regions.includes(c) && <div className="font-normal text-slate-400">with home office</div>}
+                <th key={c} className={`px-1 text-center font-medium ${labels.has(c) ? "" : "text-slate-500"}`}>
+                  {labels.get(c) ?? c}
                 </th>
               ))}
             </tr>
@@ -407,7 +430,7 @@ function Places({ d, sources }: { d: Dashboard; sources: Src[] }) {
                   const split = r.bySource[c] ?? {};
                   const names = sources.filter((x) => (split[x.name] ?? 0) > 0);
                   return (
-                    <td key={c} className="min-w-14 p-0 align-top" title={`${r.title} · ${c}: ${names.map((x) => `${x.label} ${split[x.name]}`).join(", ") || "0"}`}>
+                    <td key={c} className="min-w-14 p-0 align-top" title={`${r.title} · ${labels.get(c) ?? c}: ${names.map((x) => `${x.label} ${split[x.name]}`).join(", ") || "0"}`}>
                       <div
                         className={`flex h-7 items-center justify-center rounded-t tabular-nums ${s === 0 ? "text-slate-400" : s >= 4 ? "text-white" : "text-slate-900"}`}
                         style={{ background: s ? RAMP[s] : undefined }}
@@ -429,7 +452,7 @@ function Places({ d, sources }: { d: Dashboard; sources: Src[] }) {
       </div>
       {Object.keys(commuteMedian).length > 0 && (
         <p className={muted}>
-          Median commute to these postings (quicker of car and bike):{" "}
+          Median drive to the postings in reach of a home:{" "}
           {Object.entries(commuteMedian)
             .map(([home, m]) => `${home} ${m === null ? "–" : `${Math.round(m)} min`}`)
             .join(" · ")}
@@ -584,6 +607,7 @@ function Sections({ d, onRefresh }: { d: Dashboard; onRefresh: () => void }) {
       <Learning d={d} sources={sources} />
       <QualityView d={d} sources={sources} />
       <Demand d={d} sources={sources} />
+      <Scenarios d={d} />
       <Places d={d} sources={sources} />
     </div>
   );

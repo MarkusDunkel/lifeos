@@ -182,7 +182,7 @@ def build_router(
         limit: int = Query(default=50, ge=1, le=200),
         sort: str = Query(default="new", pattern="^(new|fit|match)$"),
         profile: str | None = None,
-        home: str | None = None,
+        scenario: str | None = None,
         reach: bool = False,
         passed: bool = False,
         recommended: bool = False,
@@ -191,13 +191,13 @@ def build_router(
     ) -> dict:
         """The catalogue: every posting of every source, newest first. ``q`` matches title,
         company, place and skills (all words must match). ``source`` keeps one source;
-        ``profile`` the postings whose best profile it is; ``home`` those near that home or
-        in that region; ``reach`` the reachable ones, ``passed`` those that pass the
+        ``profile`` the postings whose best profile it is; ``scenario`` those of that living
+        scenario; ``reach`` the reachable ones, ``passed`` those that pass the
         prefilter. ``sort=fit``: best prefilter fit first; ``sort=match``: the AI
         recommendation first (apply, maybe, not assessed, no), then the fit – both within
         each source. ``verdict`` keeps one recommendation (``none`` = not assessed);
         ``recommended`` = apply, ``assessed`` = any."""
-        needs_fit = sort in ("fit", "match") or profile or home or reach or passed
+        needs_fit = sort in ("fit", "match") or profile or scenario or reach or passed
         if needs_fit:
             _fresh()
         where = ["p.posting IS NOT NULL"]
@@ -219,9 +219,9 @@ def build_router(
             args.append(profile)
         if reach or passed:
             where.append("p.reach = 1")
-        if home:
-            where.append("p.places LIKE ?")
-            args.append(f"%{json.dumps(home, ensure_ascii=False)}%")
+        if scenario:
+            where.append("p.reach = 1 AND p.places LIKE ?")
+            args.append(f"%{json.dumps(scenario, ensure_ascii=False)}%")
         if recommended or verdict == "apply":
             where.append("a.recommendation = 'apply'")
         elif verdict == "none":
@@ -237,13 +237,12 @@ def build_router(
                 "|| coalesce(p.cities, '') || ' ' || coalesce(p.skills, '')) LIKE ?"
             )
             args.append(f"%{word}%")
-        detail = ", p.fit_detail" if commute is not None and sort != "new" else ""
         columns = ", ".join(f"p.{c.strip()}" for c in ENTRY_COLUMNS.split(","))
         rows = (
             store.db.connect()
             .execute(
                 f"SELECT {columns}, p.fit, p.penalty, p.places, a.recommendation AS verdict, "  # noqa: S608
-                f"a.fit AS ai_fit{detail} FROM job_postings p LEFT JOIN job_assessments a "
+                "a.fit AS ai_fit FROM job_postings p LEFT JOIN job_assessments a "
                 "ON a.source = p.source AND a.id = p.id WHERE " + " AND ".join(where),
                 args,
             )
@@ -258,18 +257,9 @@ def build_router(
 
         rows.sort(key=lambda r: (r["first_seen"], key_of(r)), reverse=True)
         if sort != "new" or profile:
-            weights: dict[str, float] = {}
-            if commute is not None and detail:
-                from lifeos.modules.career.prefilter import fit_from
-
-                cache, by_label = commute.read(), commute.homes()
-                for r in rows:
-                    if r["places"] and r["places"] != "[]" and r["fit_detail"]:
-                        found = fit_from(json.loads(r["fit_detail"]))
-                        weights[key_of(r)] = commute.annotate(found, cache, by_label)["factor"]
 
             def value(row: Any) -> float:
-                weight = weights.get(key_of(row), row["penalty"] or 1.0)
+                weight = row["penalty"] or 1.0  # the rank of the living scenario
                 if sort == "match" and row["ai_fit"] is not None:
                     return row["ai_fit"] * weight
                 return (row["fit"] or 0) * weight
@@ -289,8 +279,6 @@ def build_router(
         fits = fit.all(keys) if fit is not None else {}
         verdicts = matcher.summaries(keys) if matcher is not None else {}
         decided = decisions.latest()
-        cache = commute.read() if commute is not None else {}
-        by_label = commute.homes() if commute is not None else {}
         dupes = _duplicate_counts(keys)
         items = []
         for r, key in zip(page, keys, strict=True):
@@ -302,7 +290,7 @@ def build_router(
             if key in fits:
                 row["fit"] = asdict(fits[key])
                 if commute is not None:
-                    row["commute"] = commute.annotate(fits[key], cache, by_label)
+                    row["commute"] = commute.annotate(fits[key])
             if key in verdicts:
                 row["assessment"] = verdicts[key]
             if key in decided:
@@ -511,16 +499,28 @@ def build_router(
 
     @router.get("/fit/options")
     def fit_options() -> dict:
-        """The active profiles, the homes, the regions and the sources, for the filters."""
+        """The active profiles, the homes, the living scenarios (with how many online
+        postings each holds and how many of them pass the prefilter) and the sources."""
         names = [{"name": s["name"], "label": s["label"]} for s in _sources_status()]
         if fit is None:
-            return {"profiles": [], "homes": [], "regions": [], "sources": names}
+            return {"profiles": [], "homes": [], "scenarios": [], "sources": names}
+        counts: dict[str, dict[str, int]] = {}
+        marks: dict[str, int] = {}
+        for r in store.rows(
+            "source, places, fit", "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1"
+        ):
+            mark = marks.setdefault(r["source"], _pass_mark(r["source"]))
+            for key in json.loads(r["places"] or "[]"):
+                c = counts.setdefault(key, {"reach": 0, "passed": 0})
+                c["reach"] += 1
+                c["passed"] += (r["fit"] or 0) >= mark
         return {
             "profiles": fit.profiles(),
             "homes": [asdict(h) for h in fit.homes()],
-            "regions": [asdict(r) for r in fit.regions()],
+            "scenarios": [s.public() | counts.get(s.key, {"reach": 0, "passed": 0})
+                          for s in fit.scenarios()],
             "sources": names,
-        }
+        }  # fmt: skip
 
     @router.get("/postings/{source}/{posting_id}")
     def posting(source: str, posting_id: str) -> dict:

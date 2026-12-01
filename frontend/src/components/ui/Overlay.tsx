@@ -64,8 +64,8 @@ export function Drawer({ label, onClose, children }: { label: string; onClose: (
   );
 }
 
-/** A small window in the middle of the screen that has to be answered or dismissed. */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** A small window in the middle of the screen that has to be answered or dismissed; ``wide`` for a table. */
+export function Dialog({ title, wide = false, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[12vh]">
@@ -74,7 +74,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+        className={`relative max-h-[80vh] w-full overflow-y-auto ${wide ? "max-w-3xl" : "max-w-md"} space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900`}
       >
         <h2 className="text-lg font-semibold">{title}</h2>
         {children}

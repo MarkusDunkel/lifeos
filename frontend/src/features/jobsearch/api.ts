@@ -36,7 +36,8 @@ export type SourceStatus = {
   lastRun: { at: string } | null;
 };
 
-export type Near = { label: string; km: number };
+/** A home in reach of a posting; ``minutes`` by car, one way (null = not fetched yet). */
+export type Near = { label: string; km: number; minutes: number | null; estimated: boolean };
 
 export type ProfileFit = {
   slug: string;
@@ -56,23 +57,42 @@ export type Fit = {
   nearest: Near | null;
   remote: boolean;
   passed: boolean;
-  regions: string[];
-  homeoffice: boolean;
+  /** The living scenario that counts, its label and the home office it wants negotiated. */
+  scenario: string | null;
+  scenario_label: string;
+  homeoffice_days: number;
+  /** By car from the home of the scenario (null: an area or remote). */
+  minutes: number | null;
   reach: boolean;
+  /** The rank of the scenario: the factor on the ranking. */
   penalty: number;
+  /** Driving minutes that could change the scenario are still missing. */
+  pending: boolean;
 };
 
 export type Commute = {
-  homes: Record<string, { car: number | null; bike: number | null; tooFar: boolean }>;
+  homes: Record<string, { car: number | null; estimated: boolean }>;
   minutes: number | null;
   factor: number;
-  tooFar: boolean;
+};
+
+/** A living scenario: where it holds, what to negotiate, and how the owner ranks it. */
+export type ScenarioInfo = {
+  key: string;
+  label: string;
+  kind: "drive" | "area" | "remote";
+  rank: number;
+  area: string;
+  condition: string;
+  homeofficeDays: number;
+  how: string;
 };
 
 export type FitOptions = {
   profiles: { slug: string; title: string }[];
-  homes: { label: string; lat: number; lon: number; radius_km: number }[];
-  regions: { label: string; requires_homeoffice: boolean; penalty: number }[];
+  homes: { label: string; lat: number; lon: number }[];
+  /** With the online postings each holds and how many of them pass the prefilter. */
+  scenarios: (ScenarioInfo & { reach: number; passed: number })[];
   sources: { name: string; label: string }[];
 };
 
@@ -215,7 +235,7 @@ export type PostingsFilter = {
   days: number | null;
   sort: "new" | "fit" | "match";
   profile: string;
-  home: string;
+  scenario: string;
   reach: boolean;
   passed: boolean;
   recommended: boolean;
@@ -242,7 +262,7 @@ export const postingsQuery = (filter: PostingsFilter, offset: number) =>
       if (filter.days) params.days = String(filter.days);
       if (filter.sort !== "new") params.sort = filter.sort;
       if (filter.profile) params.profile = filter.profile;
-      if (filter.home) params.home = filter.home;
+      if (filter.scenario) params.scenario = filter.scenario;
       if (filter.reach) params.reach = "true";
       if (filter.passed) params.passed = "true";
       if (filter.recommended) params.recommended = "true";
@@ -361,8 +381,8 @@ export type Dashboard = {
   }[];
   places: {
     columns: string[];
-    homes: string[];
-    regions: string[];
+    /** Every online posting by its scenario, down the funnel. */
+    scenarios: (ScenarioInfo & { reach: number; passed: number; assessed: number; apply: number; yes: number })[];
     rows: { slug: string; title: string; counts: Record<string, number>; bySource: Record<string, Record<string, number>> }[];
     commuteMedian: Record<string, number | null>;
   };

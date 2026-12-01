@@ -161,7 +161,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     jobs = JobStore(vault)
     sources = job_sources(settings)
     # the web process never calls the geocoder: only places already looked up are used
-    fit = FitIndex(vault, jobs, sources, Geocoder(jobs, enabled=False))
+    fit = FitIndex(
+        vault, jobs, sources, Geocoder(jobs, enabled=False), drive_times=bool(settings.ors_api_key)
+    )
     matcher = Matcher(vault, jobs, fit, settings.timezone)
     decisions = Decisions(vault, committer=background_committer(git))
     app.include_router(jobsearch_router(jobs, settings.timezone, fit, matcher, Commutes(vault),
