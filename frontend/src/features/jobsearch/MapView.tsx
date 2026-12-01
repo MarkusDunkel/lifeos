@@ -104,6 +104,46 @@ export default function MapView() {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110 }), "bottom-left");
     const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+    // the postings of one place: stays open until closed, its rows open the posting
+    const list = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 12, maxWidth: "320px" });
+    const under = (features: { properties?: Record<string, unknown> | null }[] | undefined) =>
+      [...new Set((features ?? []).map((f) => String(f.properties?.key)))]
+        .map((k) => rowsRef.current.get(k))
+        .filter((r): r is MapPosting => !!r)
+        .sort((a, b) => STAGES[b.stage].order - STAGES[a.stage].order || b.fit - a.fit);
+    const showList = (at: maplibregl.LngLatLike, found: MapPosting[]) => {
+      const box = document.createElement("div");
+      box.style.cssText = "font:12px system-ui;color:#0f172a;width:290px";
+      const head = document.createElement("div");
+      head.textContent = `${found.length} postings at this place`;
+      head.style.cssText = "font-weight:600;margin:0 18px 6px 0";
+      const rows = document.createElement("div");
+      rows.style.cssText = "max-height:200px;overflow-y:auto;display:grid;gap:2px";
+      for (const r of found) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.style.cssText = "display:flex;gap:8px;align-items:flex-start;text-align:left;padding:4px;border-radius:6px;cursor:pointer;background:none;border:0;width:100%";
+        item.onmouseenter = () => (item.style.background = "#f1f5f9");
+        item.onmouseleave = () => (item.style.background = "none");
+        const dot = document.createElement("span");
+        dot.style.cssText = `flex:none;width:10px;height:10px;margin-top:3px;border-radius:9999px;background:${STAGES[r.stage].color}`;
+        const text = document.createElement("span");
+        text.style.cssText = "min-width:0";
+        const title = document.createElement("span");
+        title.textContent = r.title;
+        title.style.cssText = "display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+        const sub = document.createElement("span");
+        sub.textContent = [r.company, STAGES[r.stage].label, scenarioText(r), `fit ${r.fit}`].filter(Boolean).join(" · ");
+        sub.style.cssText = "display:block;color:#64748b";
+        text.append(title, sub);
+        item.append(dot, text);
+        item.addEventListener("click", () => setOpen(r.key));
+        rows.append(item);
+      }
+      box.append(head, rows);
+      popup.remove();
+      list.setLngLat(at).setDOMContent(box).addTo(map);
+    };
     const clusters = new Map<number, maplibregl.Marker>();
 
     const drawClusters = () => {
@@ -168,8 +208,8 @@ export default function MapView() {
         popup.remove();
       });
       map.on("mousemove", "points", (e) => {
-        const found = (e.features ?? []).map((f) => rowsRef.current.get(String(f.properties?.key))).filter((r): r is MapPosting => !!r);
-        if (found.length === 0) return;
+        const found = under(e.features);
+        if (found.length === 0 || list.isOpen()) return;
         const box = document.createElement("div");
         box.style.cssText = "font:12px system-ui;color:#0f172a;max-width:260px";
         const line = (text: string, bold = false) => {
@@ -182,14 +222,16 @@ export default function MapView() {
         line(first.title, true);
         line(first.company);
         line([STAGES[first.stage].label, scenarioText(first), `fit ${first.fit}`].filter(Boolean).join(" · "));
-        if (found.length > 1) line(`+ ${found.length - 1} more here – click for the list`);
+        if (found.length > 1) line(`+ ${found.length - 1} more at this place – click the marker for the list`);
         popup.setLngLat(e.lngLat).setDOMContent(box).addTo(map);
       });
       map.on("click", "points", (e) => {
-        const keys = [...new Set((e.features ?? []).map((f) => String(f.properties?.key)))];
-        const found = keys.map((k) => rowsRef.current.get(k)).filter((r): r is MapPosting => !!r);
+        const found = under(e.features);
         if (found.length === 1) setOpen(found[0].key);
-        else if (found.length > 1) setPicked({ title: `${found.length} postings at this place`, rows: found });
+        else if (found.length > 1) {
+          const first = e.features?.[0].geometry as Point | undefined;
+          showList(first ? (first.coordinates as [number, number]) : e.lngLat, found);
+        }
       });
       setReady(true);
     });
@@ -324,23 +366,6 @@ export default function MapView() {
               </button>
             )}
           </Card>
-          <Card className="text-xs text-slate-600 dark:text-slate-300">
-            <div className="font-semibold">Legend</div>
-            <div>Colour and size: how far a posting is in the process (see the row above the map).</div>
-            <div>Ring: the tier of its living scenario.</div>
-            <ul className="space-y-1">
-              {(Object.keys(TIERS) as (keyof typeof TIERS)[]).map((t) => (
-                <li key={t} className="flex items-center gap-2">
-                  <span className="inline-block size-3 rounded-full bg-slate-400" style={{ boxShadow: `0 0 0 ${TIERS[t].width}px ${TIERS[t].color}` }} />
-                  {TIERS[t].label}
-                </li>
-              ))}
-              <li className="flex items-center gap-2">
-                <span className="inline-block size-3.5 rounded bg-slate-900 text-center text-[9px] leading-[14px] text-white">⌂</span> your homes
-              </li>
-            </ul>
-            <div>A number is a bundle of postings, coloured by the furthest among them: click to zoom in.</div>
-          </Card>
           {picked && (
             <Card {...KEEP_DRAWER}>
               <div className="flex items-baseline justify-between gap-2">
@@ -370,6 +395,23 @@ export default function MapView() {
               </ul>
             </Card>
           )}
+          <Card className="text-xs text-slate-600 dark:text-slate-300">
+            <div className="font-semibold">Legend</div>
+            <div>Colour and size: how far a posting is in the process (see the row above the map).</div>
+            <div>Ring: the tier of its living scenario.</div>
+            <ul className="space-y-1">
+              {(Object.keys(TIERS) as (keyof typeof TIERS)[]).map((t) => (
+                <li key={t} className="flex items-center gap-2">
+                  <span className="inline-block size-3 rounded-full bg-slate-400" style={{ boxShadow: `0 0 0 ${TIERS[t].width}px ${TIERS[t].color}` }} />
+                  {TIERS[t].label}
+                </li>
+              ))}
+              <li className="flex items-center gap-2">
+                <span className="inline-block size-3.5 rounded bg-slate-900 text-center text-[9px] leading-[14px] text-white">⌂</span> your homes
+              </li>
+            </ul>
+            <div>A number is a bundle of postings, coloured by the furthest among them: click to zoom in.</div>
+          </Card>
         </div>
       </div>
       {open && <PostingDrawer postingKey={open} onClose={() => setOpen(null)} />}
