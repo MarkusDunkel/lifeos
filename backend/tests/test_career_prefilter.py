@@ -24,6 +24,7 @@ from lifeos.modules.career.scenarios import (
     load_homes,
     load_scenarios,
 )
+from lifeos.modules.jobsearch.decisions import stage_of
 from lifeos.modules.jobsearch.model import Location, Posting
 from lifeos.modules.jobsearch.router import build_router
 from lifeos.modules.jobsearch.store import JobStore
@@ -332,3 +333,40 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     assert options["scenarios"][2]["condition"] == "≥ 2 home office days a week"
     detail = client.get("/api/jobsearch/postings/devjobs/a1").json()
     assert detail["fit"]["profile"] == "data"
+
+
+def test_the_map_lists_the_passing_postings_with_place_and_stage(
+    vault: Vault, store: JobStore
+) -> None:
+    vienna = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
+    store.add([
+        posting("m1", "Data Engineer", ["SQL", "Python"], locs=[vienna]),
+        posting("m2", "Analytics Engineer", ["SQL", "Python"], "This role is 100% remote.",
+                locs=[VIENNA]),
+    ])  # fmt: skip
+    app = FastAPI()
+    app.include_router(build_router(store, "UTC", FitIndex(vault, store)))
+    client = TestClient(app)
+    rows = {r["key"]: r for r in client.get("/api/jobsearch/map").json()["items"]}
+    assert set(rows) == {"devjobs:a1", "devjobs:m1", "devjobs:m2"}  # c3 is under the mark
+    near = rows["devjobs:a1"]
+    assert (near["lat"], near["lon"]) == (47.07, 15.44) and near["scenario"] == "near-a"
+    assert near["stage"] == "prefiltered" and near["rank"] == 1.0 and near["minutes"] < 20
+    assert (rows["devjobs:m1"]["lat"], rows["devjobs:m1"]["scenario"]) == (48.21, "flat")
+    assert rows["devjobs:m2"]["lat"] is None and rows["devjobs:m2"]["scenario"] == "remote"
+    # the owner's decision and a started application move a posting on
+    client.post("/api/jobsearch/postings/devjobs/m1/decision", json={"decision": "yes"})
+    client.post("/api/jobsearch/postings/devjobs/c3/decision", json={"decision": "yes"})
+    store.mark("devjobs:a1", application="https://example.org/ticket/1")
+    rows = {r["key"]: r for r in client.get("/api/jobsearch/map").json()["items"]}
+    assert rows["devjobs:m1"]["stage"] == "yes" and rows["devjobs:a1"]["stage"] == "application"
+    assert rows["devjobs:c3"]["stage"] == "yes" and not rows["devjobs:c3"]["passed"]
+    below = client.get("/api/jobsearch/map", params={"below": True}).json()["items"]
+    assert len(below) == 4 and "devjobs:b2" not in {r["key"] for r in below}  # out of reach
+
+
+def test_stage_of_takes_the_furthest_step() -> None:
+    assert stage_of(None, None, None) == "prefiltered"
+    assert stage_of(None, None, "maybe") == "maybe" and stage_of(None, None, "apply") == "apply"
+    assert stage_of(None, "yes", "no") == "yes" and stage_of("ticket", "no", "no") == "application"
+    assert stage_of(None, "no", "apply") == "no" and stage_of(None, None, "no") == "no"

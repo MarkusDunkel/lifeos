@@ -657,6 +657,14 @@ it lies within a generous distance as the crow flies of it. Rows get `commute` (
 home, those of the scenario's home, the rank as factor); sorting by fit or recommendation
 multiplies the score by the rank of the scenario.
 
+**Map** (`GET /api/jobsearch/map`, tab "Map" of the Jobs page, `features/jobsearch/MapView.tsx`
+with MapLibre GL and the grey basemap.at tiles, loaded on demand): the reachable postings that
+pass the prefilter (or are further on), each at the location its living scenario holds for.
+The colour of a marker is the stage (`decisions.stage_of`: application > the owner's yes > AI
+apply > maybe > prefiltered; no is hidden by default), its ring the tier of the scenario;
+bundles are coloured by the furthest posting in them. Remote postings have no place and are
+listed beside the map. Filters work in the browser; a click opens the posting drawer.
+
 **Dashboard** (`modules/career/dashboard.py`, `GET /api/jobsearch/dashboard`, cached 5 min,
 `?refresh=true`): every section is split by source. Funnel (online → reachable → prefilter →
 prescreened → assessed → recommended → your yes → in application, with today's quota use per

@@ -396,6 +396,34 @@ export const dashboardQuery = (refresh: boolean) =>
     staleTime: refresh ? 0 : 60_000,
   });
 
+/** How far a posting is in the process (``lifeos.modules.jobsearch.decisions.stage_of``). */
+export type MapStage = "application" | "yes" | "apply" | "maybe" | "prefiltered" | "no";
+
+/** A reachable posting for the map; ``lat``/``lon`` are null for remote ones. */
+export type MapPosting = {
+  key: string;
+  title: string;
+  company: string;
+  source: string;
+  firstSeen: string | null;
+  lat: number | null;
+  lon: number | null;
+  scenario: string | null;
+  rank: number;
+  minutes: number | null;
+  fit: number;
+  profile: string | null;
+  stage: MapStage;
+  passed: boolean;
+};
+
+export const mapQuery = (below: boolean) =>
+  queryOptions({
+    queryKey: ["jobsearch", "map", below],
+    queryFn: () => api<{ items: MapPosting[] }>(`/api/jobsearch/map${below ? "?below=true" : ""}`),
+    placeholderData: keepPreviousData,
+  });
+
 export type ApplicationStarted = { issue: number; url: string; folder: string };
 
 export const startApplication = (posting: string) =>

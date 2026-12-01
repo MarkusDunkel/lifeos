@@ -68,7 +68,7 @@ SKILL_CAP = 12.0  # share points for a full skill match (four core skills)
 SKILL_PART, TITLE_PART = 0.6, 0.4
 DESCRIPTION_WEIGHT = 0.7
 PASS_FIT = 35
-VERSION = 4  # bump when the scoring changes
+VERSION = 5  # bump when the scoring changes
 SCORE_CHUNK = 200
 VOCABULARY_TTL = 600.0  # seconds the skill vocabulary is reused
 
@@ -117,6 +117,7 @@ class Fit:
     scenario_label: str = ""
     homeoffice_days: int = 0  # what that scenario wants negotiated
     minutes: float | None = None  # by car from the home of that scenario
+    at: list[float] | None = None  # [lat, lon] of the location the scenario holds for
     reach: bool = False  # a scenario holds
     penalty: float = 1.0  # factor on the ranking: the rank of the scenario
     pending: bool = False  # driving minutes that could change the scenario are missing
@@ -242,7 +243,17 @@ class Scorer:
             fit.homeoffice_days = chosen.homeoffice_days
             fit.reach, fit.penalty = True, chosen.rank
             if chosen.home and chosen.home in near:
-                fit.minutes = near[chosen.home].minutes
+                found = near[chosen.home]
+                fit.minutes = found.minutes
+                if found.lat is not None and found.lon is not None:
+                    fit.at = [found.lat, found.lon]
+            elif not chosen.remote:
+                fit.at = next(
+                    ([loc.lat, loc.lon] for loc in posting.locations
+                     if loc.lat is not None and loc.lon is not None
+                     and chosen.holds(loc.region, loc.lon)),
+                    None,
+                )  # fmt: skip
 
     def score(self, posting: Posting, facts: dict[str, Any] | None = None) -> Fit:
         fit = Fit(0, None, None)

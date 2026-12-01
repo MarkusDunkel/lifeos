@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bot, Briefcase, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Badge, Button, Card, Loading, Page, PageHeader, SearchInput, Select, Tabs } from "../../components/ui";
 import {
   fitOptionsQuery,
@@ -25,7 +25,10 @@ const PERIODS: [string, number | null][] = [
   ["last 30 days", 30],
 ];
 
-export type JobsView = "recommendations" | "catalogue" | "dashboard";
+// the map library is heavy: loaded when the tab is opened
+const MapView = lazy(() => import("./MapView"));
+
+export type JobsView = "recommendations" | "catalogue" | "map" | "dashboard";
 
 export function JobsPage({ view = "recommendations", onView }: { view?: JobsView; onView?: (view: JobsView) => void }) {
   const open = useQuery(recommendationsQuery).data?.open.length;
@@ -49,10 +52,21 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
         tabs={[
           { id: "recommendations", label: "Recommendations", count: open || undefined },
           { id: "catalogue", label: "Catalogue" },
+          { id: "map", label: "Map" },
           { id: "dashboard", label: "Dashboard" },
         ]}
       />
-      {view === "dashboard" ? <DashboardView /> : view === "catalogue" ? <Catalogue /> : <RecommendationsView />}
+      {view === "dashboard" ? (
+        <DashboardView />
+      ) : view === "catalogue" ? (
+        <Catalogue />
+      ) : view === "map" ? (
+        <Suspense fallback={<Loading />}>
+          <MapView />
+        </Suspense>
+      ) : (
+        <RecommendationsView />
+      )}
     </Page>
   );
 }

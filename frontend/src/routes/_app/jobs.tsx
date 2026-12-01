@@ -3,7 +3,7 @@ import { type JobsView, JobsPage } from "../../features/jobsearch/JobsPage";
 
 export const Route = createFileRoute("/_app/jobs")({
   validateSearch: (search: Record<string, unknown>): { view?: JobsView } => ({
-    view: search.view === "dashboard" || search.view === "catalogue" ? search.view : undefined,
+    view: search.view === "dashboard" || search.view === "catalogue" || search.view === "map" ? search.view : undefined,
   }),
   component: Jobs,
 });

@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from lifeos.core.vault import write_atomic
-from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions
+from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, stage_of
 from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import ENTRY_COLUMNS, JobStore, _entry, priority, split_key
@@ -496,6 +496,44 @@ def build_router(
         if store.entry(key) is None:
             raise HTTPException(404, "posting not found")
         return matcher.enqueue(key)
+
+    @router.get("/map")
+    def postings_map(below: bool = False) -> dict:
+        """The reachable online postings for the map, one slim row each: where the posting
+        is (the location its living scenario holds for; none for remote ones), its scenario
+        and how far it is in the process (``stage``). Without ``below`` only postings that
+        pass the prefilter – and those further on, whatever their fit."""
+        _fresh()
+        rows = store.db.connect().execute(
+            "SELECT p.source, p.id, p.title, p.company, p.first_seen, p.fit, p.fit_profile, "
+            "p.penalty, p.fit_detail, p.application, a.recommendation AS verdict "
+            "FROM job_postings p LEFT JOIN job_assessments a "
+            "ON a.source = p.source AND a.id = p.id "
+            "WHERE p.posting IS NOT NULL AND p.gone_at IS NULL AND p.duplicate_of IS NULL "
+            "AND p.reach = 1 AND p.fit_detail IS NOT NULL"
+        ).fetchall()  # fmt: skip
+        decided = decisions.latest()
+        marks: dict[str, int] = {}
+        items = []
+        for r in rows:
+            key = f"{r['source']}:{r['id']}"
+            stage = stage_of(r["application"], (decided.get(key) or {}).get("decision"),
+                             r["verdict"])  # fmt: skip
+            mark = marks.setdefault(r["source"], _pass_mark(r["source"]))
+            passed = (r["fit"] or 0) >= mark
+            if not (below or passed or stage != "prefiltered"):
+                continue
+            detail = json.loads(r["fit_detail"])
+            at = detail.get("at") or [None, None]
+            items.append({
+                "key": key, "title": r["title"] or "", "company": r["company"] or "",
+                "source": r["source"], "firstSeen": r["first_seen"],
+                "lat": at[0], "lon": at[1],
+                "scenario": detail.get("scenario"), "rank": r["penalty"] or 1.0,
+                "minutes": detail.get("minutes"), "fit": r["fit"] or 0,
+                "profile": r["fit_profile"], "stage": stage, "passed": passed,
+            })  # fmt: skip
+        return {"items": items}
 
     @router.get("/fit/options")
     def fit_options() -> dict:

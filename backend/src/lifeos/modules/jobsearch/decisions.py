@@ -35,6 +35,25 @@ ORIGINS = ("recommended", "missed")
 MAX_REASON = 2000
 
 
+# How far a posting is in the process, the furthest first.
+STAGES = ("application", "yes", "apply", "maybe", "prefiltered", "no")
+
+
+def stage_of(application: Any, decision: str | None, verdict: str | None) -> str:
+    """Where a posting stands: an application is started, the owner said yes, the AI
+    recommends it (apply) or is unsure (maybe), it only passed the prefilter – or it is out
+    (the owner's no, else the AI's)."""
+    if application:
+        return "application"
+    if decision == "yes":
+        return "yes"
+    if decision == "no" or verdict == "no":
+        return "no"
+    if verdict in ("apply", "maybe"):
+        return verdict
+    return "prefiltered"
+
+
 class Decisions:
     def __init__(
         self, vault: Vault, committer: Callable[[list[str], str], None] | None = None
