@@ -85,6 +85,7 @@ class Control:
             worker=read_json(self.state_dir / WORKER_FILE) if self.state_dir else None,
             deployer=heartbeat.get("at"),
             server_version=heartbeat.get("version"),
+            branch_head=heartbeat.get("branchHead"),
             checks=run_checks(self.settings),
             system_checks=[disk_check(self.vault.root)],
         )

@@ -46,6 +46,7 @@ WORKER_SECONDS = int(os.environ.get("LIFEOS_WORKER_SECONDS", "240"))
 EXTENSIONS = Path(os.environ.get("LIFEOS_EXTENSIONS_DIR", "/srv/lifeos/private"))
 PRIVATE = Path(os.environ.get("LIFEOS_PRIVATE_PATTERNS", "/srv/lifeos/deploy/private-patterns.txt"))
 MARKER_MAX_AGE = 3600  # a run marker older than this is left over from a killed run
+HEAD_SECONDS = 60  # how often the deploy branch on GitHub is asked for its newest commit
 WORKER_STARTED = "lifeos.worker job "  # logged once per job when the worker starts
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
@@ -232,6 +233,27 @@ def deploy(req: dict[str, Any]) -> dict[str, Any] | None:
     return {"status": "rolled_back", "version": previous[:7], "message": message + note}
 
 
+def branch_head(heartbeat: Path, now: float | None = None) -> tuple[str, float] | None:
+    """The newest commit of the deploy branch on GitHub (short hash) and when it was asked.
+
+    Pushes to the branch need not be deployed at once (e.g. documentation only), so a PC task
+    may run a newer commit than the server; the control room compares with this one too.
+    Asked at most every ``HEAD_SECONDS`` (``git ls-remote``, no change to the checkout);
+    in between, and when GitHub does not answer, the last answer is kept."""
+    now = time.time() if now is None else now
+    try:
+        last = json.loads(heartbeat.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    sha, at = last.get("branchHead"), last.get("branchHeadAt")
+    kept = (sha, at) if isinstance(sha, str) and isinstance(at, (int, float)) else None
+    if kept and now - kept[1] < HEAD_SECONDS:
+        return kept
+    code, out = run(["git", "ls-remote", "origin", f"refs/heads/{BRANCH}"], cwd=APP, timeout=30)
+    sha = out.split()[0] if code == 0 and out.split() else ""
+    return (sha[:7], now) if SHA.fullmatch(sha) else kept
+
+
 def main() -> int:
     import fcntl  # Linux host only; without it at the top the module imports in tests
 
@@ -242,6 +264,9 @@ def main() -> int:
     # the commit the server runs: the control room compares the PC tasks' commit with it
     code, version = run(["git", "rev-parse", "--short", "HEAD"], cwd=APP, timeout=30)
     data = {"at": beat} | ({"version": version.strip()} if code == 0 else {})
+    head = branch_head(heartbeat)
+    if head:
+        data |= {"branchHead": head[0], "branchHeadAt": head[1]}
     heartbeat.with_suffix(".tmp").write_text(json.dumps(data) + "\n", encoding="utf-8")
     heartbeat.with_suffix(".tmp").replace(heartbeat)
     with open(QUEUE / ".lock", "w") as lock:
