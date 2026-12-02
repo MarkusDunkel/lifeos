@@ -3,8 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Download, ExternalLink, Send, Upload } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Badge, Button, buttonClass, Card, EmptyState, Notice, Page, PageHeader, QueryState, SectionTitle, Segmented } from "../../components/ui";
-import { useStored } from "../../lib/useMediaQuery";
-import { CERTIFICATES_URL, contents, downloadApplication, type Mode, MODE_IDS, MODES, type SentItem, sentQuery, uploadCertificates } from "./api";
+import { CERTIFICATES_URL, contents, downloadApplication, type Mode, MODES, type SentItem, type SentOverview, sentQuery, setMode, uploadCertificates } from "./api";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -74,14 +73,27 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
+function SentCard({ item }: { item: SentItem }) {
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const choose = useMutation({
+    mutationFn: (mode: Mode) => setMode(item.folder, mode),
+    onMutate: (mode) => {
+      // show the choice at once; the list is read again when the server answered
+      setError(null);
+      queryClient.setQueryData<SentOverview>(sentQuery.queryKey, (old) =>
+        old ? { ...old, items: old.items.map((i) => (i.folder === item.folder ? { ...i, mode } : i)) } : old,
+      );
+    },
+    onError: (e) => setError(errorText(e)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["sent"] }),
+  });
   const fetchZip = useMutation({
-    mutationFn: () => downloadApplication(item, mode),
+    mutationFn: () => downloadApplication(item),
     onMutate: () => setError(null),
     onError: (e) => setError(errorText(e)),
   });
-  const files = contents(mode, item.parts);
+  const files = contents(item.mode, item.parts);
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -89,9 +101,24 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
           <h3 className="truncate font-semibold">{item.company || item.name}</h3>
           <p className="truncate text-sm text-slate-600 dark:text-slate-300">{item.position}</p>
         </div>
-        <Button icon={Download} loading={fetchZip.isPending} onClick={() => fetchZip.mutate()}>
+        <Button icon={Download} loading={fetchZip.isPending} disabled={choose.isPending} onClick={() => fetchZip.mutate()}>
           Download
         </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+        <span className="text-sm font-medium">PDF files</span>
+        <Segmented size="sm" label={`PDF files in the download of ${item.company}`} value={item.mode} onChange={(mode) => choose.mutate(mode)} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
+        <span className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+          {files.map((f) => (
+            <Badge key={f}>{f}</Badge>
+          ))}
+          {item.certificates_current && (
+            <Badge tone="warn" title="No certificates were kept when this was sent">
+              today's certificates
+            </Badge>
+          )}
+          {!item.parts.includes("certificates") && <Badge tone="warn">no certificates</Badge>}
+        </span>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
         <Fact label="Sent on">{item.sent}</Fact>
@@ -108,16 +135,6 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
         </Fact>
       </dl>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        <span>Download holds:</span>
-        {files.map((f) => (
-          <Badge key={f}>{f}</Badge>
-        ))}
-        {item.certificates_current && (
-          <Badge tone="warn" title="No certificates were kept when this was sent">
-            today's certificates
-          </Badge>
-        )}
-        {!item.parts.includes("certificates") && <Badge tone="warn">no certificates</Badge>}
         <span className="flex-1" />
         {item.ticket && (
           <a href={item.ticket} target="_blank" rel="noreferrer" className="underline">
@@ -140,24 +157,19 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
 
 export function SendPage() {
   const query = useQuery(sentQuery);
-  const [mode, setMode] = useStored<Mode>("send.mode", "bundle", MODE_IDS);
   const items = query.data?.items ?? [];
   return (
     <Page width="lg">
       <PageHeader icon={Send} title="Sent" subtitle="Every application you sent, to download exactly as it went out." />
       <div className="space-y-8">
         <section className="space-y-3">
-          <SectionTitle hint="These two settings apply to every download below, not to one application.">Download settings</SectionTitle>
-          <Card className="space-y-4">
-            <Setting label="PDF files in a download" hint={`${MODES.find((m) => m.id === mode)?.hint}.`}>
-              <Segmented label="PDF files in a download" value={mode} onChange={setMode} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
-            </Setting>
-            <hr className="border-slate-200 dark:border-slate-800" />
+          <SectionTitle hint="The same file for every application.">Certificates</SectionTitle>
+          <Card>
             <CertificatesSetting />
           </Card>
         </section>
         <section className="space-y-3">
-          <SectionTitle hint="Each download is a ZIP with one folder named like the application.">
+          <SectionTitle hint="Choose per application how its PDFs are split, as the company's portal wants them. The download is a ZIP with one folder named like the application.">
             Sent applications{query.data ? ` (${items.length})` : ""}
           </SectionTitle>
           <QueryState query={query} what="sent applications" />
@@ -167,7 +179,7 @@ export function SendPage() {
             </EmptyState>
           )}
           {items.map((item) => (
-            <SentCard key={item.folder} item={item} mode={mode} />
+            <SentCard key={item.folder} item={item} />
           ))}
         </section>
       </div>

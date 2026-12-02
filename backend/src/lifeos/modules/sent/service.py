@@ -4,7 +4,8 @@ When an application is sent, ``sent.yaml`` in its folder records the facts (comp
 position, contact, date) and the documents: the frozen letter and CV, the version of the
 project sheet and the certificates of that day. The PDFs live in the file store, never in
 the vault. The download puts them into a ZIP with one folder, split into files by one of
-three modes (see ``MODES``).
+three modes (see ``MODES``). The mode belongs to the application (``download:`` in
+``sent.yaml``): it is the form the company's portal asks for.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Callable
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -29,6 +31,7 @@ from lifeos.modules.applications.profile import APPLICATIONS_DIR, PERSONAL_FILE
 SENT_FILE = "sent.yaml"
 CERTIFICATES = f"{CERTIFICATES_DIR}/Zeugnisse.pdf"  # the current file, replaced by an upload
 MAX_UPLOAD = 40 * 1024 * 1024
+DEFAULT_MODE = "bundle"
 # What the download contains, per mode: (name of a file, its parts in order).
 MODES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     # the application in one PDF, the certificates in a second one
@@ -161,10 +164,21 @@ def merge(pdfs: list[bytes]) -> bytes:
     return out.getvalue()
 
 
+def mode_of(record: dict[str, Any]) -> str:
+    mode = str(record.get("download") or "")
+    return mode if mode in MODES else DEFAULT_MODE
+
+
 class SentService:
-    def __init__(self, vault: Vault, files: FileStore) -> None:
+    def __init__(
+        self,
+        vault: Vault,
+        files: FileStore,
+        committer: Callable[[list[str], str], None] | None = None,
+    ) -> None:
         self.vault = vault
         self.files = files
+        self.committer = committer
 
     # -- certificates -------------------------------------------------------------------
 
@@ -242,6 +256,7 @@ class SentService:
                 "posting_url": record.get("posting_url", ""),
                 "sheet": {"slug": sheet["slug"], "version": sheet["version"]} if sheet else None,
                 "parts": sorted(parts),
+                "mode": mode_of(record),
                 # no certificates were kept when it was sent: the download adds today's
                 "certificates_current": parts.get("certificates") == CERTIFICATES,
             })  # fmt: skip
@@ -249,13 +264,36 @@ class SentService:
 
     # -- the download -------------------------------------------------------------------
 
-    def download(self, folder: str, mode: str) -> tuple[str, bytes]:
-        """``(file name, ZIP)``: one folder with the PDFs of the application, split by mode."""
-        if mode not in MODES:
-            raise SentError(f"unknown mode {mode!r} (one of {', '.join(MODES)})")
+    def _record(self, folder: str) -> dict[str, Any]:
         record = next((r for r in read_records(self.vault) if r["folder"] == folder), None)
         if record is None:
             raise SentError("this application was not sent", 404)
+        return record
+
+    def set_mode(self, folder: str, mode: str) -> dict[str, Any]:
+        """Remember how this application's download is split (``download:`` in ``sent.yaml``)."""
+        if mode not in MODES:
+            raise SentError(f"unknown mode {mode!r} (one of {', '.join(MODES)})")
+        record = self._record(folder)
+        rel = f"{record['folder']}/{SENT_FILE}"
+        path = self.vault.resolve(rel)
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if mode_of(data) != mode or "download" not in data:
+            data["download"] = mode
+            write_atomic(path, yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+            if self.committer:
+                self.committer([rel], f"application: download as {mode} – {record['name']}\n")
+        return {"folder": record["folder"], "mode": mode}
+
+    def download(self, folder: str, mode: str | None = None) -> tuple[str, bytes]:
+        """``(file name, ZIP)``: one folder with the PDFs of the application.
+
+        Split by the application's own mode, or by ``mode`` when one is given.
+        """
+        record = self._record(folder)
+        mode = mode or mode_of(record)
+        if mode not in MODES:
+            raise SentError(f"unknown mode {mode!r} (one of {', '.join(MODES)})")
         parts = {p: self.files.resolve(rel).read_bytes() for p, rel in self._parts(record).items()}
         if "letter" not in parts and "cv" not in parts:
             raise SentError("the PDFs of this application are not in the file store", 404)

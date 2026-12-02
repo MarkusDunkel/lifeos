@@ -197,7 +197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(applications_router(applications))
     app.include_router(sheets_router(sheets, lambda: used_sheets(vault)))
-    app.include_router(sent_router(SentService(vault, files)))
+    app.include_router(sent_router(SentService(vault, files, committer=background_committer(git))))
     app.include_router(career_router(CareerService(
         vault, committer=background_committer(git), jobs=jobs, matcher=matcher,
         decisions=decisions, reviews=reviews,

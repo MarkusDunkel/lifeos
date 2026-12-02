@@ -8,7 +8,6 @@ export const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "single", label: "One PDF", hint: "Everything in a single PDF, the certificates at the end" },
   { id: "separate", label: "Separate PDFs", hint: "Cover letter, CV, project sheet and certificates as one PDF each" },
 ];
-export const MODE_IDS = MODES.map((m) => m.id);
 
 export type Part = "letter" | "cv" | "sheet" | "certificates";
 const PART_LABEL: Record<Part, string> = { letter: "cover letter", cv: "CV", sheet: "project sheet", certificates: "certificates" };
@@ -42,6 +41,7 @@ export type SentItem = {
   posting_url: string;
   sheet: { slug: string; version: number } | null;
   parts: Part[];
+  mode: Mode; // how this application's download is split
   certificates_current: boolean; // none were kept when it was sent: today's file is added
 };
 
@@ -95,5 +95,7 @@ export async function download(url: string, fallback: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
-export const downloadApplication = (item: SentItem, mode: Mode) =>
-  download(`/api/sent/download?${qs({ folder: item.folder, mode })}`, `${item.name}.zip`);
+/** Download the application in its own mode. */
+export const downloadApplication = (item: SentItem) => download(`/api/sent/download?${qs({ folder: item.folder })}`, `${item.name}.zip`);
+
+export const setMode = (folder: string, mode: Mode) => api<{ folder: string; mode: Mode }>(`/api/sent/mode?${qs({ folder })}`, { method: "PUT", json: { mode } });

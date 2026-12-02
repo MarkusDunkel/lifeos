@@ -5,6 +5,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import BaseModel
 
 from lifeos.modules.sent.service import MAX_UPLOAD, SentError, SentService
 
@@ -15,6 +16,10 @@ def attachment(name: str) -> str:
     return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"
 
 
+class ModeRequest(BaseModel):
+    mode: str
+
+
 def build_router(service: SentService) -> APIRouter:
     router = APIRouter(prefix="/api/sent", tags=["sent"])
 
@@ -23,10 +28,14 @@ def build_router(service: SentService) -> APIRouter:
         return service.list()
 
     @router.get("/download")
-    def download(folder: str = Query(...), mode: str = Query("bundle")) -> Response:
+    def download(folder: str = Query(...), mode: str | None = Query(None)) -> Response:
         name, data = service.download(folder, mode)
         headers = {"Content-Disposition": attachment(name), "Cache-Control": "no-store"}
         return Response(data, media_type="application/zip", headers=headers)
+
+    @router.put("/mode")
+    def set_mode(body: ModeRequest, folder: str = Query(...)) -> dict:
+        return service.set_mode(folder, body.mode)
 
     @router.get("/certificates")
     def certificates() -> Response:

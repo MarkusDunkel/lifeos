@@ -235,6 +235,14 @@ def test_download_modes(apps: Applications, vault: Vault, files: FileStore) -> N
     }
     with pytest.raises(SentError):
         service.download(APP, "other")
+    # the mode belongs to the application: remembered in sent.yaml, used by its download
+    assert service.list()["items"][0]["mode"] == "bundle"
+    assert len(names_and_pages(service.download(APP)[1])) == 2
+    assert service.set_mode(APP, "separate") == {"folder": APP, "mode": "separate"}
+    assert service.list()["items"][0]["mode"] == "separate"
+    assert len(names_and_pages(service.download(APP)[1])) == 4
+    with pytest.raises(SentError):
+        service.set_mode(APP, "other")
     # later certificates do not change what went out
     service.set_certificates(pdf(5))
     assert names_and_pages(service.download(APP, "single")[1]) == {

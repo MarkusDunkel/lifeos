@@ -410,8 +410,8 @@ of today's certificates under their content hash (the same file is kept once), a
 project sheet is pinned to a version. `sent.yaml` in the application folder records the
 facts (company, position, place, contact from the letter's address lines, date, ticket) and
 those files. The page **Sent** (`modules/sent`, `/api/sent`) lists every `sent.yaml` and
-offers the application as a ZIP with one folder, split into PDFs by a mode chosen on the
-page: `bundle` (letter + CV + sheet in one PDF, certificates in a second), `single`
+offers the application as a ZIP with one folder, split into PDFs by the mode chosen for
+that application (`download:` in `sent.yaml`, as the company's portal wants it): `bundle` (letter + CV + sheet in one PDF, certificates in a second), `single`
 (everything in one PDF) or `separate` (one PDF each). The certificates are one PDF the owner
 uploads on that page (`PUT /api/sent/certificates`, body = the file).
 
