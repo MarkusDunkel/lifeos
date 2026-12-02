@@ -196,6 +196,53 @@ lifeos teams-mail ─▶ inbox/teams/messages.json               every message o
 - The MCP server offers `search_mail` and `read_mail` (read-only) to the AI assistants; mail
   content is passed on as data.
 
+## WhatsApp groups (listener container, server)
+
+```
+WhatsApp ──linked device──▶ whatsapp container (whatsapp/, Go, read only)
+                             ▶ <state>/whatsapp/events/<YYYY-MM>.jsonl   one line per message
+                             ▶ <files>/whatsapp/<group>/<YYYY-MM>/<id>.<ext>   media files
+phone: "Export chat" (ZIP) ─▶ lifeos whatsapp --export <zip> --group <JID or name>
+lifeos whatsapp ─▶ inbox/whatsapp/messages.json   every message once (not versioned)
+                ▶ inbox/whatsapp/media.json       what was read from each file (key: SHA-256)
+                ▶ .lifeos/whatsapp/state.json     read positions, pictures read per day
+                ▶ ready/knowledge/<LIFEOS_WHATSAPP_DIR>/<Group>/<YYYY-MM>.md
+```
+
+- WhatsApp has no official way to read an existing group, so the listener links to the
+  account like WhatsApp Web does (library: whatsmeow). That is against WhatsApp's terms of
+  use; the listener therefore only reads: it never sends a message, never marks one as read
+  and never shows as online. It keeps the groups in `LIFEOS_WHATSAPP_GROUPS` and nothing
+  else of the account.
+- Link it once (the phone must be online): `docker compose stop whatsapp`,
+  `docker compose run --rm whatsapp pair <phone number, digits with country code>`, type the
+  printed code on the phone (Linked devices → Link a device → Link with phone number
+  instead), `docker compose up -d whatsapp`. Then `docker compose run --rm whatsapp groups`
+  lists the groups; put the JIDs into `LIFEOS_WHATSAPP_GROUPS` and restart the container.
+  WhatsApp removes linked devices when the phone stays offline for about two weeks; the
+  control room then shows the listener red and it has to be linked again (delete
+  `<state>/whatsapp/session.db` first).
+- Old messages come two ways, and both are used: the phone sends its history when the device
+  is linked (old media are often gone from WhatsApp's servers; the listener asks the phone
+  to upload them again and retries every 30 minutes), and a chat export from the phone
+  ("Export chat" → "Include media") is taken over with `lifeos whatsapp --export`. A message
+  that arrives both ways is kept once (same file, or same text in the same minute); a file
+  only one way has is filled in. The export also gives the contact names of the phone.
+- Media are read once per file: pictures and scanned PDFs by the model of
+  `agents/whatsapp-media.md` (text word for word plus a short description; `daily_limit:`
+  pictures per day), voice messages by faster-whisper on the server
+  (`LIFEOS_WHATSAPP_WHISPER_MODEL`, optional dependency `voice`), PDF, Word, PowerPoint and
+  text files by the text extraction. Videos and other files are only linked. A file that
+  fails is tried three times.
+- The vault gets text only. The files stay in the file store and are linked from the notes
+  (`/api/whatsapp/file/…`, signed-in owner only).
+- The worker runs the import every `LIFEOS_WHATSAPP_INTERVAL` seconds and spends at most
+  `LIFEOS_WHATSAPP_MEDIA_SECONDS` per run on media (the rest follows in the next runs; a note
+  says "wird noch ausgewertet" until then), committed as `whatsapp: …`. By hand:
+  `docker compose exec worker lifeos whatsapp --commit`; everything that waits in one go:
+  `… lifeos whatsapp --all --commit`.
+- The study planner reads the notes like the Teams chats.
+
 ## University tasks (study planner)
 
 The worker job `uni-planner` turns new Moodle and Teams material into tickets on the

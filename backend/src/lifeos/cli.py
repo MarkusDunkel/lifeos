@@ -86,6 +86,25 @@ def main(argv: list[str] | None = None) -> int:
     teams_mail.add_argument(
         "--commit", action="store_true", help="commit the notes and sync the vault afterwards"
     )
+    whatsapp = sub.add_parser(
+        "whatsapp", help="turn the messages and media of the WhatsApp listener into notes"
+    )
+    whatsapp.add_argument(
+        "--export", type=Path, default=None, help="first take over a chat export (ZIP)"
+    )
+    whatsapp.add_argument(
+        "--group", default=None, help="with --export: JID or name of the group it belongs to"
+    )
+    whatsapp.add_argument(
+        "--all", action="store_true",
+        help="read all waiting media in this run instead of LIFEOS_WHATSAPP_MEDIA_SECONDS",
+    )  # fmt: skip
+    whatsapp.add_argument(
+        "--no-limit", action="store_true", help="ignore the daily limit of pictures"
+    )
+    whatsapp.add_argument(
+        "--commit", action="store_true", help="commit the notes and sync the vault afterwards"
+    )
     sub.add_parser("worker", help="run background jobs (vault git sync)")
     sub.add_parser("git-sync", help="sync the vault with its git remote once")
     usage = sub.add_parser(
@@ -143,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         result = teams_mail_job(settings, git_sync_for(settings))()
         print(f"{result.status}: {result.message}")
         return 0 if result.status == "ok" else 1
+    if args.cmd == "whatsapp":
+        return _whatsapp(args)
     if args.cmd == "jobsearch":
         return _jobsearch(args)
     if args.cmd == "agents":
@@ -478,6 +499,37 @@ def _jobsearch(args) -> int:
         run.status, run.message = "ok", result.summary()
     print(f"\n{result.listed} postings listed on devjobs.at; {result.summary()}")
     return 0
+
+
+def _whatsapp(args: argparse.Namespace) -> int:
+    from lifeos.connectors.whatsapp.setup import build_whatsapp
+    from lifeos.connectors.whatsapp.sync import report_dict
+    from lifeos.core.config import get_settings
+    from lifeos.core.git_sync import file_list, git_sync_for
+    from lifeos.core.vault import Vault
+
+    settings = get_settings()
+    importer = build_whatsapp(settings, Vault.open(settings.vault_root))
+    if args.no_limit:
+        importer.look_limit = None
+    budget = None if args.all else float(settings.whatsapp_media_seconds)
+    if args.export:
+        if not args.group:
+            print("--export needs --group (the JID or the name of the group)")
+            return 2
+        report = importer.import_export(args.export, args.group, budget)
+    else:
+        report = importer.run(budget)
+    _print(report_dict(report))
+    if args.commit:
+        git = git_sync_for(settings)
+        summary = report.summary()
+        committed = git.commit_paths(
+            [importer.target_dir], lambda files: f"whatsapp: {summary}\n\n{file_list(files)}"
+        )
+        if committed:
+            print(f"git sync: {git.run().status}")
+    return 1 if report.errors else 0
 
 
 def _teams_files(args: argparse.Namespace) -> int:

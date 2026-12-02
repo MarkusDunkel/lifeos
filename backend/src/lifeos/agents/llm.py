@@ -76,8 +76,22 @@ class Llm(Protocol):
         prompt: str,
         schema: type[BaseModel],
         effort: str,
-        images: list[bytes] | None = None,  # PNGs the model looks at, e.g. rendered pages
+        images: list[bytes] | None = None,  # pictures the model looks at (PNG, JPEG, WebP, GIF)
+        documents: list[bytes] | None = None,  # PDFs the model reads, e.g. a scanned handout
     ) -> tuple[Any, Usage]: ...
+
+
+def image_type(data: bytes) -> str:
+    """The media type of a picture the models accept, read from its first bytes."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    raise ValueError("not a PNG, JPEG, WebP or GIF picture")
 
 
 def usage_usd(model: str, usage: Any) -> Usage:
@@ -154,13 +168,18 @@ class AnthropicLlm:
         schema: type[BaseModel],
         effort: str,
         images: list[bytes] | None = None,
+        documents: list[bytes] | None = None,
     ) -> tuple[Any, Usage]:
         content: Any = prompt
-        if images:
+        if images or documents:
             content = [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                             "data": base64.b64encode(png).decode("ascii")}}
-                for png in images
+                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                "data": base64.b64encode(pdf).decode("ascii")}}
+                for pdf in documents or []
+            ] + [
+                {"type": "image", "source": {"type": "base64", "media_type": image_type(image),
+                                             "data": base64.b64encode(image).decode("ascii")}}
+                for image in images or []
             ] + [{"type": "text", "text": prompt}]  # fmt: skip
         # streamed: long structured answers exceed the SDK's non-streaming time limit
         with self.client.beta.messages.stream(
@@ -234,16 +253,25 @@ class ClaudeCodeLlm:
         schema: type[BaseModel],
         effort: str,
         images: list[bytes] | None = None,
+        documents: list[bytes] | None = None,
     ) -> tuple[Any, Usage]:
         with tempfile.TemporaryDirectory(prefix="lifeos-images-") as tmp:
             extra: dict[str, Any] = {}
-            if images:
+            if images or documents:
                 # Claude Code sees images through its Read tool: the pages as files in an
                 # otherwise empty working directory, and only Read allowed
                 names = []
-                for i, png in enumerate(images, 1):
-                    (Path(tmp) / f"page-{i}.png").write_bytes(png)
-                    names.append(f"page-{i}.png")
+                for i, pdf in enumerate(documents or [], 1):
+                    (Path(tmp) / f"document-{i}.pdf").write_bytes(pdf)
+                    names.append(f"document-{i}.pdf")
+                for i, image in enumerate(images or [], 1):
+                    try:
+                        suffix = image_type(image).split("/")[1]
+                    except ValueError:
+                        suffix = "png"
+                    name = f"page-{i}.{suffix}"
+                    (Path(tmp) / name).write_bytes(image)
+                    names.append(name)
                 prompt = (
                     "Look at these images with the Read tool first (in this order): "
                     + ", ".join(names)
@@ -251,7 +279,7 @@ class ClaudeCodeLlm:
                     + prompt
                 )
                 extra = {"tools": ("Read",), "workdir": Path(tmp),
-                         "max_turns": len(images) + 4}  # fmt: skip
+                         "max_turns": len(names) + 4}  # fmt: skip
             return self._parse(system, prompt, schema, effort, extra)
 
     def _parse(

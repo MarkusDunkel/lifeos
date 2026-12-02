@@ -53,7 +53,7 @@ VAULT = "vault"
 # targets that live in the vault: one box in the diagram, one arrow to the vault sync
 VAULT_TARGETS = (
     "kb-moodle", "kb-teams-chats", "kb-teams-files", "kb-presentations", "kb-planning",
-    "applications",
+    "applications", "kb-whatsapp",
 )  # fmt: skip
 
 # The global id of every building block: a letter for its kind and a number. The numbers
@@ -88,6 +88,9 @@ REFS: dict[str, int] = {
     "factory-boards": 51, "factory-sites": 52, "software-factory": 53,
     # job boards the server collects itself (the former "market" blocks; 55 was their pool)
     "job-boards": 54, "job-collect": 56, "db-backup": 57,
+    # WhatsApp groups: the listener (a container of its own) and the import job
+    "whatsapp": 58, "whatsapp-inbox": 59, "kb-whatsapp": 60,
+    "whatsapp-listener": 61, "whatsapp-import": 62,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
@@ -206,10 +209,19 @@ def build_catalog(s: Settings) -> Catalog:
         Node("devjobs", "devjobs.at", "source", "job postings"),
         Node("github-boards", "GitHub boards", "source", "tickets and comments"),
         Node("job-boards", "Further job boards", "source", "collected by the server (extensions)"),
+        Node("whatsapp", "WhatsApp", "source", "selected groups (read only)"),
         # what LifeOS keeps (vault and state)
         Node("kb-moodle", "Moodle courses", "dataset", f"{kb}/{s.moodle_dir}", s.moodle_dir),
         Node("kb-teams-chats", "Teams chats", "dataset", f"{kb}/{teams}/Chats", f"{teams}/Chats"),
         Node("kb-teams-files", "Teams files", "dataset", f"{kb}/{teams}/…", teams),
+        Node("whatsapp-inbox", "WhatsApp messages and files", "dataset", "raw lines, file store"),
+        Node(
+            "kb-whatsapp",
+            "WhatsApp groups",
+            "dataset",
+            f"{kb}/{s.whatsapp_dir}",
+            s.whatsapp_dir,
+        ),  # fmt: skip
         Node(
             "kb-presentations",
             "Presentation notes",
@@ -290,6 +302,7 @@ def build_catalog(s: Settings) -> Catalog:
     agents_on = s.agents_interval > 0 and bool(s.github_token)
     releases = agents_on and bool(s.app_repo)
     pc_on = bool(s.control_report_token)
+    whatsapp_on = s.whatsapp_interval > 0 or bool(s.whatsapp_groups.strip())
     processes = [
         _daily(
             "moodle-sync",
@@ -328,6 +341,36 @@ def build_catalog(s: Settings) -> Catalog:
             description="Mirrors the synced Teams document libraries on the PC into the vault.",
         ),  # fmt: skip
         Process(
+            "whatsapp-listener",
+            "Listen to the WhatsApp groups",
+            EXTERNAL,
+            "always on · heartbeat every 10 min",
+            enabled=pc_on and whatsapp_on,
+            inputs=("whatsapp",),
+            outputs=("whatsapp-inbox",),
+            warn_after=30 * MIN,
+            fail_after=2 * HOUR,
+            hint="On the server: `docker compose logs whatsapp`. Not linked or logged out: "
+            "`docker compose stop whatsapp`, `docker compose run --rm whatsapp pair <phone>`, "
+            "type the code on the phone, `docker compose up -d whatsapp`. See docs/vault.md.",
+            description="A container of its own: a linked WhatsApp device that only reads. It "
+            "keeps the messages and files of the groups in LIFEOS_WHATSAPP_GROUPS, never sends "
+            "and never marks anything as read.",
+        ),  # fmt: skip
+        _job(
+            "whatsapp-import",
+            "Turn WhatsApp messages and files into notes",
+            s.whatsapp_interval,
+            inputs=("whatsapp-inbox",),
+            outputs=("kb-whatsapp",),
+            mirror=True,
+            quiet_skips=("another WhatsApp import is running",),
+            ai=("whatsapp-media",),
+            description="Writes one note per group and month and commits them as `whatsapp: …`. "
+            "Pictures and scanned PDFs are read by the AI, voice messages by Whisper on the "
+            "server, documents by the text extraction; the files stay in the file store.",
+        ),  # fmt: skip
+        Process(
             "presentations",
             "Turn presentations into notes",
             MANUAL,
@@ -346,7 +389,7 @@ def build_catalog(s: Settings) -> Catalog:
             "Turn course material into university tickets",
             s.uni_planner_interval,
             enabled=bool(s.github_token and s.university_project),
-            inputs=("kb-moodle", "kb-teams-chats", "kb-teams-files"),
+            inputs=("kb-moodle", "kb-teams-chats", "kb-teams-files", "kb-whatsapp"),
             outputs=("act-university",),
             checks=("github",),
             warn_after=3 * HOUR,
@@ -355,7 +398,7 @@ def build_catalog(s: Settings) -> Catalog:
             ai=("uni-planner",),
             reacts_to=("act-university",),
             reaction="comments",
-            description="The AI turns new Moodle and Teams material into tickets on the "
+            description="The AI turns new Moodle, Teams and WhatsApp material into tickets on the "
             "University board and keeps them current (never deletes, closes).",
         ),  # fmt: skip
         _job(

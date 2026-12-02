@@ -40,6 +40,7 @@ PLANNER_INPUTS = {
     "moodle": "kb-moodle",
     "teams-messages": "kb-teams-chats",
     "teams-files": "kb-teams-files",
+    "whatsapp": "kb-whatsapp",
 }
 
 

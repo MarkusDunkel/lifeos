@@ -147,6 +147,39 @@ def teams_mail_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     return run
 
 
+def whatsapp_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """Turn new WhatsApp messages into notes, read their media, commit as ``whatsapp: …``."""
+    from lifeos.connectors.whatsapp.setup import build_whatsapp
+    from lifeos.connectors.whatsapp.sync import Busy
+
+    def run() -> JobResult:
+        importer = build_whatsapp(settings, Vault.open(settings.vault_root))
+        if importer.events_dir is None or not importer.events_dir.is_dir():
+            return JobResult("skipped", "no listener events yet (is the listener linked?)")
+        try:
+            report = importer.run(budget=settings.whatsapp_media_seconds)
+        except Busy as exc:
+            return JobResult("skipped", str(exc))
+        except Exception as exc:
+            return JobResult("error", f"WhatsApp: {type(exc).__name__}: {exc}")
+        summary = report.summary()
+        pushed = ""
+        try:
+            committed = git.commit_paths(
+                [importer.target_dir],
+                lambda files: f"whatsapp: {summary}\n\n{file_list(files)}",
+            )
+        except GitError as exc:
+            return JobResult("error", f"{summary}; commit failed: {exc}")
+        if committed:
+            pushed = f"; git sync {git.run().status}"
+        if report.errors:
+            return JobResult("error", f"{summary}{pushed}; {report.errors[0]}")
+        return JobResult("ok", summary + pushed)
+
+    return run
+
+
 def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """Poll the applications board and run the handler of each column change once;
     release the postings of applications whose ticket was deleted."""
@@ -539,6 +572,10 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
                 Daily(parse_time(settings.teams_mail_sync_at), ZoneInfo(settings.timezone)),
                 teams_mail_job(settings, git),
             )
+        )
+    if settings.whatsapp_interval > 0:
+        jobs.append(
+            Job("whatsapp-import", Every(settings.whatsapp_interval), whatsapp_job(settings, git))
         )
     if settings.applications_interval > 0:
         jobs.append(

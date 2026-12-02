@@ -70,6 +70,7 @@ CATEGORIES = {
     "moodle-file": "moodle",
     "teams-messages": "teams-messages",
     "folder-file": "teams-files",
+    "whatsapp-messages": "whatsapp",
 }
 BUDGET = 120_000  # characters of notes per run
 NOTE_CAP = 12_000  # characters per note; chats keep their newest part
@@ -198,7 +199,7 @@ class Ticket:
 def _cap(text: str, kind: str) -> str:
     if len(text) <= NOTE_CAP:
         return text
-    if kind == "teams-messages":  # newest messages are at the end
+    if kind in ("teams-messages", "whatsapp-messages"):  # newest messages are at the end
         return "[… older messages left out …]\n" + text[-NOTE_CAP:]
     return text[:NOTE_CAP] + "\n[… cut …]"
 

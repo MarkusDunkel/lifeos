@@ -33,9 +33,10 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# `voice`: faster-whisper for the voice messages of the WhatsApp import
+RUN uv sync --frozen --no-dev --extra voice --no-install-project
 COPY backend/ ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --extra voice
 
 COPY --from=web /web/dist /app/static
 
@@ -54,6 +55,6 @@ CMD ["lifeos", "serve", "--host", "0.0.0.0", "--port", "8000"]
 
 # --- 3. Tests (built by ops/deployer.py before a release; not the running image) ---
 FROM app AS test
-RUN uv sync --frozen
+RUN uv sync --frozen --extra voice
 # The running image serves the frontend and the vault from fixed paths; tests set their own.
 CMD ["env", "-u", "LIFEOS_STATIC_DIR", "-u", "LIFEOS_VAULT_ROOT", "pytest", "-q", "-p", "no:cacheprovider"]

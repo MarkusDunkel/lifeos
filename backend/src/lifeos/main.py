@@ -22,6 +22,7 @@ from lifeos.connectors.moodle.setup import build_moodle
 from lifeos.connectors.onedrive.auth import MicrosoftAuth, OneDriveError
 from lifeos.connectors.onedrive.client import GraphClient
 from lifeos.connectors.onedrive.sync import PresentationsSync
+from lifeos.connectors.whatsapp.router import build_router as whatsapp_router
 from lifeos.core import auth, tokens
 from lifeos.core.config import Settings, get_settings
 from lifeos.core.files import FileStore
@@ -165,6 +166,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         public_url=settings.public_url,
     )
     app.include_router(reviews_router(reviews))
+    app.include_router(whatsapp_router(files))
 
     app.include_router(_presentations(settings, vault))
     app.include_router(_moodle_router(settings, vault))

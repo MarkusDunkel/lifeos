@@ -28,6 +28,10 @@ pc = [
     "playwright>=1.48 ; sys_platform == 'win32'",
     "win11toast>=0.36; sys_platform == 'win32'",
 ]
+# On the server: speech to text for voice messages (lifeos.core.extract.media.Whisper).
+voice = [
+    "faster-whisper>=1.1",
+]
 
 [project.scripts]
 lifeos = "lifeos.cli:main"

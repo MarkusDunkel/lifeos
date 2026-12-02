@@ -66,3 +66,21 @@ services:
       - ${LIFEOS_SSH:-../deploy/ssh}:/ssh:ro
     healthcheck:
       disable: true
+
+  # The WhatsApp listener (whatsapp/): a linked device that only reads the groups in
+  # LIFEOS_WHATSAPP_GROUPS. Link it once: `docker compose run --rm whatsapp pair <phone>`.
+  whatsapp:
+    profiles: [worker]
+    build:
+      context: whatsapp
+    image: lifeos-whatsapp:local
+    env_file: ${LIFEOS_ENV_FILE:-../deploy/.env}
+    environment:
+      WHATSAPP_STATE_DIR: /state/whatsapp
+      WHATSAPP_FILES_DIR: /files/whatsapp
+      LIFEOS_CONTROL_SERVER_URL: http://web:8000
+    volumes:
+      - ${LIFEOS_STATE:-../deploy/state}:/state
+      - ${LIFEOS_FILES:-../files}:/files
+    user: "${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}"
+    restart: unless-stopped

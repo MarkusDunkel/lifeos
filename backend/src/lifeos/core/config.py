@@ -300,6 +300,33 @@ class Settings(BaseSettings):
         description="Seconds between Teams mail imports of `lifeos worker`; overrides "
         "LIFEOS_TEAMS_MAIL_SYNC_AT when > 0. 0 = use the daily time.",
     )
+    whatsapp_dir: str = Field(
+        default="WhatsApp",
+        description="Folder in the knowledge hub for the messages of WhatsApp groups.",
+    )
+    whatsapp_groups: str = Field(
+        default="",
+        description="Comma-separated JIDs of the WhatsApp groups the listener keeps "
+        "(`…@g.us`; `whatsapp groups` in the listener container lists them). Nothing else "
+        "of the account is stored.",
+    )
+    whatsapp_interval: int = Field(
+        default=0,
+        ge=0,
+        description="Seconds between WhatsApp imports of `lifeos worker` (listener events → "
+        "notes, media → text), committed as `whatsapp: …`. 0 = off.",
+    )
+    whatsapp_media_seconds: int = Field(
+        default=240,
+        ge=0,
+        description="Seconds one import may spend on reading pictures, documents and voice "
+        "messages; the rest follows in the next runs, so other jobs are not held up.",
+    )
+    whatsapp_whisper_model: str = Field(
+        default="large-v3-turbo",
+        description="faster-whisper model for voice messages (runs on the CPU; needs the "
+        "optional dependency `voice`). Smaller and faster: `small`. Empty = off.",
+    )
     calendar_sync_interval: int = Field(
         default=0,
         ge=0,
