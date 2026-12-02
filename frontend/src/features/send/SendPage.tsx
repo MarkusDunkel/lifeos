@@ -1,14 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Download, ExternalLink, FileCheck, Send, Upload } from "lucide-react";
-import { useRef, useState } from "react";
-import { Badge, Button, buttonClass, Card, EmptyState, Notice, Page, PageHeader, QueryState, Segmented } from "../../components/ui";
+import { Download, ExternalLink, Send, Upload } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import { Badge, Button, buttonClass, Card, EmptyState, Notice, Page, PageHeader, QueryState, SectionTitle, Segmented } from "../../components/ui";
 import { useStored } from "../../lib/useMediaQuery";
 import { CERTIFICATES_URL, contents, downloadApplication, type Mode, MODE_IDS, MODES, type SentItem, sentQuery, uploadCertificates } from "./api";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function CertificatesCard() {
+/** One line of the settings card: a label, its explanation, the controls on the right. */
+function Setting({ label, hint, children }: { label: string; hint: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1 basis-64 text-sm">
+        <div className="font-medium">{label}</div>
+        <div className="text-slate-500">{hint}</div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+function CertificatesSetting() {
   const { data } = useQuery(sentQuery);
   const queryClient = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -18,17 +31,17 @@ function CertificatesCard() {
   });
   const certificates = data?.certificates;
   return (
-    <Card className="flex flex-wrap items-center gap-3">
-      <FileCheck className="size-5 shrink-0 text-slate-400" />
-      <div className="min-w-0 flex-1 text-sm">
-        <div className="font-medium">Certificates</div>
-        <div className="text-slate-500">
+    <Setting
+      label="Your certificates"
+      hint={
+        <>
           {certificates?.present
-            ? `One PDF, ${certificates.pages} pages. Kept outside the vault; a copy is frozen with every application you send.`
-            : "No file yet. Upload one PDF with all certificates; it stays outside the vault."}
-        </div>
-        {upload.isError && <div className="text-red-600">Upload failed: {errorText(upload.error)}</div>}
-      </div>
+            ? `One PDF with ${certificates.pages} pages, the same for every application. A copy is kept with each application when you send it.`
+            : "No file yet. Upload one PDF with all your certificates; it is added to every application."}
+          {upload.isError && <span className="block text-red-600">Upload failed: {errorText(upload.error)}</span>}
+        </>
+      }
+    >
       {certificates?.present && (
         <a href={CERTIFICATES_URL} target="_blank" rel="noreferrer" className={buttonClass("ghost")}>
           Open <ExternalLink className="size-3.5" />
@@ -48,11 +61,11 @@ function CertificatesCard() {
       <Button variant="secondary" icon={Upload} loading={upload.isPending} onClick={() => input.current?.click()}>
         {certificates?.present ? "Replace" : "Upload"}
       </Button>
-    </Card>
+    </Setting>
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-slate-500">{label}</dt>
@@ -73,7 +86,7 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
     <Card className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-semibold">{item.company || item.name}</h2>
+          <h3 className="truncate font-semibold">{item.company || item.name}</h3>
           <p className="truncate text-sm text-slate-600 dark:text-slate-300">{item.position}</p>
         </div>
         <Button icon={Download} loading={fetchZip.isPending} onClick={() => fetchZip.mutate()}>
@@ -81,9 +94,9 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
         </Button>
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        <Fact label="Sent">{item.sent}</Fact>
+        <Fact label="Sent on">{item.sent}</Fact>
         <Fact label="Place">{item.place || "–"}</Fact>
-        <Fact label="Contact">{item.contact || item.salutation || "–"}</Fact>
+        <Fact label="Addressed to">{item.contact || item.salutation || "–"}</Fact>
         <Fact label="Project sheet">
           {item.sheet ? (
             <Link to="/sheets/$slug" params={{ slug: item.sheet.slug }} className="underline">
@@ -95,11 +108,15 @@ function SentCard({ item, mode }: { item: SentItem; mode: Mode }) {
         </Fact>
       </dl>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        <span>ZIP:</span>
+        <span>Download holds:</span>
         {files.map((f) => (
           <Badge key={f}>{f}</Badge>
         ))}
-        {item.certificates_current && <Badge tone="warn" title="No certificates were kept when this was sent">today's certificates</Badge>}
+        {item.certificates_current && (
+          <Badge tone="warn" title="No certificates were kept when this was sent">
+            today's certificates
+          </Badge>
+        )}
         {!item.parts.includes("certificates") && <Badge tone="warn">no certificates</Badge>}
         <span className="flex-1" />
         {item.ticket && (
@@ -127,25 +144,32 @@ export function SendPage() {
   const items = query.data?.items ?? [];
   return (
     <Page width="lg">
-      <PageHeader icon={Send} title="Send" subtitle="Every application you sent, to download exactly as it went out." />
-      <div className="space-y-4">
-        <Card className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-medium">Files in the download</span>
-            <Segmented label="Files in the download" value={mode} onChange={setMode} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
-          </div>
-          <p className="text-sm text-slate-500">{MODES.find((m) => m.id === mode)?.hint}. The ZIP holds one folder named like the application.</p>
-        </Card>
-        <CertificatesCard />
-        <QueryState query={query} what="sent applications" />
-        {query.data && items.length === 0 && (
-          <EmptyState icon={Send} title="Nothing sent yet">
-            Move an application to Sent on the board: its documents are frozen and appear here.
-          </EmptyState>
-        )}
-        {items.map((item) => (
-          <SentCard key={item.folder} item={item} mode={mode} />
-        ))}
+      <PageHeader icon={Send} title="Sent" subtitle="Every application you sent, to download exactly as it went out." />
+      <div className="space-y-8">
+        <section className="space-y-3">
+          <SectionTitle hint="These two settings apply to every download below, not to one application.">Download settings</SectionTitle>
+          <Card className="space-y-4">
+            <Setting label="PDF files in a download" hint={`${MODES.find((m) => m.id === mode)?.hint}.`}>
+              <Segmented label="PDF files in a download" value={mode} onChange={setMode} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
+            </Setting>
+            <hr className="border-slate-200 dark:border-slate-800" />
+            <CertificatesSetting />
+          </Card>
+        </section>
+        <section className="space-y-3">
+          <SectionTitle hint="Each download is a ZIP with one folder named like the application.">
+            Sent applications{query.data ? ` (${items.length})` : ""}
+          </SectionTitle>
+          <QueryState query={query} what="sent applications" />
+          {query.data && items.length === 0 && (
+            <EmptyState icon={Send} title="Nothing sent yet">
+              Move an application to Sent on the board: its documents are frozen and appear here.
+            </EmptyState>
+          )}
+          {items.map((item) => (
+            <SentCard key={item.folder} item={item} mode={mode} />
+          ))}
+        </section>
       </div>
     </Page>
   );

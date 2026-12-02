@@ -21,7 +21,7 @@ import { Route as AppMoodleRouteImport } from './routes/_app/moodle'
 import { Route as AppNotesRouteImport } from './routes/_app/notes'
 import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppReviewsRouteImport } from './routes/_app/reviews'
-import { Route as AppSendRouteImport } from './routes/_app/send'
+import { Route as AppSentRouteImport } from './routes/_app/sent'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSheetsRouteImport } from './routes/_app/sheets'
 import { Route as AppWorkspacesRouteImport } from './routes/_app/workspaces'
@@ -96,9 +96,9 @@ const AppReviewsRoute = AppReviewsRouteImport.update({
   path: '/reviews',
   getParentRoute: () => AppRoute,
 } as any)
-const AppSendRoute = AppSendRouteImport.update({
-  id: '/send',
-  path: '/send',
+const AppSentRoute = AppSentRouteImport.update({
+  id: '/sent',
+  path: '/sent',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -184,7 +184,7 @@ export interface FileRoutesByFullPath {
   '/notes': typeof AppNotesRoute
   '/plan': typeof AppPlanRoute
   '/reviews': typeof AppReviewsRouteWithChildren
-  '/send': typeof AppSendRoute
+  '/sent': typeof AppSentRoute
   '/settings': typeof AppSettingsRoute
   '/sheets': typeof AppSheetsRoute
   '/workspaces': typeof AppWorkspacesRouteWithChildren
@@ -209,7 +209,7 @@ export interface FileRoutesByTo {
   '/moodle': typeof AppMoodleRoute
   '/notes': typeof AppNotesRoute
   '/plan': typeof AppPlanRoute
-  '/send': typeof AppSendRoute
+  '/sent': typeof AppSentRoute
   '/settings': typeof AppSettingsRoute
   '/sheets': typeof AppSheetsRoute
   '/': typeof AppIndexRoute
@@ -238,7 +238,7 @@ export interface FileRoutesById {
   '/_app/notes': typeof AppNotesRoute
   '/_app/plan': typeof AppPlanRoute
   '/_app/reviews': typeof AppReviewsRouteWithChildren
-  '/_app/send': typeof AppSendRoute
+  '/_app/sent': typeof AppSentRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/sheets': typeof AppSheetsRoute
   '/_app/workspaces': typeof AppWorkspacesRouteWithChildren
@@ -269,7 +269,7 @@ export interface FileRouteTypes {
     | '/notes'
     | '/plan'
     | '/reviews'
-    | '/send'
+    | '/sent'
     | '/settings'
     | '/sheets'
     | '/workspaces'
@@ -294,7 +294,7 @@ export interface FileRouteTypes {
     | '/moodle'
     | '/notes'
     | '/plan'
-    | '/send'
+    | '/sent'
     | '/settings'
     | '/sheets'
     | '/'
@@ -322,7 +322,7 @@ export interface FileRouteTypes {
     | '/_app/notes'
     | '/_app/plan'
     | '/_app/reviews'
-    | '/_app/send'
+    | '/_app/sent'
     | '/_app/settings'
     | '/_app/sheets'
     | '/_app/workspaces'
@@ -432,11 +432,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReviewsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/send': {
-      id: '/_app/send'
-      path: '/send'
-      fullPath: '/send'
-      preLoaderRoute: typeof AppSendRouteImport
+    '/_app/sent': {
+      id: '/_app/sent'
+      path: '/sent'
+      fullPath: '/sent'
+      preLoaderRoute: typeof AppSentRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -592,7 +592,7 @@ interface AppRouteChildren {
   AppNotesRoute: typeof AppNotesRoute
   AppPlanRoute: typeof AppPlanRoute
   AppReviewsRoute: typeof AppReviewsRouteWithChildren
-  AppSendRoute: typeof AppSendRoute
+  AppSentRoute: typeof AppSentRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSheetsRoute: typeof AppSheetsRoute
   AppWorkspacesRoute: typeof AppWorkspacesRouteWithChildren
@@ -613,7 +613,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppNotesRoute: AppNotesRoute,
   AppPlanRoute: AppPlanRoute,
   AppReviewsRoute: AppReviewsRouteWithChildren,
-  AppSendRoute: AppSendRoute,
+  AppSentRoute: AppSentRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSheetsRoute: AppSheetsRoute,
   AppWorkspacesRoute: AppWorkspacesRouteWithChildren,

@@ -39,7 +39,7 @@ const NAV: Entry[][] = [
   [
     { to: "/jobs", label: "Jobs", icon: Briefcase, hint: "Job postings and applications" },
     { to: "/career", label: "Career", icon: Compass, hint: "Job profiles and curriculum" },
-    { to: "/send", label: "Send", icon: Send, hint: "Sent applications to download" },
+    { to: "/sent", label: "Sent", icon: Send, hint: "Sent applications to download" },
     { to: "/sheets", label: "Project sheets", icon: FileText, hint: "One-page project overviews, in versions" },
   ],
   [

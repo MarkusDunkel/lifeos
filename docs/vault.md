@@ -24,7 +24,7 @@ beside the vault (`LIFEOS_FILES_ROOT`, default `../files`):
 
 ```
 files/
-├── certificates/Zeugnisse.pdf        the current certificates (uploaded on the Send page)
+├── certificates/Zeugnisse.pdf        the current certificates (uploaded on the Sent page)
 ├── certificates/sent/<date>-<sha8>.pdf   the copy that went out with an application
 ├── applications/<folder>/*.pdf       frozen letter and CV of a sent application
 └── project-sheets/<slug>/v<n>.pdf    published versions of a project sheet
