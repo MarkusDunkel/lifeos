@@ -186,15 +186,15 @@ func (a *app) open(ctx context.Context) error {
 		return fmt.Errorf("session store: %w", err)
 	}
 	// Ask the phone for as much history as it gives when the device is linked.
-	store.DeviceProps.Os = proto.String("LifeOS")
-	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
+	// The device must look like what the pairing asks for (Chrome), or the phone refuses.
+	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
 	store.DeviceProps.RequireFullSync = proto.Bool(true)
 	store.DeviceProps.HistorySyncConfig = &waCompanionReg.DeviceProps_HistorySyncConfig{
 		FullSyncDaysLimit:   proto.Uint32(3650),
 		FullSyncSizeMbLimit: proto.Uint32(102400),
 		StorageQuotaMb:      proto.Uint32(102400),
 	}
-	a.client = whatsmeow.NewClient(device, waLog.Stdout("wa", "WARN", false))
+	a.client = whatsmeow.NewClient(device, waLog.Stdout("wa", env("WHATSAPP_LOG", "WARN"), false))
 	a.client.AddEventHandler(a.handle)
 	return nil
 }
