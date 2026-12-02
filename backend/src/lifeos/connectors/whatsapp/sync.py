@@ -20,6 +20,7 @@ A note that is not our mirror is never overwritten.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import mimetypes
@@ -122,7 +123,8 @@ _OMITTED = re.compile(
 )
 _NOISE = re.compile(
     r"^(?:Diese Nachricht wurde gelöscht\.?|Du hast diese Nachricht gelöscht\.?"
-    r"|This message was deleted\.?|You deleted this message\.?|null)$"
+    r"|This message was deleted\.?|You deleted this message\.?|null"
+    r"|Es wird auf diese Nachricht gewartet\..*|Waiting for this message\..*|<[\w-]+-Nachricht>)$"
 )
 _EDITED = re.compile(r"\s*<(?:Diese Nachricht wurde bearbeitet\.?|This message was edited)>\s*$")
 _MENTION = re.compile("@⁨[^⁩]*⁩|@\\d{5,}")
@@ -138,9 +140,92 @@ def normal(text: str) -> str:
     return " ".join(_clean(text).split())
 
 
+_DESKTOP = re.compile(
+    r"^\[(\d{1,2})/(\d{1,2})/(\d{2,4}), (\d{1,2}):(\d{2}):(\d{2}) ([AP]M)\] (.*)$", re.S
+)
+_LEFT_OUT = re.compile(r"^<([^<>]{1,40}?) (?:ausgelassen|omitted)>\s*", re.I)
+_FORWARDED = re.compile(
+    r"^\[(?:Häufig weitergeleitet|Weitergeleitet|Forwarded many times|Forwarded)\] "
+)
+_THUMBNAIL = re.compile(r"^[A-Za-z0-9+/=]{200,}: ")  # a location with its preview picture
+_POLL = re.compile(r"^(?:Abstimmung|Umfrage|Poll): ")
+_FILE_NAME = re.compile(r".{1,200}\.[A-Za-z0-9]{2,5}")
+_LEFT_OUT_KINDS = {
+    "bild": "image", "image": "image", "foto": "image", "video": "video", "gif": "video",
+    "audio": "audio", "sprachnachricht": "audio", "voice message": "audio",
+    "dokument": "document", "document": "document",
+}  # fmt: skip
+_ME = {"du", "you"}
+
+
+def parse_desktop_export(text: str, tz: ZoneInfo) -> list[dict[str, Any]]:
+    """The messages of a text export without media, lines like
+    ``[9/27/26, 9:12:01 PM] Sender: text`` (month/day/year, seconds) with ``<Bild
+    ausgelassen>`` for media and ``Abstimmung: …`` for polls."""
+    blocks: list[str] = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if _DESKTOP.match(line):
+            blocks.append(line)
+        elif blocks:
+            blocks[-1] += "\n" + line
+    out: list[dict[str, Any]] = []
+    for block in blocks:
+        match = _DESKTOP.match(block)
+        assert match is not None
+        month, day, year, hour, minute, second, half, rest = match.groups()
+        if rest.startswith("- "):  # system line
+            continue
+        sender, sep, body = rest.partition(": ")
+        if not sep or len(sender) > 60 or "\n" in sender:
+            continue
+        body = _FORWARDED.sub("", _clean(body).strip())
+        body = _THUMBNAIL.sub("", body)
+        row: dict[str, Any] = {"attachment": "", "omitted": False}
+        left_out = _LEFT_OUT.match(body)
+        if left_out:
+            what = left_out.group(1).strip().lower()
+            if what == "sticker":
+                continue
+            body = body[left_out.end() :].strip()
+            row.update(omitted=True, kind=_LEFT_OUT_KINDS.get(what, "media"))
+            if what in ("sprachnachricht", "voice message"):
+                row["ptt"] = True
+            if row["kind"] == "document" and _FILE_NAME.fullmatch(body):
+                row["filename"], body = body, ""
+        elif _POLL.match(body):
+            lines = [ln.strip() for ln in _POLL.sub("", body).split("\n") if ln.strip()]
+            body = "\n".join(lines)
+            row["kind"] = "poll"
+        elif _NOISE.match(body):
+            continue
+        body = _EDITED.sub("", body)
+        full_year = int(year) + (2000 if len(year) == 2 else 0)
+        hour24 = int(hour) % 12 + (12 if half == "PM" else 0)
+        try:
+            local = datetime(
+                full_year, int(month), int(day), hour24, int(minute), int(second), tzinfo=tz
+            )
+        except ValueError:
+            continue
+        if not (body or row["omitted"]):
+            continue
+        name = _clean(sender).strip()
+        row.update(
+            time=local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            sender_name="" if name.lower() in _ME else name,
+            from_me=name.lower() in _ME,
+            text=body,
+        )
+        out.append(row)
+    return out
+
+
 def parse_export(text: str, tz: ZoneInfo) -> list[dict[str, Any]]:
     """The messages of an exported chat (``_chat.txt`` of iOS or the Android text file,
-    day.month.year dates): time (UTC), sender name, text, attachment name."""
+    day.month.year dates): time (UTC), sender name, text, attachment name. A text export
+    without media (see :func:`parse_desktop_export`) is recognised by its lines."""
+    if any(_DESKTOP.match(line) for line in text.split("\n", 30)[:30]):
+        return parse_desktop_export(text, tz)
     blocks: list[str] = []
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if _START.match(_clean(line)[:30]) or not blocks:
@@ -208,6 +293,20 @@ def _epoch(iso: str) -> float:
         return 0.0
 
 
+def _same_text(a: str, b: str) -> bool:
+    """Equal, or equal apart from mentions: one way has ``@<number>``, the other the
+    name of the contact."""
+    if a == b:
+        return True
+    if "@" not in a or "@" not in b:
+        return False
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+
+def _phone_like(name: str) -> bool:
+    return bool(re.fullmatch(r"\+?[\d ()/-]{6,}", name.strip()))
+
+
 def _has_media(msg: dict[str, Any]) -> bool:
     return msg.get("kind") not in ("text", "poll", None)
 
@@ -242,7 +341,7 @@ class _Index:
                 gap = abs(_epoch(other["time"]) - at)
                 if gap > TWIN_SECONDS or _has_media(other) != _has_media(msg):
                     continue
-                if normal(other.get("text", "")) != text:
+                if not _same_text(normal(other.get("text", "")), text):
                     continue
                 mine, theirs = msg.get("sha256"), other.get("sha256")
                 if mine and theirs and mine != theirs:
@@ -359,9 +458,15 @@ class WhatsAppImport:
                 if exported.get(key):
                     live[key] = exported[key]
             live.pop("media_error", None)
-        if exported.get("sender_name") and live.get("sender"):
-            # the name the owner gave this contact on the phone
-            group.setdefault("names", {})[live["sender"]] = exported["sender_name"]
+        name = exported.get("sender_name", "")
+        if name and live.get("sender"):
+            if not _phone_like(name):
+                # the name the owner gave this contact on the phone
+                group.setdefault("names", {})[live["sender"]] = name
+            elif live.get("sender_name"):
+                # an export shows a number for unsaved contacts: remember who that is
+                digits = re.sub(r"\D", "", name)
+                group.setdefault("phones", {})[digits] = live["sender_name"]
         if twin is exported:  # the live message replaces its export line
             index.remove(twin_id, twin)
             del messages[twin_id]
@@ -589,7 +694,10 @@ class WhatsAppImport:
 
     def _name(self, group: dict[str, Any], msg: dict[str, Any]) -> str:
         known = (group.get("names") or {}).get(msg.get("sender", ""))
-        return known or msg.get("sender_name") or ("Ich" if msg.get("from_me") else "unbekannt")
+        name = msg.get("sender_name") or ""
+        if not known and name and _phone_like(name):
+            known = (group.get("phones") or {}).get(re.sub(r"\D", "", name))
+        return known or name or ("Ich" if msg.get("from_me") else "unbekannt")
 
     def _url(self, rel: str) -> str:
         inside = rel.removeprefix(f"{FILES_DIR}/")
@@ -751,13 +859,7 @@ class WhatsAppImport:
         group = self._group(store, gid, group_ref)
         folder = re.sub(r"[^A-Za-z0-9_-]", "_", gid.split("@")[0])
         touched: set[tuple[str, str]] = set()
-        with zipfile.ZipFile(archive) as bundle:
-            members = {PurePosixPath(i.filename).name: i for i in bundle.infolist()}
-            chats = [n for n in members if n.lower().endswith(".txt")]
-            if not chats:
-                raise ValueError("no chat text file (.txt) in the export")
-            chat = "_chat.txt" if "_chat.txt" in chats else sorted(chats)[0]
-            text = bundle.read(members[chat]).decode("utf-8", errors="replace")
+        with _open_export(archive) as (text, members, read):
             seen: dict[str, int] = {}
             for row in parse_export(text, self.tz):
                 base = f"{row['time']}|{row['sender_name']}|{row['text']}|{row['attachment']}"
@@ -778,7 +880,7 @@ class WhatsAppImport:
                     if msg["kind"] == "audio" and ("PTT" in name or name.endswith(".opus")):
                         msg["ptt"] = True
                     if name in members:
-                        data = bundle.read(members[name])
+                        data = read(name)
                         sha = hashlib.sha256(data).hexdigest()
                         suffix = PurePosixPath(name).suffix.lower()
                         if not re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
@@ -788,10 +890,36 @@ class WhatsAppImport:
                         if not path.is_file():
                             write_atomic(path, data)
                         msg.update(file=rel, sha256=sha)
+                elif row.get("kind"):
+                    msg["kind"] = row["kind"]
+                    for key in ("filename", "ptt"):
+                        if row.get(key):
+                            msg[key] = row[key]
                 elif row["omitted"]:
                     msg["kind"] = "media"
+                if row.get("from_me"):
+                    msg["from_me"] = True
                 touched |= self._add(gid, group, msg, report)
         return touched
+
+
+@contextmanager
+def _open_export(
+    archive: Path,
+) -> Iterator[tuple[str, set[str], Callable[[str], bytes]]]:
+    """The chat text of an export, the names of its media files and a reader for them.
+    ``archive``: the ZIP of the phone or a plain text file."""
+    if archive.suffix.lower() != ".zip":
+        yield archive.read_text(encoding="utf-8", errors="replace"), set(), lambda name: b""
+        return
+    with zipfile.ZipFile(archive) as bundle:
+        members = {PurePosixPath(i.filename).name: i for i in bundle.infolist()}
+        chats = sorted(n for n in members if n.lower().endswith(".txt"))
+        if not chats:
+            raise ValueError("no chat text file (.txt) in the export")
+        chat = next((n for n in ("_chat.txt", "chat.txt") if n in chats), chats[0])
+        text = bundle.read(members[chat]).decode("utf-8", errors="replace")
+        yield text, set(members) - {chat}, lambda name: bundle.read(members[name])
 
 
 def report_dict(report: WhatsAppReport) -> dict[str, Any]:

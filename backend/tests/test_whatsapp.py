@@ -317,6 +317,53 @@ def test_export_alone_fills_the_notes_and_reads_the_media(wa: Setup, tmp_path: P
     assert again.messages == 0 and wa.looker.images == 1
 
 
+DESKTOP = """Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt.
+[3/1/26, 10:00:05 AM] - +43 000 0000001 hat die Gruppe erstellt.
+[3/1/26, 10:00:40 AM] +43 000 0000001: Exam is on Friday
+second line
+[3/1/26, 10:02:20 AM] +43 000 0000002: <Bild ausgelassen> from the lecture
+[3/1/26, 10:03:00 AM] +43 000 0000002: [Weitergeleitet] <Dokument ausgelassen> Slides week 1.pdf
+[3/1/26, 10:04:00 AM] +43 000 0000002: <Sticker ausgelassen>
+[3/1/26, 10:05:00 AM] Sam Sample: Abstimmung: Pizza?
+    - Ja
+    - Nein
+[3/1/26, 1:06:00 PM] Du: thanks @~Alex Example for the notes of today
+[3/1/26, 1:07:00 PM] Du: Diese Nachricht wurde gelöscht
+[3/1/26, 1:08:00 PM] Sam Sample: <message_history_notice-Nachricht>
+"""
+
+
+def test_parse_text_export_without_media() -> None:
+    rows = parse_export(DESKTOP, ZoneInfo(TZ))
+    assert [r.get("kind", "text") for r in rows] == ["text", "image", "document", "poll", "text"]
+    assert rows[0]["time"] == "2026-03-01T09:00:40Z" and rows[0]["text"].endswith("second line")
+    assert rows[1]["text"] == "from the lecture" and rows[1]["omitted"]
+    assert rows[2]["filename"] == "Slides week 1.pdf" and rows[2]["text"] == ""
+    assert rows[3]["text"] == "Pizza?\n- Ja\n- Nein"
+    assert rows[4]["from_me"] and rows[4]["time"] == "2026-03-01T12:06:00Z"
+
+
+def test_text_export_merges_with_the_listener(wa: Setup, tmp_path: Path) -> None:
+    wa.store_file("whatsapp/123456/2026-03/P1.png", PNG)
+    wa.emit(
+        picture("L2", "2026-03-01T09:02:20Z", text="from the lecture", sender_name="Sam"),
+        message("L5", "2026-03-01T12:06:00Z", "thanks @43000000001 for the notes of today",
+                from_me=True, sender_name="Me"),
+    )  # fmt: skip
+    wa.importer().run()
+    export = tmp_path / "chat.txt"
+    export.write_text(DESKTOP, encoding="utf-8")
+    report = wa.importer().import_export(export, GROUP, budget=None)
+    assert report.merged == 2 and report.messages == 3
+    note = wa.note()
+    assert note.count("from the lecture") == 1 and note.count("for the notes of today") == 1
+    assert "> E = mc^2" in note  # the picture of the listener, not the placeholder
+    assert "*Slides week 1.pdf: Datei nicht im Export enthalten*" in note
+    assert "**Umfrage:** Pizza?" in note
+    assert "**10:00 · +43 000 0000001**" in note  # nobody knows this number's name yet
+    assert "+43 000 0000002" not in note.split("from the lecture")[0].split("10:02")[1]
+
+
 def test_export_and_listener_are_merged(wa: Setup, tmp_path: Path) -> None:
     sha = hashlib.sha256(PNG).hexdigest()
     wa.emit(

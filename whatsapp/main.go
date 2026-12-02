@@ -2,8 +2,9 @@
 //
 // It keeps the messages and media of the groups named in LIFEOS_WHATSAPP_GROUPS and nothing
 // else: every message becomes one JSON line under <state>/events/, every media file lands in
-// the file store. It never sends a message, never marks one as read and never shows as
-// online. The LifeOS worker turns the lines into notes (lifeos.connectors.whatsapp).
+// the file store. It never sends a message to anyone, never marks one as read and never
+// shows as online; it only asks the own phone for older messages and for files WhatsApp no
+// longer has. The LifeOS worker turns the lines into notes (lifeos.connectors.whatsapp).
 //
 //	whatsapp pair <phone>   link this device: prints a code to type into WhatsApp on the phone
 //	whatsapp groups         list the groups of the account (written by the running listener)
@@ -109,6 +110,7 @@ type app struct {
 	download sync.Mutex // one media download at a time
 	mu       sync.Mutex // the fields below
 	names    map[string]string
+	anchors  map[string]*anchor // oldest known message per group
 	state    string // connected | disconnected | logged out | not paired
 	received int
 	lastAt   time.Time
@@ -202,6 +204,7 @@ func (a *app) open(ctx context.Context) error {
 			StorageQuotaMb:      proto.Uint32(102400),
 		}
 	}
+	a.loadAnchors()
 	a.client = whatsmeow.NewClient(device, waLog.Stdout("wa", env("WHATSAPP_LOG", "WARN"), false))
 	a.client.AddEventHandler(a.handle)
 	return nil
@@ -339,6 +342,8 @@ func (a *app) run(ctx context.Context) error {
 	a.report()
 	heartbeat := time.NewTicker(heartbeatEvery)
 	retry := time.NewTicker(retryEvery)
+	older := time.NewTicker(backfillEvery)
+	defer older.Stop()
 	defer heartbeat.Stop()
 	defer retry.Stop()
 	for {
@@ -349,6 +354,10 @@ func (a *app) run(ctx context.Context) error {
 			a.report()
 		case <-retry.C:
 			go a.retryMedia(ctx)
+		case <-older.C:
+			if env("WHATSAPP_BACKFILL", "1") == "1" {
+				go a.backfill(ctx)
+			}
 		}
 	}
 }
@@ -422,6 +431,7 @@ func (a *app) onMessage(ctx context.Context, e *events.Message, source string) {
 	if !a.groups[chat] {
 		return
 	}
+	a.noteOldest(&e.Info)
 	base := event{V: 1, Chat: chat, ChatName: a.groupName(ctx, e.Info.Chat), Source: source}
 	if protocol := e.Message.GetProtocolMessage(); protocol != nil {
 		target := protocol.GetKey().GetID()
