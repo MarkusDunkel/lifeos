@@ -235,8 +235,9 @@ export function ControlFlow({
         : flowNodes.get(originalId(id))!;
     const dim = (id: string) => lit !== null && !lit.has(id);
 
-    // a group can span columns (e.g. a vault folder further right): one box per column, the
-    // first keeps the group id that edges from the whole group start at
+    // a group can have several boxes (a vault folder further right, or a column where another
+    // item sits between its folders): the first keeps the group id that edges from the whole
+    // group start at
     const boxIds = new Set<string>();
     const boxes: Node<BoxData>[] = graph.groups.map((g, i) => ({
       id: boxIds.has(g.id) ? `${g.id}@${i}` : (boxIds.add(g.id), g.id),

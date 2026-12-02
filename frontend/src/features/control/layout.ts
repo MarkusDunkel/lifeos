@@ -79,8 +79,10 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
  *   right of the processes writing it (a dataset nobody writes starts in column 2).
  * - Rows by barycenter sweeps (forward, backward, forward): every item moves towards the
  *   average row of its neighbours, so most edges run short and nearly straight.
- * - Datasets of a group (the vault folders) stay together in one box; a process reading
- *   from the group (the vault sync) gets a single edge from the box instead of one per folder.
+ * - Datasets of a group (the vault folders) that end up next to each other in a column share
+ *   a box. The rows come first: a group gets several boxes when another item belongs in
+ *   between. A process reading the whole group (the vault sync) gets a single edge from the
+ *   box instead of one per folder.
  */
 export function buildGraph(
   nodes: FlowNode[],
@@ -216,26 +218,10 @@ export function buildGraph(
   };
 
   const sortColumn = (c: number, neighbours: Map<string, string[]>) => {
+    // every item by its own neighbours, also the members of a group: straight rows come
+    // first, the group's box is split where another item belongs in between
     const own = new Map(columns[c].map((id) => [id, meanMid(neighbours.get(id)) ?? mid.get(id) ?? 0]));
-    const groupScore = new Map<string, number>();
-    for (const id of columns[c]) {
-      const g = byId.get(id)?.group;
-      if (g && !groupScore.has(g)) {
-        groupScore.set(g, mean(columns[c].filter((x) => byId.get(x)?.group === g).map((x) => own.get(x)!)));
-      }
-    }
-    // members of a group share the group's score, so they stay together
-    const key = (id: string) => {
-      const g = byId.get(id)?.group;
-      return g ? groupScore.get(g)! : own.get(id)!;
-    };
-    columns[c].sort(
-      (a, b) =>
-        key(a) - key(b) ||
-        Number(!byId.get(a)?.group) - Number(!byId.get(b)?.group) ||
-        own.get(a)! - own.get(b)! ||
-        catalogOrder.get(a)! - catalogOrder.get(b)!,
-    );
+    columns[c].sort((a, b) => own.get(a)! - own.get(b)! || catalogOrder.get(a)! - catalogOrder.get(b)!);
   };
 
   // place a column top-down: each item as close to the average height of its predecessors

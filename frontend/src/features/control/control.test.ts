@@ -47,7 +47,7 @@ describe("buildGraph", () => {
     expect(row("ta")).toBeLessThan(row("tb"));
   });
 
-  it("boxes a group and collapses its edges into one", () => {
+  it("boxes a group, splits the box for straight rows and collapses its edges into one", () => {
     const v = (id: string) => ({ ...node(id, "dataset"), group: "vault" });
     const nodes = [node("s1", "source"), node("s2", "source"), node("s3", "source"), v("f1"), node("cal", "dataset"), v("f2"), node("remote", "dataset")];
     const processes = [
@@ -58,14 +58,15 @@ describe("buildGraph", () => {
     ];
     const g = buildGraph(nodes, processes);
     const col2 = g.placed.filter((p) => p.column === 2).sort((a, b) => a.row - b.row).map((p) => p.id);
-    expect(Math.abs(col2.indexOf("f1") - col2.indexOf("f2"))).toBe(1); // members stay together
-    expect(g.groups).toHaveLength(1);
+    expect(col2).toEqual(["f1", "cal", "f2"]); // every item on the row of its path
+    expect(g.groups).toHaveLength(2); // one box above the item in between, one below
     expect(g.edges.filter((e) => e.target === "p:git").map((e) => e.source)).toEqual(["group:vault"]);
-    const box = g.groups[0];
+    const cal = g.placed.find((x) => x.id === "cal")!;
     for (const id of ["f1", "f2"]) {
       const p = g.placed.find((x) => x.id === id)!;
-      expect(p.y).toBeGreaterThan(box.y);
-      expect(p.y).toBeLessThan(box.y + box.height);
+      const inside = g.groups.filter((b) => p.y > b.y && p.y < b.y + b.height);
+      expect(inside).toHaveLength(1);
+      expect(cal.y + 46 <= inside[0].y || cal.y >= inside[0].y + inside[0].height).toBe(true);
     }
   });
 
@@ -91,10 +92,10 @@ describe("buildGraph", () => {
     const y = (id: string) => placed.find((p) => p.id === id)!.y;
     const sources = placed.filter((p) => p.column === 0).sort((a, b) => a.y - b.y).map((p) => p.id);
     expect(sources).toEqual(["moodle", "pc", "chat", "slides", "cal"]);
-    for (const id of ["p:listen", "inbox", "p:import", "kb-chat"]) {
-      expect(y(id)).toBeGreaterThan(y("p:moodle-sync"));
-      expect(y(id)).toBeLessThan(y("p:calendar"));
-    }
+    // the path runs nearly level: its dataset sits between the vault folders, not below them
+    const col2 = placed.filter((p) => p.column === 2).sort((a, b) => a.y - b.y).map((p) => p.id);
+    expect(col2).toEqual(["kb-moodle", "kb-files", "inbox", "kb-slides"]);
+    for (const id of ["p:listen", "inbox", "p:import", "kb-chat"]) expect(Math.abs(y(id) - y("chat"))).toBeLessThan(66);
   });
 
   it("traces a flow upstream and downstream", () => {
