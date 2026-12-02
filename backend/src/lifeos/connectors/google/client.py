@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any, Protocol
 from urllib.parse import quote
@@ -11,6 +12,11 @@ import httpx
 from lifeos.connectors.google.auth import GoogleError
 
 API = "https://www.googleapis.com/calendar/v3"
+# Google drops a connection now and then ("Connection reset by peer") or answers a read
+# with 502/503/504; a short retry rides that out. Only reads (GET) are retried: a write
+# may have been applied although the connection broke.
+TRANSIENT_STATUS = {502, 503, 504}
+READ_RETRY_WAITS = (2.0, 5.0)
 
 
 class CalendarApi(Protocol):
@@ -39,15 +45,35 @@ class CalendarApi(Protocol):
 
 class GoogleCalendarClient:
     def __init__(
-        self, token: Callable[[], str], transport: httpx.BaseTransport | None = None
+        self,
+        token: Callable[[], str],
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._token = token
         self._http = httpx.Client(timeout=30, transport=transport)
+        self._sleep = sleep
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        def once() -> httpx.Response:
+            headers = {"Authorization": f"Bearer {self._token()}"}
+            return self._http.request(method, API + path, headers=headers, **kwargs)
+
+        if method == "GET":
+            for wait in READ_RETRY_WAITS:
+                try:
+                    r = once()
+                except httpx.TransportError:
+                    self._sleep(wait)
+                    continue
+                if r.status_code not in TRANSIENT_STATUS:
+                    return r
+                self._sleep(wait)
+        return once()
 
     def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        headers = {"Authorization": f"Bearer {self._token()}"}
         try:
-            r = self._http.request(method, API + path, headers=headers, **kwargs)
+            r = self._request(method, path, **kwargs)
         except httpx.HTTPError as exc:
             raise GoogleError(f"cannot reach Google Calendar: {exc}") from exc
         if r.status_code == 204 or (method == "DELETE" and r.status_code in (404, 410)):
