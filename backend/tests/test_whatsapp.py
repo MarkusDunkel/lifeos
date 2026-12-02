@@ -364,6 +364,30 @@ def test_text_export_merges_with_the_listener(wa: Setup, tmp_path: Path) -> None
     assert "+43 000 0000002" not in note.split("from the lecture")[0].split("10:02")[1]
 
 
+def test_files_saved_by_hand_fill_the_gaps(wa: Setup, tmp_path: Path) -> None:
+    wa.store_file("whatsapp/123456/2026-03/P0.png", PNG)
+    wa.emit(
+        picture("P0", "2026-03-01T08:00:00Z", name="P0.png", sha=hashlib.sha256(PNG).hexdigest()),
+        message("D1", "2026-03-01T09:03:00Z", kind="document", mime="application/pdf",
+                filename="Übung für Woche 1.txt", media_error="410"),
+        message("P1", "2026-03-01T09:02:20Z", kind="image", mime="image/jpeg",
+                media_error="404"),
+    )  # fmt: skip
+    wa.importer().run()
+    folder = tmp_path / "saved"
+    folder.mkdir()
+    (folder / "bung fur Woche 1.txt").write_text("exercise text", encoding="utf-8")
+    (folder / "WhatsApp Image 2026-03-01 at 10.02.20.png").write_bytes(PNG + b"1")
+    (folder / "WhatsApp Image 2026-03-01 at 09.00.00.png").write_bytes(PNG)  # already there
+    (folder / "holiday.png").write_bytes(PNG + b"2")
+    report = wa.importer().attach_files(folder, GROUP, budget=None)
+    assert report.merged == 2 and report.media_read == 2
+    assert report.unmatched == ["holiday.png"]
+    note = wa.note()
+    assert "nicht mehr abrufbar" not in note and "> exercise text" in note
+    assert wa.looker.images == 2
+
+
 def test_export_and_listener_are_merged(wa: Setup, tmp_path: Path) -> None:
     sha = hashlib.sha256(PNG).hexdigest()
     wa.emit(

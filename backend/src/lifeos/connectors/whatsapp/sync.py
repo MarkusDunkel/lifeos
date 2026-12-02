@@ -83,6 +83,7 @@ class WhatsAppReport:
     updated: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     hints: list[str] = field(default_factory=list)  # why files wait
+    unmatched: list[str] = field(default_factory=list)  # saved files of no message
 
     @property
     def changed(self) -> bool:
@@ -816,6 +817,92 @@ class WhatsAppImport:
             return self._run(
                 budget, lambda store, report: self._read_export(store, archive, group, report)
             )
+
+    def attach_files(self, folder: Path, group: str, budget: float | None = 0) -> WhatsAppReport:
+        """Fill in media files saved by hand (e.g. downloaded in WhatsApp Desktop) for the
+        messages of a group that have no file yet. A file belongs to a message by its name
+        (documents) or by the time in a name like ``WhatsApp Image 2026-03-01 at 10.02.20``.
+        Files that match nothing are named in ``report.unmatched``."""
+        with self._locked():
+            return self._run(
+                budget, lambda store, report: self._attach(store, folder, group, report)
+            )
+
+    def _attach(
+        self, store: dict[str, Any], folder: Path, group_ref: str, report: WhatsAppReport
+    ) -> set[tuple[str, str]]:
+        gid = next(
+            (
+                g
+                for g, data in store["groups"].items()
+                if g == group_ref or data["name"].casefold() == group_ref.casefold()
+            ),
+            None,
+        )
+        if gid is None:
+            raise ValueError(f"no group {group_ref!r} in the store")
+        group = store["groups"][gid]
+        store_folder = re.sub(r"[^A-Za-z0-9_-]", "_", gid.split("@")[0])
+        known = {m["sha256"] for m in group["messages"].values() if m.get("sha256")}
+        open_messages = sorted(
+            (m for m in group["messages"].values() if _has_media(m) and not m.get("file")),
+            key=lambda m: m["time"],
+        )
+        touched: set[tuple[str, str]] = set()
+        unmatched: list[str] = []
+        for path in sorted(f for f in folder.iterdir() if f.is_file()):
+            data = path.read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            if sha in known:
+                continue  # the listener or an export already brought this file
+            msg = self._owner_of(path.name, open_messages)
+            if msg is None:
+                unmatched.append(path.name)
+                continue
+            open_messages.remove(msg)
+            suffix = path.suffix.lower()
+            if not re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
+                suffix = ".bin"
+            rel = f"{FILES_DIR}/{store_folder}/{msg['time'][:7]}/attached-{sha[:16]}{suffix}"
+            target = self.files.resolve(rel)
+            if not target.is_file():
+                write_atomic(target, data)
+            msg.update(file=rel, sha256=sha)
+            msg.setdefault("filename", path.name)
+            msg.pop("media_error", None)
+            known.add(sha)
+            report.merged += 1
+            touched.add((gid, self._month(msg)))
+        report.unmatched = unmatched
+        return touched
+
+    def _owner_of(self, name: str, messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The message without a file that the saved file ``name`` belongs to."""
+
+        def plain(text: str) -> str:
+            return re.sub(r"[^a-z0-9]", "", text.lower())
+
+        best: tuple[float, dict[str, Any]] | None = None
+        for msg in messages:
+            wanted = msg.get("filename")
+            if not wanted:
+                continue
+            score = difflib.SequenceMatcher(None, plain(wanted), plain(name)).ratio()
+            if score >= 0.85 and (best is None or score > best[0]):
+                best = (score, msg)
+        if best:
+            return best[1]
+        stamp = re.search(r"(\d{4})-(\d{2})-(\d{2}) at (\d{2})\.(\d{2})\.(\d{2})", name)
+        if not stamp:
+            return None
+        at = datetime(*(int(x) for x in stamp.groups()), tzinfo=self.tz).timestamp()
+        kind = kind_of(name)
+        for msg in messages:
+            if msg.get("filename") or abs(_epoch(msg["time"]) - at) > 120:
+                continue
+            if msg.get("kind") in (kind, "media"):
+                return msg
+        return None
 
     def _run(
         self,

@@ -93,8 +93,13 @@ def main(argv: list[str] | None = None) -> int:
         "--export", type=Path, default=None, help="first take over a chat export (ZIP)"
     )
     whatsapp.add_argument(
-        "--group", default=None, help="with --export: JID or name of the group it belongs to"
-    )
+        "--attach", type=Path, default=None,
+        help="first fill in media files saved by hand (a folder) for messages without a file",
+    )  # fmt: skip
+    whatsapp.add_argument(
+        "--group", default=None,
+        help="with --export or --attach: JID or name of the group it belongs to",
+    )  # fmt: skip
     whatsapp.add_argument(
         "--all", action="store_true",
         help="read all waiting media in this run instead of LIFEOS_WHATSAPP_MEDIA_SECONDS",
@@ -513,11 +518,13 @@ def _whatsapp(args: argparse.Namespace) -> int:
     if args.no_limit:
         importer.look_limit = None
     budget = None if args.all else float(settings.whatsapp_media_seconds)
+    if (args.export or args.attach) and not args.group:
+        print("--export and --attach need --group (the JID or the name of the group)")
+        return 2
     if args.export:
-        if not args.group:
-            print("--export needs --group (the JID or the name of the group)")
-            return 2
         report = importer.import_export(args.export, args.group, budget)
+    elif args.attach:
+        report = importer.attach_files(args.attach, args.group, budget)
     else:
         report = importer.run(budget)
     _print(report_dict(report))
