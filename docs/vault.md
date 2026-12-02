@@ -228,6 +228,18 @@ lifeos whatsapp ─▶ inbox/whatsapp/messages.json   every message once (not ve
   ("Export chat" → "Include media") is taken over with `lifeos whatsapp --export`. A message
   that arrives both ways is kept once (same file, or same text in the same minute); a file
   only one way has is filled in. The export also gives the contact names of the phone.
+- Link with a QR code when the phone refuses the code: `… run --rm whatsapp pair-qr` prints
+  lines `QR <text>`; shown as a QR picture, the phone scans them like WhatsApp Web. Select
+  the groups before linking: the history of other groups is dropped. `… whatsapp logout`
+  removes the device from the account.
+- After linking, the listener asks the phone every minute for the 50 messages before the
+  oldest one it knows of each group, until nothing older comes
+  (`<state>/whatsapp/history.json`; `WHATSAPP_BACKFILL=0` switches it off).
+- Exports without media work too (a text file with lines like
+  `[9/27/26, 9:12:01 PM] Sender: text` and `<Bild ausgelassen>`): `--export <file.txt>`.
+  Files saved by hand, e.g. downloaded in WhatsApp Desktop, fill the remaining gaps:
+  `lifeos whatsapp --attach <folder> --group <JID or name>` gives each file to the message
+  without a file that has its name or, for `WhatsApp Image <date> at <time>`, its time.
 - Media are read once per file: pictures and scanned PDFs by the model of
   `agents/whatsapp-media.md` (text word for word plus a short description; `daily_limit:`
   pictures per day), voice messages by faster-whisper on the server
