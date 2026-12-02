@@ -21,6 +21,7 @@ from lifeos.modules.planning.plan import (
     SKIPPED,
     Block,
     Busy,
+    event_body,
     free_windows,
     titled,
     validate,
@@ -553,7 +554,7 @@ def test_a_block_without_the_owners_text_falls_back_to_its_goal(planner, fake):
 
 def test_owner_edit_is_written_to_google_and_kept_by_the_planner(planner, fake, client):
     a, _ = _two_blocks(planner)
-    own = planner.plans.edit(a.id, "Kalender-Tab bauen", "Wochenansicht einspaltig")
+    own, _ = planner.plans.edit(a.id, "Kalender-Tab bauen", "Wochenansicht einspaltig")
     assert own.title == f"{A}: Kalender-Tab bauen"  # the goal stays in front
     target = planner.calendar.config()["target"]  # like the API: Google gets it right away
     fake.patch_event(target, a.gid, {"summary": own.title,
@@ -617,6 +618,75 @@ def test_edit_block_api(client, settings):
     r = client.patch("/api/planning/blocks/b1", json={"title": ""})  # only the goal again
     assert (r.json()["title"], r.json()["reason"]) == ("LifeOS", "Plan")
     assert client.patch("/api/planning/blocks/x", json={"title": "y"}).status_code == 404
+    # saving the same title and text again is no edit, and a wrong time or goal is refused
+    bad = [{"start": "10:00"}, {"end": "25:00"}, {"goal": "Nope"}]
+    assert [client.patch("/api/planning/blocks/b1", json=j).status_code for j in bad] == [
+        400,
+        422,
+        400,
+    ]
+
+
+def test_the_owner_changes_time_and_goal_of_a_block(planner, fake):
+    from lifeos.modules.planning import planner as planner_mod
+
+    a, b = _two_blocks(planner)  # a: Programmieren Tue 10–11, b: Sport Wed 10–11
+    target = planner.calendar.config()["target"]
+    goals = planner.plannable_goals()
+    assert set(goals) == {"Programmieren", "Uni", "Sport"}
+
+    # a new time, even one that overlaps another block: kept as it is, and pinned
+    moved, changes = planner.plans.edit(a.id, start="10:30", end="12:00")
+    assert (moved.start, moved.end, moved.pinned, moved.edited) == ("10:30", "12:00", True, False)
+    assert changes == [f"time changed by you: {A} 2026-11-24 10:00–11:00 → 10:30–12:00"]
+
+    # another goal: title and colour follow, the owner's part of the title stays
+    planner.plans.edit(b.id, "Intervalle", None)
+    changed, changes = planner.plans.edit(b.id, goal=("Uni", goals["Uni"]))
+    assert (changed.goal, changed.title, changed.category) == ("Uni", "Uni: Intervalle", "uni")
+    assert changed.pinned and changes == [f"goal changed by you: 2026-11-25 10:00 {B} → Uni"]
+    assert planner.plans.edit(b.id, "Intervalle", None)[1] == []  # nothing new
+
+    # the week counts the block for its new goal
+    targets = {t["name"]: t for t in planner.targets()}
+    assert targets["Uni"]["planned"] == 1 and targets["Sport"]["planned"] == 0
+
+    # the next run sees the changes, plans around both blocks and then forgets the list
+    planner.enqueue(planner_mod.OWNER_EDITED)
+    assert planner.due_from_queue() is None  # waits until the owner has finished
+    planner._clock = lambda: NOW + planner_mod.OWNER_QUIET
+    assert planner.due_from_queue() == planner_mod.OWNER_EDITED
+    planner._clock = lambda: NOW
+    for block_, gid in ((moved, a.gid), (changed, b.gid)):  # as the API does
+        fake.patch_event(target, gid, event_body(block_, TZ))
+    llm = FakeLlm([PlanResult(blocks=[], summary="2")])
+    planner.run(lambda agent: llm, LlmSettings(), planner_mod.OWNER_EDITED)
+    assert "goal changed by you: 2026-11-25 10:00 Sport → Uni" in llm.prompts[0]
+    assert "fixed block (time set by the owner) 10:30–12:00 Programmieren" in llm.prompts[0]
+    after = {x.id: x for x in planner.plans.blocks()}
+    assert (after[a.id].start, after[b.id].goal) == ("10:30", "Uni")
+    assert planner.plans.owner_changes() == []
+    assert fake.items[target][b.gid]["summary"] == "Uni: Intervalle"
+
+
+def test_edit_time_and_goal_api(client, settings):
+    from lifeos.modules.planning.plan import PlanStore
+
+    root = settings.vault_root
+    (root / "ready" / "knowledge" / "Planning").mkdir(parents=True, exist_ok=True)
+    (root / "ready" / "knowledge" / "Planning" / "Goals.md").write_text(GOALS, encoding="utf-8")
+    PlanStore(Vault.open(root), settings.timezone).save(
+        [Block("b1", "2026-11-24", "08:00", "09:00", "sport", "Sport", "Sport")]
+    )
+    r = client.patch(
+        "/api/planning/blocks/b1", json={"start": "09:15", "end": "10:00", "goal": "Uni"}
+    ).json()
+    assert (r["start"], r["end"], r["goal"], r["title"]) == ("09:15", "10:00", "Uni", "Uni")
+    assert r["pinned"] is True and r["edited"] is False and r["minutes"] == 45
+    queue = client.get("/api/planning/status").json()["queue"]
+    assert [q["reason"] for q in queue] == ["changed by you on the plan page"]
+    pause = client.patch("/api/planning/blocks/b1", json={"goal": ""}).json()
+    assert (pause["goal"], pause["title"], pause["category"]) == ("", "Pause", "pause")
 
 
 def test_week_goals_for_a_past_week(client):

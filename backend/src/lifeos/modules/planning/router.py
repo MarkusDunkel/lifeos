@@ -15,8 +15,8 @@ from lifeos.connectors.google.sync import answer_lines
 from lifeos.core.vault import KNOWLEDGE, revision_of, write_checked
 from lifeos.modules.planning import goals as goals_mod
 from lifeos.modules.planning.journal import Entry
-from lifeos.modules.planning.plan import STATUSES, Block, busy_times
-from lifeos.modules.planning.planner import Planner, week_start
+from lifeos.modules.planning.plan import STATUSES, Block, busy_times, event_body
+from lifeos.modules.planning.planner import OWNER_EDITED, Planner, week_start
 
 Committer = Callable[[list[str], str], None]
 
@@ -42,9 +42,15 @@ class StatusIn(BaseModel):
     note: str = ""
 
 
+TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
 class BlockEdit(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=8000)
+    start: str | None = Field(default=None, pattern=TIME)
+    end: str | None = Field(default=None, pattern=TIME)
+    goal: str | None = Field(default=None, max_length=200)  # "" = a pause
 
 
 class JournalIn(BaseModel):
@@ -189,17 +195,34 @@ def build_router(planner: Planner, committer: Committer | None = None) -> APIRou
 
     @router.patch("/blocks/{block_id}")
     def edit_block(block_id: str, body: BlockEdit) -> dict[str, Any]:
-        """The owner's own title and description; written to Google right away."""
+        """The owner's own title and text, time or goal for a block; written to Google right
+        away. Overlaps are the owner's business. A new time or goal queues a planning run."""
+        before = next((b for b in planner.plans.blocks() if b.id == block_id), None)
+        if before is None:
+            raise HTTPException(404, f"no block {block_id}")
+        if (body.end or before.end) <= (body.start or before.start):
+            raise HTTPException(400, "the block must end after it starts")
+        goal = fill = None
+        if body.goal is not None and body.goal.strip() != before.goal:
+            name = body.goal.strip()
+            goals = planner.plannable_goals()
+            if name and name not in goals:
+                raise HTTPException(400, f"no goal '{name}' to plan blocks for")
+            goal = (name, goals.get(name, "pause"))
+            fill = planner.prefill(name, before.date)
         try:
-            block = planner.plans.edit(block_id, body.title, body.description)
+            block, changes = planner.plans.edit(
+                block_id, body.title, body.description,
+                start=body.start, end=body.end, goal=goal, fill=fill,
+            )  # fmt: skip
         except KeyError as exc:
             raise HTTPException(404, f"no block {block_id}") from exc
         if block.gid and planner.calendar.api is not None:
             target = planner.calendar.config()["target"]
             if target:
-                planner.calendar.api().patch_event(
-                    target, block.gid, {"summary": block.title, "description": block.reason}
-                )
+                planner.calendar.api().patch_event(target, block.gid, event_body(block, planner.tz))
+        if changes:
+            planner.enqueue(OWNER_EDITED)
         return asdict(block) | {"minutes": block.minutes}
 
     @router.post("/blocks/{block_id}/status")

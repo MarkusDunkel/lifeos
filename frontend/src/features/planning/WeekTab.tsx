@@ -50,7 +50,7 @@ export function WeekTab() {
             <Timeline
               day={day}
               onEdit={(block, title, text) =>
-                editBlock(block.id, title, text).then(() => queryClient.invalidateQueries({ queryKey: ["planning"] }))
+                editBlock(block.id, { title, description: text }).then(() => queryClient.invalidateQueries({ queryKey: ["planning"] }))
               }
             />
           </Card>

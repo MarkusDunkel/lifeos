@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DayView, Goal, GoalInput, PlanBlock } from "./api";
-import { addDays, amountText, dayLabel, ownTitle, progress, renameGoal, resolveGoals, timeline } from "./format";
+import { addDays, amountText, dayLabel, layoutDay, ownTitle, progress, renameGoal, resolveGoals, timeline } from "./format";
 
 const block = (start: string, end: string, status: PlanBlock["status"] = "planned"): PlanBlock => ({
   id: start,
@@ -38,6 +38,25 @@ describe("planning format", () => {
     // clearing a name and typing a new one must not pull the ungrouped goals into it
     const cleared = renameGoal(goals, 1, "");
     expect(renameGoal(cleared, 1, "P").map((g) => g.group)).toEqual(["", "Work", ""]);
+  });
+
+  it("lays a day out on a time axis and puts overlapping entries side by side", () => {
+    const day: DayView = {
+      date: "2026-11-24",
+      blocks: [block("08:15", "09:00"), block("08:30", "10:00"), block("09:00", "09:30"), block("13:00", "13:45")],
+      appointments: [],
+      allDay: [],
+      thread: null,
+    };
+    const { start, end, placed } = layoutDay(timeline(day));
+    expect([start, end]).toEqual([8 * 60, 14 * 60]);
+    expect(placed.map((p) => [p.item.start, p.from, p.to, p.column, p.columns])).toEqual([
+      ["08:15", 495, 540, 0, 2],
+      ["08:30", 510, 600, 1, 2],
+      ["09:00", 540, 570, 0, 2], // the first column is free again
+      ["13:00", 780, 825, 0, 1],
+    ]);
+    expect(layoutDay([]).placed).toEqual([]);
   });
 
   it("labels today and tomorrow", () => {

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dayQuery, editBlock, setBlockStatus } from "./api";
+import { DayGrid } from "./DayGrid";
 import { addDays, dayLabel, isoDay } from "./format";
 import { JournalCard } from "./JournalCard";
 import { PlannerCard } from "./PlannerCard";
@@ -53,13 +54,13 @@ function NextDayCard({ day, today }: { day: string; today: string }) {
   const data = useQuery(dayQuery(day));
   return (
     <Card>
-      <SectionTitle hint="The planner only sets the goal and the time of a block. Press ✎ to write what you will do in it; it goes to your calendar right away and the planner keeps it.">
+      <SectionTitle hint="Each block is as tall as it is long. Click one to write what you will do in it, or to change its time or goal; it goes to your calendar right away.">
         {dayLabel(day, today)} – what will you do?
       </SectionTitle>
       {data.data ? (
         <>
           <PlannerNote day={day} thread={data.data.thread} />
-          <Timeline day={data.data} onEdit={(block, title, text) => editBlock(block.id, title, text).then(refresh)} />
+          <DayGrid day={data.data} onEdit={(block, patch) => editBlock(block.id, patch).then(refresh)} />
         </>
       ) : (
         <QueryState query={data} />

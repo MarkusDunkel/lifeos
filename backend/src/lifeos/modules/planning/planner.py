@@ -65,6 +65,8 @@ CALENDAR_PAUSE = 1800  # seconds between re-plans caused by calendar changes
 OWNER_QUIET = 300  # seconds without further moves in Google before re-planning
 CALENDAR_CHANGED = "calendar changed"
 OWNER_CHANGED = "moved or deleted by you in Google"
+OWNER_EDITED = "changed by you on the plan page"
+QUIET_REASONS = (OWNER_CHANGED, OWNER_EDITED)  # wait until the owner has finished
 DAY_NOTE = "note in the calendar"
 KEEP_HISTORY_DAYS = 60
 MOODLE_TASKS = f"{INBOX}/moodle/tasks.json"
@@ -154,6 +156,10 @@ How to plan:
   exam), not how much it gets: no goal grows beyond its quota because of them. If the quota
   is clearly too small for an exam, say so in the summary and leave the decision to the owner.
 - Answer every wish in <wishes>.
+- <changes_by_owner> lists what the owner moved, deleted or changed themselves (a new time,
+  another goal for a block). Their blocks are fixed. Such a change shifts the balance: the
+  goal that lost a block gets the time back elsewhere in the week, the goal that gained one
+  needs less. Say in the summary what you shifted because of it.
 - Blocks marked SET BY THE OWNER carry the owner's own plan in their text. Keep them, and
   let them guide related blocks (e.g. continue that topic in the next session of the goal).
 - <day_notes> are notes the owner wrote into a day of the calendar. A note applies from its
@@ -305,8 +311,9 @@ class Planner:
 
     def due_from_queue(self) -> str | None:
         """The reasons to run now, or None. New appointments wait for ``CALENDAR_PAUSE`` after
-        the last run; blocks the owner moved or deleted in Google wait until they have been
-        quiet for ``OWNER_QUIET`` (so moving several blocks gives one run); the rest is due."""
+        the last run; blocks the owner moved, deleted or changed (in Google or on the plan
+        page) wait until they have been quiet for ``OWNER_QUIET`` (so several changes give one
+        run); the rest is due."""
         queue = self.queue()
         if not queue:
             return None
@@ -315,11 +322,11 @@ class Planner:
         for q in queue:
             if q["reason"] == CALENDAR_CHANGED:
                 due |= now - self.state().get("last_run_ts", 0) >= CALENDAR_PAUSE
-            elif q["reason"] == OWNER_CHANGED:
+            elif q["reason"] in QUIET_REASONS:
                 latest = max(
                     datetime.fromisoformat(x["at"]).timestamp()
                     for x in queue
-                    if x["reason"] == OWNER_CHANGED
+                    if x["reason"] in QUIET_REASONS
                 )
                 due |= now - latest >= OWNER_QUIET
             else:
@@ -455,6 +462,7 @@ class Planner:
         changes = self.plans.reconcile(
             store.get("plans", []), store.get("window", {}), store.get("synced_at") or ""
         )
+        changes += self.plans.owner_changes()
 
         freeze_until = round_up(now, 15)
         horizon_end = now.date() + timedelta(days=HORIZON_DAYS - 1)
@@ -509,7 +517,7 @@ class Planner:
         applied = self.plans.apply(
             api, target, keep, valid,
             summary=result.summary, updated=now.isoformat(timespec="seconds"),
-            rejected=errors, changes=changes,
+            rejected=errors, changes=changes, owner_changes=[],
         )  # fmt: skip
         self.journal.answer_wishes({w.id: (w.done, w.how) for w in result.wishes}, now)
         answers: dict[str, list[str]] = {}
@@ -548,6 +556,18 @@ class Planner:
         ids = {b.id for b in wanted}
         return wanted + [b for b in open_blocks if b.edited and b.id not in ids]
 
+    def plannable_goals(self) -> dict[str, str]:
+        """Goal name → category for every goal a block can belong to (plain goals and group
+        members, never a group itself)."""
+        goal_list = self.goals()[0]
+        groups = {g.group for g in goal_list} & {g.name for g in goal_list}
+        return {g.name: g.category for g in goal_list if g.name not in groups}
+
+    def prefill(self, goal: str, day: str) -> str:
+        """The text a block of ``goal`` on ``day`` starts with ("" for most goals)."""
+        agent = load_config(self.vault).agents.get(AGENT)
+        return self._prefill(agent)(goal, day) if agent else ""
+
     def _prefill(self, agent: AgentDef) -> Callable[[str, str], str]:
         """``(goal, day) -> text`` a new block starts with: empty, except for the university
         goal, whose blocks list the tasks running on that day."""
@@ -568,10 +588,7 @@ class Planner:
         prefill: Callable[[str, str], str] = lambda goal, day: "",
     ) -> list[Block]:
         known = {b.id: b for b in open_blocks}
-        goal_list = self.goals()[0]
-        groups = {g.group for g in goal_list} & {g.name for g in goal_list}
-        # blocks belong to plain goals or group members, never to a group itself
-        goal_names = {g.name: g.category for g in goal_list if g.name not in groups}
+        goal_names = self.plannable_goals()
         out: list[Block] = []
         seen: set[str] = set()
         for p in result.blocks:

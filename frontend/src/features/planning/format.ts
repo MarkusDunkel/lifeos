@@ -49,6 +49,43 @@ export function timeline(day: DayView): TimelineItem[] {
   return items.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
 
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+export type PlacedItem = { item: TimelineItem; from: number; to: number; column: number; columns: number };
+
+/** Where the entries of a day go on a time axis: minutes from midnight per entry, and for
+ * entries that overlap a column each (``columns`` = how many share the width). ``start`` and
+ * ``end`` are the full hours around all entries. */
+export function layoutDay(items: TimelineItem[]): { start: number; end: number; placed: PlacedItem[] } {
+  const spans = items
+    .map((item) => ({ item, from: minutes(item.start), to: Math.max(minutes(item.end), minutes(item.start) + 5) }))
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+  if (!spans.length) return { start: 8 * 60, end: 18 * 60, placed: [] };
+  const placed: PlacedItem[] = [];
+  let group: PlacedItem[] = [];
+  let groupEnd = -1;
+  const close = () => {
+    const columns = Math.max(...group.map((p) => p.column)) + 1;
+    for (const p of group) p.columns = columns;
+    placed.push(...group);
+    group = [];
+  };
+  for (const span of spans) {
+    if (group.length && span.from >= groupEnd) close();
+    // the first column that is free again at this start
+    let column = 0;
+    while (group.some((p) => p.column === column && p.to > span.from)) column++;
+    group.push({ ...span, column, columns: 1 });
+    groupEnd = Math.max(groupEnd, span.to);
+  }
+  close();
+  return {
+    start: Math.floor(spans[0].from / 60) * 60,
+    end: Math.ceil(Math.max(...spans.map((s) => s.to)) / 60) * 60,
+    placed,
+  };
+}
+
 /** Share of the weekly target that is done, and done + still planned (each 0..1). */
 export function progress(goal: Goal): { done: number; planned: number } {
   if (!goal.target) return { done: goal.done > 0 ? 1 : 0, planned: 0 };

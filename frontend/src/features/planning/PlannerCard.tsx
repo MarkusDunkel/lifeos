@@ -53,7 +53,7 @@ export function PlannerCard() {
       )}
       {!s?.running && waiting && !blocked && (
         <p className="text-xs text-slate-500">
-          Waiting: {s?.queue.map((q) => q.reason).join(", ")} — the planner picks this up within a minute.
+          Waiting: {s?.queue.map((q) => q.reason).join(", ")} — the planner picks this up within a few minutes.
         </p>
       )}
       {!!s?.pendingNotes.length && !busy && (

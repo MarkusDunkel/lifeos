@@ -182,9 +182,12 @@ export type GoalInput = Pick<Goal, "name" | "group" | "amount" | "unit" | "prior
 export const saveGoals = (goals: GoalInput[], rules: string, revision: string | null) =>
   api<GoalsData>("/api/planning/goals", { method: "PUT", json: { goals, rules, revision } });
 
-/** ``title`` is the part after the goal; the server puts the goal in front. */
-export const editBlock = (id: string, title: string, description: string) =>
-  api<PlanBlock>(`/api/planning/blocks/${id}`, { method: "PATCH", json: { title, description } });
+/** What the owner changes on a block. ``title`` is the part after the goal (the server puts
+ * the goal in front); ``goal`` "" makes it a pause; a new time or goal pins the block. */
+export type BlockPatch = { title?: string; description?: string; start?: string; end?: string; goal?: string };
+
+export const editBlock = (id: string, patch: BlockPatch) =>
+  api<PlanBlock>(`/api/planning/blocks/${id}`, { method: "PATCH", json: patch });
 
 export const setBlockStatus = (id: string, status: BlockStatus, minutes?: number) =>
   api<PlanBlock>(`/api/planning/blocks/${id}/status`, { method: "POST", json: { status, minutes } });

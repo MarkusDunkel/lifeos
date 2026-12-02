@@ -744,7 +744,12 @@ the journal (mood, energy, optional complaints to tick – the list is `complain
 agent file –, three short texts) →
 `<planning>/Journal/<year>/<date>.md`; in tomorrow's blocks the owner writes what they will do
 (the part of the title after the goal, and the text = the Google event's notes; an edited block
-is the owner's and keeps its text). The wishes API (`<planning>/Wishes.jsonl`) still exists but has no UI any more.
+is the owner's and keeps its text). Tomorrow is drawn to scale (`DayGrid`: each block reaches
+from its start to its end, overlapping ones stand side by side); a click opens a block, where
+the owner can also change its time or its goal (`PATCH /api/planning/blocks/{id}` with `start`,
+`end`, `goal`). Overlaps are not checked. Such a change pins the block, is written to Google
+right away, is listed for the next run (`owner_changes` in `plan.json` → `<changes_by_owner>`)
+and queues a run that waits for `OWNER_QUIET`, so the planner rebalances the rest of the week. The wishes API (`<planning>/Wishes.jsonl`) still exists but has no UI any more.
 
 **Talking to the planner in the calendar.** Every sync makes sure today and the next seven days
 have a *day thread*: an all-day, transparent, reminder-less event in the target

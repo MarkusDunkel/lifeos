@@ -119,6 +119,14 @@ def titled(goal: str, title: str = "") -> str:
     return f"{goal}: {title}"
 
 
+def own_title(goal: str, title: str) -> str:
+    """The owner's part of a block title: what follows the goal ("" if it is only the goal)."""
+    full = titled(goal, title)
+    if not goal.strip():
+        return "" if full == PAUSE_TITLE else full
+    return full[len(goal.strip()) + 1 :].strip() if full != goal.strip() else ""
+
+
 def event_body(block: Block, tz: ZoneInfo) -> dict[str, Any]:
     """The Google event of a block: title and description exactly as on the plan page."""
     start, end = block.span(tz)
@@ -340,21 +348,60 @@ class PlanStore:
                 self.save(blocks)
         return changes
 
-    def edit(self, block_id: str, title: str | None, description: str | None) -> Block:
-        """The owner's own title or description for a block (kept by the planner)."""
+    def edit(
+        self,
+        block_id: str,
+        title: str | None = None,
+        description: str | None = None,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        goal: tuple[str, str] | None = None,
+        fill: str | None = None,
+    ) -> tuple[Block, list[str]]:
+        """What the owner changed on a block, and one line per change the planner has to know.
+
+        ``title`` (the part after the goal) and ``description`` are the owner's own plan: the
+        planner keeps them. A new ``start``/``end`` or ``goal`` (name, category) pins the
+        block: its time and goal are the owner's choice and the planner plans around it.
+        ``fill`` is a text the block starts with under its new goal while it has none."""
         with self.locked():
             blocks = self.blocks()
             block = next((b for b in blocks if b.id == block_id), None)
             if block is None:
                 raise KeyError(block_id)
-            if title is not None:
-                block.title = titled(block.goal, title)
-            if description is not None:
-                block.reason = description.strip()
-            block.edited = True
+            changes: list[str] = []
+            if goal is not None and goal[0] != block.goal:
+                own = own_title(block.goal, block.title)
+                changes.append(
+                    f"goal changed by you: {block.date} {block.start} "
+                    f"{block.goal or PAUSE_TITLE} → {goal[0] or PAUSE_TITLE}"
+                )
+                block.goal, block.category = goal
+                block.title = titled(block.goal, own)
+                if not block.edited:  # a text the planner filled in belongs to the old goal
+                    block.reason = fill or ""
+            new_start, new_end = start or block.start, end or block.end
+            if (new_start, new_end) != (block.start, block.end):
+                changes.append(
+                    f"time changed by you: {block.title} {block.date} {block.start}–{block.end} "
+                    f"→ {new_start}–{new_end}"
+                )
+                block.start, block.end = new_start, new_end
+            if changes:
+                block.pinned = True
+            if title is not None and titled(block.goal, title) != block.title:
+                block.title, block.edited = titled(block.goal, title), True
+            if description is not None and description.strip() != block.reason.strip():
+                block.reason, block.edited = description.strip(), True
             block.touched = self._stamp()
-            self.save(blocks)
-            return block
+            pending = self.load().get("owner_changes", []) + changes
+            self.save(blocks, owner_changes=pending)
+            return block, changes
+
+    def owner_changes(self) -> list[str]:
+        """Changes made on the plan page that no planning run has seen yet."""
+        return list(self.load().get("owner_changes", []))
 
     def apply(
         self,
