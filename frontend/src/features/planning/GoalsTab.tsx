@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderPlus, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type GoalInput, goalsQuery, saveGoals } from "./api";
-import { groupGoals, type ResolvedGoal, resolveGoals } from "./format";
+import { groupGoals, renameGoal, type ResolvedGoal, resolveGoals } from "./format";
 import { Button, Card, inputClass, Notice, QueryState, SectionTitle } from "../../components/ui";
 
 const input = `${inputClass} px-2 py-1`;
@@ -63,13 +63,9 @@ export function GoalsTab() {
   const indexOf = (g: GoalInput) => goals.indexOf(g);
   const update = (i: number, patch: Partial<GoalInput>) =>
     setGoals((cur) => {
-      const list = [...(cur ?? [])];
-      const before = list[i];
-      list[i] = { ...before, ...patch };
       // renaming a group renames the members' reference too
-      if (patch.name !== undefined && patch.name !== before.name) {
-        for (let j = 0; j < list.length; j++) if (list[j].group === before.name) list[j] = { ...list[j], group: patch.name };
-      }
+      const list = patch.name === undefined ? [...(cur ?? [])] : renameGoal(cur ?? [], i, patch.name);
+      list[i] = { ...list[i], ...patch };
       return list;
     });
   const remove = (i: number) =>

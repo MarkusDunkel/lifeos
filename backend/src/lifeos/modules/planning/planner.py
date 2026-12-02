@@ -150,7 +150,9 @@ How to plan:
 - Today: change only what wishes or new appointments require.
 - Read <journal>: complaints or low energy should change the plan (lighter or no sport,
   shorter focus blocks, more buffer). Skipped blocks in <checkins> hint at bad slots.
-- Exams in <exams> make study urgent; nearer exam and lower readiness = more study.
+- Exams and deadlines in <exams> decide when a goal's time lies in the week (before the
+  exam), not how much it gets: no goal grows beyond its quota because of them. If the quota
+  is clearly too small for an exam, say so in the summary and leave the decision to the owner.
 - Answer every wish in <wishes>.
 - Blocks marked SET BY THE OWNER carry the owner's own plan in their text. Keep them, and
   let them guide related blocks (e.g. continue that topic in the next session of the goal).

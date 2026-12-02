@@ -83,6 +83,16 @@ export function groupGoals(goals: GoalInput[]): { top: GoalInput[]; members: Map
   return { top, members };
 }
 
+/** Goal ``index`` with a new name. Members of a renamed group follow it. A goal without a
+ * name owns no members: goals without a group must not end up in whatever is typed next. */
+export function renameGoal(goals: GoalInput[], index: number, name: string): GoalInput[] {
+  const before = goals[index].name;
+  return goals.map((g, i) => {
+    if (i === index) return { ...g, name };
+    return before && g.group === before ? { ...g, group: name } : g;
+  });
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Weekly targets per goal name, before saving (mirrors ``goals.resolve`` in the backend):

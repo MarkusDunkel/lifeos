@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DayView, Goal, GoalInput, PlanBlock } from "./api";
-import { addDays, amountText, dayLabel, ownTitle, progress, resolveGoals, timeline } from "./format";
+import { addDays, amountText, dayLabel, ownTitle, progress, renameGoal, resolveGoals, timeline } from "./format";
 
 const block = (start: string, end: string, status: PlanBlock["status"] = "planned"): PlanBlock => ({
   id: start,
@@ -29,6 +29,15 @@ describe("planning format", () => {
     expect(ownTitle({ goal: "Sport", title: "Sport: Run 40 min" })).toBe("Run 40 min");
     expect(ownTitle({ goal: "Sport", title: "Old title" })).toBe("Old title");
     expect(ownTitle({ goal: "", title: "Pause" })).toBe("Pause");
+  });
+
+  it("renames a group with its members and leaves goals without a group alone", () => {
+    const goal = (name: string, group = ""): GoalInput => ({ name, group, amount: 1, unit: "hours", priority: "mittel", note: "" });
+    const goals = [goal("Work"), goal("Code", "Work"), goal("Sport")];
+    expect(renameGoal(goals, 0, "Job").map((g) => g.group)).toEqual(["", "Job", ""]);
+    // clearing a name and typing a new one must not pull the ungrouped goals into it
+    const cleared = renameGoal(goals, 1, "");
+    expect(renameGoal(cleared, 1, "P").map((g) => g.group)).toEqual(["", "Work", ""]);
   });
 
   it("labels today and tomorrow", () => {

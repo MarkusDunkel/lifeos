@@ -103,6 +103,15 @@ def build_router(planner: Planner, committer: Committer | None = None) -> APIRou
         names = [g.name.strip() for g in body.goals]
         if len(set(names)) != len(names):
             raise HTTPException(400, "every goal needs its own name")
+        groups = {g.group.strip() for g in body.goals if g.group.strip()} & set(names)
+        for g in body.goals:
+            # one level only: a nested group or a circle would leave the shares without a base
+            if g.group.strip() in groups and g.name.strip() in groups:
+                raise HTTPException(
+                    400,
+                    f"'{g.name.strip()}' is a group and cannot be inside the group "
+                    f"'{g.group.strip()}' – clear its group",
+                )
         goals = [
             goals_mod.Goal(
                 name=g.name.strip(),

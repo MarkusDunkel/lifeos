@@ -415,6 +415,14 @@ def test_planning_api(client, settings):
         client.put("/api/planning/goals", json={"goals": [], "revision": None}).status_code == 409
     )
 
+    # a group inside a group (or a circle) is refused: the shares would have no base
+    nested = client.put("/api/planning/goals", json={
+        "goals": [{"name": "Work", "group": "Code", "amount": 30},
+                  {"name": "Code", "group": "Work", "amount": 30, "unit": "percent"}],
+        "revision": saved["revision"],
+    })  # fmt: skip
+    assert nested.status_code == 400 and "cannot be inside" in nested.json()["detail"]
+
     day = client.put(
         "/api/planning/journal/2026-11-23",
         json={"mood": 4, "good": "ok", "complaints": ["Headache"]},
