@@ -156,6 +156,8 @@ func main() {
 		}
 	case "pair-qr":
 		err = a.pairQR(ctx)
+	case "logout":
+		err = a.logout(ctx)
 	case "run":
 		err = a.run(ctx)
 	default:
@@ -282,6 +284,26 @@ func (a *app) pairQR(ctx context.Context) error {
 		}
 	}
 	return errors.New("pairing ended without a result")
+}
+
+// logout removes this linked device from the account (it disappears on the phone).
+func (a *app) logout(ctx context.Context) error {
+	if err := a.open(ctx); err != nil {
+		return err
+	}
+	if a.client.Store.ID == nil {
+		return errors.New("not linked")
+	}
+	if err := a.client.Connect(); err != nil {
+		return err
+	}
+	defer a.client.Disconnect()
+	time.Sleep(5 * time.Second)
+	if err := a.client.Logout(ctx); err != nil {
+		return err
+	}
+	fmt.Println("Logged out.")
+	return nil
 }
 
 func (a *app) printGroups() error {
