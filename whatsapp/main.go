@@ -154,6 +154,8 @@ func main() {
 		} else {
 			err = a.pair(ctx, os.Args[2])
 		}
+	case "pair-qr":
+		err = a.pairQR(ctx)
 	case "run":
 		err = a.run(ctx)
 	default:
@@ -245,6 +247,41 @@ func (a *app) pair(ctx context.Context, phone string) error {
 	case <-time.After(60 * time.Second):
 	}
 	return nil
+}
+
+// pairQR links the device with QR codes: every code is printed as a line `QR <text>` and
+// is valid for some seconds; shown as a QR picture, the phone scans it like WhatsApp Web.
+func (a *app) pairQR(ctx context.Context) error {
+	if err := a.open(ctx); err != nil {
+		return err
+	}
+	if a.client.Store.ID != nil {
+		return errors.New("already linked; remove the device in WhatsApp and delete session.db to link again")
+	}
+	codes, err := a.client.GetQRChannel(ctx)
+	if err != nil {
+		return err
+	}
+	if err := a.client.Connect(); err != nil {
+		return err
+	}
+	defer a.client.Disconnect()
+	for item := range codes {
+		switch item.Event {
+		case "code":
+			fmt.Printf("QR %s\n", item.Code)
+		case "success":
+			fmt.Println("Linked. Receiving the first data for a minute, then start the listener service.")
+			select {
+			case <-ctx.Done():
+			case <-time.After(60 * time.Second):
+			}
+			return nil
+		default:
+			return fmt.Errorf("pairing ended: %s %v", item.Event, item.Error)
+		}
+	}
+	return errors.New("pairing ended without a result")
 }
 
 func (a *app) printGroups() error {
