@@ -151,12 +151,15 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
     """Poll the applications board and run the handler of each column change once;
     release the postings of applications whose ticket was deleted."""
     from lifeos.connectors.github.client import GitHubClient, GitHubError
+    from lifeos.core.files import FileStore
     from lifeos.core.git_sync import background_committer
     from lifeos.modules.applications.board import SENT, BoardError, BoardWatcher, split_project
     from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
     from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.sheets.service import Sheets
 
     vault = Vault.open(settings.vault_root)
+    files = FileStore.open(settings.files_dir)
     applications = Applications(
         vault,
         JobStore(vault),
@@ -165,6 +168,8 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
         settings.applications_project,
         committer=background_committer(git),
         timezone=settings.timezone,
+        files=files,
+        sheets=Sheets(vault, files, timezone=settings.timezone),
     )
 
     def run() -> JobResult:

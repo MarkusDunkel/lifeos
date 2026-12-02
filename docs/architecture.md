@@ -1,11 +1,12 @@
 # Architecture
 
-## Three tiers of data sensitivity
+## Four tiers of data sensitivity
 
 | Folder | Contents | Versioning | Leaves the machine? |
 |---|---|---|---|
 | `app/` | Code only, generic agent templates, docs | git, public GitHub | yes (public) |
 | `vault/` | All personal content | git; pushed **only** to its own private sync repository (a pre-push hook rejects every other target) | only to that private repository |
+| `files/` | Binary files that must never reach git: certificates, the PDFs of sent applications, published project sheet versions (`LIFEOS_FILES_ROOT`) | none | no |
 | `deploy/` | `.env` (session secret, password hash, API keys), `state/` (connector tokens), `ssh/` (vault deploy key), compose overrides | none | no |
 
 The app never contains personal data, paths or tokens — everything specific comes from
@@ -402,6 +403,30 @@ periods always come from the master. `check: true` marks master points still to 
 `origin` where a fact came from. Technical skills can be grouped (`skills.groups`, one line
 per group in the PDF). The cover letter must fit one page, the CV two.
 
+**Sent.** Moving the ticket to *Sent* freezes what went out. The vault holds text only, so the
+PDFs go to the **file store** (`core/files.py`, a folder beside the vault that is not a git
+repository): `applications/<folder>/` gets the letter and the CV, `certificates/sent/` a copy
+of today's certificates under their content hash (the same file is kept once), and the
+project sheet is pinned to a version. `sent.yaml` in the application folder records the
+facts (company, position, place, contact from the letter's address lines, date, ticket) and
+those files. The page **Send** (`modules/sent`, `/api/sent`) lists every `sent.yaml` and
+offers the application as a ZIP with one folder, split into PDFs by a mode chosen on the
+page: `bundle` (letter + CV + sheet in one PDF, certificates in a second), `single`
+(everything in one PDF) or `separate` (one PDF each). The certificates are one PDF the owner
+uploads on that page (`PUT /api/sent/certificates`, body = the file).
+
+**Project sheets** (`modules/sheets`, `/api/sheets`, page *Project sheets*) are one-page
+overviews that go out with an application. Each is a folder
+`Career/Project-Sheets/<slug>/` with the Typst source `sheet.typ` (the working copy, edited
+in sessions or after review comments: the folder is a review package), `sheet.yaml` and the
+source of every published version. **Publishing** stores the PDF of the working copy as the
+next version in the file store (`project-sheets/<slug>/v<n>.pdf`); a version never changes.
+**Forking** starts a new sheet from the working copy of another one. `Application.md` names
+the sheet of an application (`project_sheet: <slug>` or `none`, chosen on the review page;
+default: the sheet marked `default`); sending publishes a version if the working copy changed
+and records it. `lifeos applications migrate-files` moves PDFs frozen before the file store
+existed out of the vault and writes the missing `sent.yaml` files.
+
 **The owner's comments win.** Every comment of the owner is applied, also against the master
 CV or the guide; the reviewer sees the comments too and never asks to undo them. Facts the
 owner states in a comment (a period, a new or corrected point, skills, a confirmation) come
@@ -733,6 +758,7 @@ last changed it; a sync older than that is not applied to it.
 | Module | Responsibility |
 |---|---|
 | `core/vault.py` | Path guard (no `..`, no absolute paths, no symlinks, per-module zones), atomic writes, optimistic locking via content revisions (HTTP 409 on conflict) |
+| `core/files.py` | The file store: binary files beside the vault, outside git, with the same path guard |
 | `core/auth.py` | Single-user login, argon2 password hash, signed HttpOnly session cookie |
 | `core/vault_init.py` | Idempotent vault skeleton incl. git and push block (allow-list) |
 | `core/git_sync.py` | Vault sync with its private remote: commit, rebase, push; conflict-safe |
@@ -755,6 +781,8 @@ last changed it; a sync older than that is not applied to it.
 | `modules/presentations` | Status, connect/disconnect and sync endpoints for the mirror |
 | `connectors/devjobs` | devjobs.at sitemap and posting pages (JSON-LD), polite client over Edge (Playwright) or `curl` |
 | `modules/career` | Job profiles and overview (Markdown tables), target curriculum, profile designer workflow, posting statistics, profile loop, posting prefilter (fit, homes, cache), AI job matcher |
+| `modules/sheets` | Project sheets: Typst source in the vault, published versions (PDF) in the file store, fork, default |
+| `modules/sent` | Sent applications: `sent.yaml` records, certificates file, ZIP download in three modes, one-off migration |
 | `modules/jobsearch` | Posting model, sources, the pool in `lifeos.db` with duplicate detection, collector, decisions, import API, PC importer, autorun and Windows autostart |
 
 ## Editing safety

@@ -47,7 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     apps = sub.add_parser("applications", help="job applications board")
-    apps.add_argument("action", choices=["setup-board", "migrate-vault"])
+    apps.add_argument(
+        "action",
+        choices=["setup-board", "migrate-vault", "migrate-files"],
+        help="migrate-files (once): move the PDFs of sent applications and the project page "
+        "out of the vault into the file store and write the sent records",
+    )
+    apps.add_argument("--sheet-slug", default="project", help="name of the first project sheet")
+    apps.add_argument("--sheet-title", default="Project sheet", help="its title")
     apps.add_argument("--vault", type=Path, default=None, help="default: LIFEOS_VAULT_ROOT")
     apps.add_argument(
         "--commit", action="store_true", help="commit and sync the moved files (server only)"
@@ -143,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "applications":
         if args.action == "migrate-vault":
             return _applications_migrate(args)
+        if args.action == "migrate-files":
+            return _applications_migrate_files(args)
         return _applications_setup()
     if args.cmd == "import":
         from lifeos.core.importer import import_tree
@@ -287,6 +296,35 @@ def _applications_migrate(args) -> int:
         git = git_sync_for(get_settings())
         message = "application: move career data to English names\n"
         committed = git.commit_paths(changed_paths(), message)
+        print(f"committed {len(committed)} file(s); sync: {git.run().status}")
+    return 0
+
+
+def _applications_migrate_files(args) -> int:
+    from lifeos.core.config import get_settings
+    from lifeos.core.files import FileStore
+    from lifeos.core.git_sync import git_sync_for
+    from lifeos.core.vault import Vault
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.sent.migrate import migrate
+    from lifeos.modules.sheets.service import Sheets
+
+    settings = get_settings()
+    vault = Vault.open(settings.vault_root)
+    files = FileStore.open(settings.files_dir)
+    sheets = Sheets(vault, files, timezone=settings.timezone)
+    applications = Applications(
+        vault, JobStore(vault), None, None, None, timezone=settings.timezone,
+        files=files, sheets=sheets,
+    )  # fmt: skip
+    paths = migrate(vault, files, applications, sheets, args.sheet_slug, args.sheet_title)
+    for path in paths:
+        print(path)
+    print(f"{len(paths)} folder(s) changed; file store: {files.root}")
+    if paths and args.commit:
+        git = git_sync_for(settings)
+        committed = git.commit_paths(paths, "application: PDFs moved to the file store\n")
         print(f"committed {len(committed)} file(s); sync: {git.run().status}")
     return 0
 

@@ -18,6 +18,18 @@ vault/
 └── CLAUDE.md              rules for agents working in the vault
 ```
 
+The vault holds **text only**. Binary files that must not reach git (certificates, the PDFs
+of sent applications, published project sheet versions) live in the file store, a folder
+beside the vault (`LIFEOS_FILES_ROOT`, default `../files`):
+
+```
+files/
+├── certificates/Zeugnisse.pdf        the current certificates (uploaded on the Send page)
+├── certificates/sent/<date>-<sha8>.pdf   the copy that went out with an application
+├── applications/<folder>/*.pdf       frozen letter and CV of a sent application
+└── project-sheets/<slug>/v<n>.pdf    published versions of a project sheet
+```
+
 ## Data flow
 
 ```
@@ -338,9 +350,11 @@ shows the source with comments on the left and the view on the right.
   `response.md` next to `feedback.md` (`## F1 · done` / `## F1 · declined` plus the
   reason); `feedback.md` itself stays untouched.
 - **Freezing**: when the documents go out, every `pdf-generated` view is stored once as a
-  PDF beside its source (`Anschreiben.md` → `Anschreiben.pdf`), its view becomes `pdf`, and
-  `review.yaml` gets `frozen: <date>`. Applications do this when their ticket moves to
-  *Sent*; the sent letter is also copied to `Applications/Examples/` and the CV with its
+  PDF, its view becomes `pdf`, and `review.yaml` gets `frozen: <date>`. The caller names a
+  folder of the file store (`view: {type: pdf, store: files, file: applications/…}`); without
+  one the PDF lands beside its source. Applications do this when their ticket moves to
+  *Sent* and write `sent.yaml` (what went out: facts, the stored PDFs, the version of the
+  project sheet, the certificates); the sent letter is also copied to `Applications/Examples/` and the CV with its
   selection to `Applications/Examples/CV/` as models for future applications, and the writer
   never rewrites a frozen application. Until then no PDFs are
   stored: the review page generates them on request.

@@ -19,7 +19,8 @@ import {
   ticketUrl,
   viewUrl,
 } from "./api";
-import { buttonClass, Loading } from "../../components/ui";
+import { buttonClass, Loading, Select } from "../../components/ui";
+import { applicationSheetQuery, isApplication, setApplicationSheet } from "../sheets/api";
 
 export function PackageList() {
   const { data, isError } = useQuery(packagesQuery);
@@ -61,6 +62,33 @@ export function PackageList() {
   );
 }
 
+/** Which project sheet goes out with an application; fixed once it was sent. */
+function SheetChoice({ folder }: { folder: string }) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery(applicationSheetQuery(folder));
+  const choose = useMutation({
+    mutationFn: (sheet: string) => setApplicationSheet(folder, sheet),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["sheets", "application", folder] }),
+  });
+  if (!data) return null;
+  if (data.sent) {
+    const sheet = data.sent.sheet;
+    return <span className="text-xs text-slate-500">Project sheet: {sheet ? `${sheet.slug} v${sheet.version}` : "none"}</span>;
+  }
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-slate-500" title="The project sheet that goes out with this application">
+      Project sheet
+      <Select value={data.sheet} disabled={choose.isPending} onChange={(e) => choose.mutate(e.target.value)}>
+        {data.options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}
+
 export function ReviewPage({ path }: { path: string }) {
   const pkg = useQuery(packageQuery(path));
   const queryClient = useQueryClient();
@@ -97,6 +125,7 @@ export function ReviewPage({ path }: { path: string }) {
             {pkg.data.ticket} <ExternalLink className="size-3.5" />
           </a>
         )}
+        {isApplication(path) && <SheetChoice folder={path} />}
         {pkg.data.frozen && (
           <span
             className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"

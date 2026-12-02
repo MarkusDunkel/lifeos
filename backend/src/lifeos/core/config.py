@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     github_project: str | None = Field(
         default=None, description="Deprecated single board; used when github_projects is empty."
     )
+    files_root: Path | None = Field(
+        default=None,
+        description="Directory outside the vault for binary files that must not reach git "
+        "(certificates, PDFs of sent applications, project sheet versions); default: a "
+        "folder `files` beside the vault.",
+    )
     state_dir: Path | None = Field(
         default=None,
         description="Directory outside the vault for connector tokens (e.g. `deploy/state`).",
@@ -317,6 +323,11 @@ class Settings(BaseSettings):
         if self.applications_project:
             refs.append(self.applications_project)
         return list(dict.fromkeys(refs))
+
+    @property
+    def files_dir(self) -> Path:
+        """The file store: ``files_root`` or a folder ``files`` beside the vault."""
+        return self.files_root or self.vault_root.parent / "files"
 
     @property
     def github_repo_list(self) -> list[str]:

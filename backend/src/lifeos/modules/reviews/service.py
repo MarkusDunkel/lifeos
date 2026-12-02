@@ -3,6 +3,8 @@
 Feedback uses the same md4h rounds as workspace reports (``workspaces/rounds.py``), on the
 document's ``source``. Generated views (``pdf-generated``) come from registered generators
 and are cached in memory by the content of their input; nothing is written to the vault.
+Freezing stores them as files: in the file store when the caller names a folder there
+(applications do), otherwise beside the source.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from urllib.parse import quote
 import yaml
 
 from lifeos.agents.comments import Texts
+from lifeos.core.files import FileStore
 from lifeos.core.vault import FEEDBACK, READY, Vault, VaultPathError, write_atomic
 from lifeos.modules.reviews import handoff
 from lifeos.modules.reviews.package import PACKAGE_FILE, Document, Package, parse_package
@@ -54,6 +57,12 @@ def application_generators() -> dict[str, Generator]:
     return {"application-letter": make("letter"), "application-cv": make("cv")}
 
 
+def default_generators() -> dict[str, Generator]:
+    from lifeos.modules.sheets.render import sheet_generators
+
+    return application_generators() | sheet_generators()
+
+
 def _utc(ts: float) -> str:
     return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -67,13 +76,15 @@ class ReviewService:
         github: Callable[[], Any] | None = None,
         committer: Committer | None = None,
         public_url: str = "",
+        files: FileStore | None = None,
     ) -> None:
         self.vault = vault
         self.github = github  # a GitHub client factory; None without a token
         self.committer = committer
         self.public_url = public_url.rstrip("/")
         self.feedback = rounds or FeedbackRounds(vault)
-        self.generators = generators if generators is not None else application_generators()
+        self.generators = generators if generators is not None else default_generators()
+        self.files = files
         self._cache: OrderedDict[tuple[str, str], bytes] = OrderedDict()
         self._lock = threading.Lock()
 
@@ -155,7 +166,12 @@ class ReviewService:
         _, d, folder = self._document(path, doc)
         if d.view.type == "pdf":
             assert d.view.file is not None
-            file = self._inside(folder, d.view.file)
+            if d.view.store == "files":
+                if self.files is None:
+                    raise ViewError("this PDF lives in the file store, which is not set up")
+                file = self.files.resolve(d.view.file)
+            else:
+                file = self._inside(folder, d.view.file)
             if not file.is_file():
                 raise FileNotFoundError(d.view.file)
             return file.read_bytes()
@@ -185,14 +201,17 @@ class ReviewService:
 
     # -- freezing: the generated views become files ----------------------------------------
 
-    def freeze(self, path: str, day: str) -> list[str]:
-        """Store every generated view as a PDF beside its source and record the date.
+    def freeze(self, path: str, day: str, into: str | None = None) -> list[str]:
+        """Store every generated view as a PDF and record the date.
 
-        ``Anschreiben.md`` with a generated view gets ``Anschreiben.pdf``; ``review.yaml``
-        then points at that file (view ``pdf``) and says ``frozen: <day>``. Returns the
-        written vault paths; empty if the package was frozen before. Nothing is written
-        when a view cannot be generated.
+        ``Anschreiben.md`` with a generated view gets ``Anschreiben.pdf``: in the folder
+        ``into`` of the file store (the vault then holds no PDF), or beside its source when
+        no folder is named. ``review.yaml`` then points at that file (view ``pdf``) and says
+        ``frozen: <day>``. Returns the written vault paths; empty if the package was frozen
+        before. Nothing is written when a view cannot be generated.
         """
+        if into is not None and self.files is None:
+            raise ViewError("the file store is not set up")
         package, folder = self._package(path)
         if package.frozen:
             return []
@@ -205,6 +224,11 @@ class ReviewService:
         data = yaml.safe_load(file.read_text(encoding="utf-8"))
         written = []
         for i, name, pdf in pdfs:
+            if into is not None and self.files is not None:
+                stored = f"{into.strip('/')}/{name}"
+                write_atomic(self.files.resolve(stored), pdf)
+                data["documents"][i]["view"] = {"type": "pdf", "store": "files", "file": stored}
+                continue
             write_atomic(self._inside(folder, name), pdf)
             data["documents"][i]["view"] = {"type": "pdf", "file": name}
             written.append(package.rel(name))

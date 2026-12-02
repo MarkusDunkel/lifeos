@@ -4,6 +4,9 @@ Layout in the vault (private): ``ready/knowledge/Career/Applications/<date> <com
 <title>/`` with ``Application.md`` (links and history) and ``Posting.md`` (a snapshot, since
 postings go offline). Which ticket belongs to which folder is kept in
 ``.lifeos/applications/index.json``.
+
+When an application is sent, its PDFs are frozen into the file store (never the vault) and
+``sent.yaml`` records what went out: see ``lifeos.modules.sent``.
 """
 
 from __future__ import annotations
@@ -16,10 +19,12 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import yaml
 from pydantic import BaseModel, Field
 
 from lifeos.connectors.github.client import GitHubError
 from lifeos.core.extract.text import dump_front, front_matter
+from lifeos.core.files import FileStore
 from lifeos.core.vault import STATE, Vault, write_atomic
 from lifeos.modules.applications.board import (
     ACTIVE,
@@ -126,8 +131,12 @@ class Applications:
         project_ref: str | None,
         committer: Callable[[list[str], str], None] | None = None,
         timezone: str = "UTC",
+        files: FileStore | None = None,
+        sheets: Any = None,  # lifeos.modules.sheets.service.Sheets
     ) -> None:
         self.vault = vault
+        self.files = files
+        self.sheets = sheets
         self.jobs = jobs
         self.github = github
         self.repo = repo
@@ -279,46 +288,156 @@ class Applications:
                 self.committer(paths, f"application: abandoned – ticket #{number} {reason}\n")
             return True
 
-    def sent(self, item: Any) -> str | None:
-        """Board handler for "Sent": freeze the PDFs and keep letter and CV as examples.
+    # -- the project sheet of an application ------------------------------------------------
 
-        The review package of the application is frozen (the generated PDFs are stored
-        once, dated today), the letter is copied to ``Applications/Examples/`` and the CV
-        with its selection to ``Applications/Examples/CV/`` as models for future
-        applications, and ``Application.md`` records the date. ``draft.json`` stays in the
-        folder as the structured record of what was sent.
+    def _folder_of(self, folder: str) -> str:
+        """``folder`` checked: an application folder of the vault."""
+        folder = folder.strip("/")
+        if not folder.startswith(f"{APPLICATIONS_DIR}/") or folder.count("/") != 4:
+            raise ApplicationError("not an application folder", 404)
+        if not self.vault.resolve(f"{folder}/Application.md").is_file():
+            raise ApplicationError("not an application folder", 404)
+        return folder
+
+    def project_sheet(self, folder: str) -> dict[str, Any]:
+        """Which project sheet goes out with this application.
+
+        ``Application.md`` names it (``project_sheet: <slug>`` or ``none``); without an entry
+        it is the default sheet. Once sent, ``sent.yaml`` says which version went out.
+        """
+        from lifeos.modules.sent.service import SENT_FILE
+        from lifeos.modules.sheets.service import NONE
+
+        folder = self._folder_of(folder)
+        summary = self.vault.resolve(f"{folder}/Application.md").read_text(encoding="utf-8")
+        chosen = str(front_matter(summary).get("project_sheet") or "").strip()
+        slugs = self.sheets.slugs() if self.sheets else []
+        sent = None
+        record = self.vault.resolve(f"{folder}/{SENT_FILE}")
+        if record.is_file():
+            data = yaml.safe_load(record.read_text(encoding="utf-8")) or {}
+            sent = {"sheet": (data.get("documents") or {}).get("sheet")}
+        if chosen != NONE and chosen not in slugs:
+            chosen = (self.sheets.default() if self.sheets else None) or NONE
+        return {"folder": folder, "sheet": chosen, "options": [*slugs, NONE], "sent": sent}
+
+    def set_project_sheet(self, folder: str, slug: str) -> dict[str, Any]:
+        from lifeos.modules.sent.service import SENT_FILE
+        from lifeos.modules.sheets.service import NONE
+
+        folder = self._folder_of(folder)
+        if self.vault.resolve(f"{folder}/{SENT_FILE}").is_file():
+            raise ApplicationError("this application was sent; its sheet is fixed", 409)
+        if slug != NONE and (self.sheets is None or slug not in self.sheets.slugs()):
+            raise ApplicationError(f"no project sheet {slug!r}", 404)
+        with self._lock:
+            path = self.vault.resolve(f"{folder}/Application.md")
+            text = path.read_text(encoding="utf-8")
+            front = front_matter(text)
+            body = text[text.find("\n---\n", 4) + 5 :] if front else "\n" + text
+            front["project_sheet"] = slug
+            write_atomic(path, dump_front(front) + body)
+        if self.committer:
+            name = folder.rsplit("/", 1)[-1]
+            self.committer([f"{folder}/Application.md"], f"application: sheet {slug} – {name}\n")
+        return self.project_sheet(folder)
+
+    # -- sent -------------------------------------------------------------------------------
+
+    def sent(self, item: Any) -> str | None:
+        """Board handler for "Sent": freeze what went out and keep letter and CV as examples.
+
+        The review package of the application is frozen: the generated PDFs are stored once,
+        dated today, in the file store (the vault stays text only). ``sent.yaml`` records the
+        facts and the documents, with the version of the project sheet and the certificates
+        of today (see ``lifeos.modules.sent``). The letter is copied to
+        ``Applications/Examples/`` and the CV with its selection to
+        ``Applications/Examples/CV/`` as models for future applications, and
+        ``Application.md`` records the date. ``draft.json`` stays in the folder as the
+        structured record of what was sent.
         """
         from lifeos.modules.reviews.package import PACKAGE_FILE
         from lifeos.modules.reviews.service import ReviewService
+        from lifeos.modules.sent.service import application_store
 
         entry = self.index().get(str(item.number)) or {}
         folder = entry.get("folder")
         if not folder or not self.vault.resolve(f"{folder}/{PACKAGE_FILE}").is_file():
             return "no review package, nothing frozen"
-        reviews = ReviewService(self.vault)
+        reviews = ReviewService(self.vault, files=self.files)
         package = reviews.load(folder)
         letter = next((d for d in package.documents if d.view.generator == LETTER_GENERATOR),
                       None)  # fmt: skip
         cv = next((d for d in package.documents if d.view.generator == CV_GENERATOR), None)
         day = datetime.now(self.tz).date().isoformat()
+        notes: list[str] = []
         with self._lock:
-            paths = reviews.freeze(folder, day)
+            store = application_store(folder) if self.files else None
+            paths = reviews.freeze(folder, day, into=store)
             if not paths:
                 return "already frozen"
+            frozen = reviews.load(folder)
+            pdfs = [d.view.file for d in frozen.documents if d.view.type == "pdf" and d.view.file]
+            names = ", ".join(p.rsplit("/", 1)[-1] for p in pdfs)
             if letter is not None:
                 paths.append(self._example(folder, package.rel(letter.source), entry, day))
             if cv is not None:
                 paths.append(self._example_cv(folder, package.rel(cv.source), entry, day))
+            if self.files is not None:
+                paths += self.record_sent(folder, day, entry.get("issue_url"), notes)
             summary = self.vault.resolve(f"{folder}/Application.md")
             if summary.is_file():
                 text = summary.read_text(encoding="utf-8").rstrip("\n")
-                files = ", ".join(p.rsplit("/", 1)[-1] for p in paths if p.endswith(".pdf"))
-                write_atomic(summary, f"{text}\n- {day}: sent; frozen: {files}\n")
+                write_atomic(summary, f"{text}\n- {day}: sent; frozen: {names}\n")
                 paths.append(f"{folder}/Application.md")
         if self.committer:
             name = folder.rsplit("/", 1)[-1]
             self.committer(paths, f"application: sent – {name}\n")
-        return "frozen: " + ", ".join(p.rsplit("/", 1)[-1] for p in paths if p.endswith(".pdf"))
+        return "; ".join([f"frozen: {names}", *notes])
+
+    def record_sent(self, folder: str, day: str, ticket: str | None, notes: list[str]) -> list[str]:
+        """Write ``sent.yaml`` for a frozen application; returns the vault paths written.
+
+        ``notes`` receives what could not be attached (no sheet, no certificates).
+        """
+        from lifeos.modules.reviews.service import ReviewService
+        from lifeos.modules.sent.service import SENT_FILE, build_record, freeze_certificates
+        from lifeos.modules.sheets.service import NONE, SheetError, stored_pdf
+
+        assert self.files is not None
+        paths: list[str] = []
+        documents: dict[str, Any] = {}
+        frozen = ReviewService(self.vault, files=self.files).load(folder)
+        stored = [d for d in frozen.documents if d.view.type == "pdf" and d.view.store == "files"]
+        # the letter comes first in an application's package, the CV second
+        for key, doc in zip(("letter", "cv"), stored, strict=False):
+            documents[key] = doc.view.file
+        slug = self.project_sheet(folder)["sheet"]
+        if self.sheets is not None and slug != NONE:
+            name = folder.rsplit("/", 1)[-1]
+            try:
+                version, written = self.sheets.ensure_version(slug, f"auto: sent {name}")
+                documents["sheet"] = {
+                    "slug": slug,
+                    "version": version,
+                    "file": stored_pdf(slug, version),
+                }
+                paths += written
+            except SheetError as exc:
+                notes.append(f"no project sheet ({exc})")
+        else:
+            notes.append("no project sheet")
+        certificates = freeze_certificates(self.files, day)
+        if certificates:
+            documents["certificates"] = certificates
+        else:
+            notes.append("no certificates stored")
+        record = build_record(self.vault, folder, day, documents, ticket)
+        write_atomic(
+            self.vault.resolve(f"{folder}/{SENT_FILE}"),
+            yaml.safe_dump(record, allow_unicode=True, sort_keys=False),
+        )
+        return [*paths, f"{folder}/{SENT_FILE}"]
 
     def _example(self, folder: str, letter: str, entry: dict[str, Any], day: str) -> str:
         """The sent letter in ``Examples/``: the writer reads the newest ones as models."""

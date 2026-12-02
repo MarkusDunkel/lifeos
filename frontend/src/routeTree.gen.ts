@@ -21,13 +21,16 @@ import { Route as AppMoodleRouteImport } from './routes/_app/moodle'
 import { Route as AppNotesRouteImport } from './routes/_app/notes'
 import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppReviewsRouteImport } from './routes/_app/reviews'
+import { Route as AppSendRouteImport } from './routes/_app/send'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppSheetsRouteImport } from './routes/_app/sheets'
 import { Route as AppWorkspacesRouteImport } from './routes/_app/workspaces'
 import { Route as AppCareerSlugRouteImport } from './routes/_app/career_.$slug'
 import { Route as AppKnowledgeIndexRouteImport } from './routes/_app/knowledge/index'
 import { Route as AppKnowledgeSplatRouteImport } from './routes/_app/knowledge/$'
 import { Route as AppReviewsIndexRouteImport } from './routes/_app/reviews/index'
 import { Route as AppReviewsSplatRouteImport } from './routes/_app/reviews/$'
+import { Route as AppSheetsSlugRouteImport } from './routes/_app/sheets_.$slug'
 import { Route as AppStudyIndexRouteImport } from './routes/_app/study/index'
 import { Route as AppStudySubjectRouteImport } from './routes/_app/study/$subject'
 import { Route as AppWorkspacesIndexRouteImport } from './routes/_app/workspaces/index'
@@ -93,9 +96,19 @@ const AppReviewsRoute = AppReviewsRouteImport.update({
   path: '/reviews',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSendRoute = AppSendRouteImport.update({
+  id: '/send',
+  path: '/send',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSheetsRoute = AppSheetsRouteImport.update({
+  id: '/sheets',
+  path: '/sheets',
   getParentRoute: () => AppRoute,
 } as any)
 const AppWorkspacesRoute = AppWorkspacesRouteImport.update({
@@ -127,6 +140,11 @@ const AppReviewsSplatRoute = AppReviewsSplatRouteImport.update({
   id: '/$',
   path: '/$',
   getParentRoute: () => AppReviewsRoute,
+} as any)
+const AppSheetsSlugRoute = AppSheetsSlugRouteImport.update({
+  id: '/sheets_/$slug',
+  path: '/sheets/$slug',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppStudyIndexRoute = AppStudyIndexRouteImport.update({
   id: '/study/',
@@ -166,11 +184,14 @@ export interface FileRoutesByFullPath {
   '/notes': typeof AppNotesRoute
   '/plan': typeof AppPlanRoute
   '/reviews': typeof AppReviewsRouteWithChildren
+  '/send': typeof AppSendRoute
   '/settings': typeof AppSettingsRoute
+  '/sheets': typeof AppSheetsRoute
   '/workspaces': typeof AppWorkspacesRouteWithChildren
   '/career/$slug': typeof AppCareerSlugRoute
   '/knowledge/$': typeof AppKnowledgeSplatRoute
   '/reviews/$': typeof AppReviewsSplatRoute
+  '/sheets/$slug': typeof AppSheetsSlugRoute
   '/study/$subject': typeof AppStudySubjectRoute
   '/workspaces/$': typeof AppWorkspacesSplatRoute
   '/print/study/$subject': typeof PrintStudySubjectRoute
@@ -188,11 +209,14 @@ export interface FileRoutesByTo {
   '/moodle': typeof AppMoodleRoute
   '/notes': typeof AppNotesRoute
   '/plan': typeof AppPlanRoute
+  '/send': typeof AppSendRoute
   '/settings': typeof AppSettingsRoute
+  '/sheets': typeof AppSheetsRoute
   '/': typeof AppIndexRoute
   '/career/$slug': typeof AppCareerSlugRoute
   '/knowledge/$': typeof AppKnowledgeSplatRoute
   '/reviews/$': typeof AppReviewsSplatRoute
+  '/sheets/$slug': typeof AppSheetsSlugRoute
   '/study/$subject': typeof AppStudySubjectRoute
   '/workspaces/$': typeof AppWorkspacesSplatRoute
   '/print/study/$subject': typeof PrintStudySubjectRoute
@@ -214,12 +238,15 @@ export interface FileRoutesById {
   '/_app/notes': typeof AppNotesRoute
   '/_app/plan': typeof AppPlanRoute
   '/_app/reviews': typeof AppReviewsRouteWithChildren
+  '/_app/send': typeof AppSendRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/_app/sheets': typeof AppSheetsRoute
   '/_app/workspaces': typeof AppWorkspacesRouteWithChildren
   '/_app/': typeof AppIndexRoute
   '/_app/career_/$slug': typeof AppCareerSlugRoute
   '/_app/knowledge/$': typeof AppKnowledgeSplatRoute
   '/_app/reviews/$': typeof AppReviewsSplatRoute
+  '/_app/sheets_/$slug': typeof AppSheetsSlugRoute
   '/_app/study/$subject': typeof AppStudySubjectRoute
   '/_app/workspaces/$': typeof AppWorkspacesSplatRoute
   '/print/study/$subject': typeof PrintStudySubjectRoute
@@ -242,11 +269,14 @@ export interface FileRouteTypes {
     | '/notes'
     | '/plan'
     | '/reviews'
+    | '/send'
     | '/settings'
+    | '/sheets'
     | '/workspaces'
     | '/career/$slug'
     | '/knowledge/$'
     | '/reviews/$'
+    | '/sheets/$slug'
     | '/study/$subject'
     | '/workspaces/$'
     | '/print/study/$subject'
@@ -264,11 +294,14 @@ export interface FileRouteTypes {
     | '/moodle'
     | '/notes'
     | '/plan'
+    | '/send'
     | '/settings'
+    | '/sheets'
     | '/'
     | '/career/$slug'
     | '/knowledge/$'
     | '/reviews/$'
+    | '/sheets/$slug'
     | '/study/$subject'
     | '/workspaces/$'
     | '/print/study/$subject'
@@ -289,12 +322,15 @@ export interface FileRouteTypes {
     | '/_app/notes'
     | '/_app/plan'
     | '/_app/reviews'
+    | '/_app/send'
     | '/_app/settings'
+    | '/_app/sheets'
     | '/_app/workspaces'
     | '/_app/'
     | '/_app/career_/$slug'
     | '/_app/knowledge/$'
     | '/_app/reviews/$'
+    | '/_app/sheets_/$slug'
     | '/_app/study/$subject'
     | '/_app/workspaces/$'
     | '/print/study/$subject'
@@ -396,11 +432,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReviewsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/send': {
+      id: '/_app/send'
+      path: '/send'
+      fullPath: '/send'
+      preLoaderRoute: typeof AppSendRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sheets': {
+      id: '/_app/sheets'
+      path: '/sheets'
+      fullPath: '/sheets'
+      preLoaderRoute: typeof AppSheetsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/workspaces': {
@@ -444,6 +494,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/reviews/$'
       preLoaderRoute: typeof AppReviewsSplatRouteImport
       parentRoute: typeof AppReviewsRoute
+    }
+    '/_app/sheets_/$slug': {
+      id: '/_app/sheets_/$slug'
+      path: '/sheets/$slug'
+      fullPath: '/sheets/$slug'
+      preLoaderRoute: typeof AppSheetsSlugRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/study/': {
       id: '/_app/study/'
@@ -535,10 +592,13 @@ interface AppRouteChildren {
   AppNotesRoute: typeof AppNotesRoute
   AppPlanRoute: typeof AppPlanRoute
   AppReviewsRoute: typeof AppReviewsRouteWithChildren
+  AppSendRoute: typeof AppSendRoute
   AppSettingsRoute: typeof AppSettingsRoute
+  AppSheetsRoute: typeof AppSheetsRoute
   AppWorkspacesRoute: typeof AppWorkspacesRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
   AppCareerSlugRoute: typeof AppCareerSlugRoute
+  AppSheetsSlugRoute: typeof AppSheetsSlugRoute
   AppStudySubjectRoute: typeof AppStudySubjectRoute
   AppStudyIndexRoute: typeof AppStudyIndexRoute
 }
@@ -553,10 +613,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppNotesRoute: AppNotesRoute,
   AppPlanRoute: AppPlanRoute,
   AppReviewsRoute: AppReviewsRouteWithChildren,
+  AppSendRoute: AppSendRoute,
   AppSettingsRoute: AppSettingsRoute,
+  AppSheetsRoute: AppSheetsRoute,
   AppWorkspacesRoute: AppWorkspacesRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
   AppCareerSlugRoute: AppCareerSlugRoute,
+  AppSheetsSlugRoute: AppSheetsSlugRoute,
   AppStudySubjectRoute: AppStudySubjectRoute,
   AppStudyIndexRoute: AppStudyIndexRoute,
 }

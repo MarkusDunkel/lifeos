@@ -31,6 +31,8 @@ I work together with AI agents — study notes, a knowledge hub, short-lived AI 
 | Workspaces: AI reports with in-app feedback rounds (md4h-compatible) | ✅ |
 | Agents: AI teammates defined as Markdown files in the vault; they take tickets from a board, work in fixed steps (research, write, separate review), commit every result to the vault and hand it back for review | ✅ |
 | Review loop: comments on an agent's result go back to the agent as instructions; facts from them are kept for later runs | ✅ |
+| Send: every sent application with its facts, to download as a ZIP exactly as it went out (cover letter, CV, project sheet version, certificates; three ways to split the PDFs) | ✅ |
+| Project sheets: one-page project overviews in versions, forkable; PDFs and certificates live in a file store outside git | ✅ |
 | Control room: every automatic flow as a chain of source → process → dataset → actionable, with status lights and token use | ✅ |
 | Tickets: GitHub Issues + Projects v2 boards as the place where the owner and the AI teammates work together | ✅ |
 | Presentations: text mirror of OneDrive PowerPoints, one click opens PowerPoint for the web | ✅ |

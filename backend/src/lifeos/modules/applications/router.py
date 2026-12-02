@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from lifeos.modules.applications.service import Applications, ManualPosting
+
+
+class SheetRequest(BaseModel):
+    sheet: str  # a sheet's slug, or "none"
 
 
 class StartRequest(BaseModel):
@@ -23,5 +27,13 @@ def build_router(service: Applications) -> APIRouter:
     @router.post("")
     def start(body: StartRequest) -> dict:
         return service.start(body.posting, body.manual)
+
+    @router.get("/sheet")
+    def sheet(folder: str = Query(...)) -> dict:
+        return service.project_sheet(folder)
+
+    @router.put("/sheet")
+    def set_sheet(body: SheetRequest, folder: str = Query(...)) -> dict:
+        return service.set_project_sheet(folder, body.sheet)
 
     return router

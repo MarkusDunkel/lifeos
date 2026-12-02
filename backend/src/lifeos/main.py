@@ -24,6 +24,7 @@ from lifeos.connectors.onedrive.client import GraphClient
 from lifeos.connectors.onedrive.sync import PresentationsSync
 from lifeos.core import auth, tokens
 from lifeos.core.config import Settings, get_settings
+from lifeos.core.files import FileStore
 from lifeos.core.git_sync import background_committer, git_sync_for
 from lifeos.core.vault import RevisionConflict, Vault, VaultPathError
 from lifeos.mcp_server.http import mount_mcp
@@ -54,6 +55,10 @@ from lifeos.modules.planning.setup import build_planner
 from lifeos.modules.presentations.router import build_router as presentations_router
 from lifeos.modules.reviews.router import build_router as reviews_router
 from lifeos.modules.reviews.service import ReviewService
+from lifeos.modules.sent.router import build_router as sent_router
+from lifeos.modules.sent.service import SentError, SentService, used_sheets
+from lifeos.modules.sheets.router import build_router as sheets_router
+from lifeos.modules.sheets.service import SheetError, Sheets
 from lifeos.modules.study.router import build_router as study_router
 from lifeos.modules.study.service import StudyService
 from lifeos.modules.vault_sync.router import build_router as vault_sync_router
@@ -120,6 +125,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def _onedrive(_: Request, exc: OneDriveError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
+    @app.exception_handler(SheetError)
+    async def _sheet(_: Request, exc: SheetError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(SentError)
+    async def _sent(_: Request, exc: SentError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
     @app.exception_handler(ApplicationError)
     async def _application(_: Request, exc: ApplicationError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
@@ -143,8 +156,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notes_router(NotesStore(vault)))
     app.include_router(workspaces_router(WorkspaceService(vault)))
     token = settings.github_token
+    files = FileStore.open(settings.files_dir)
     reviews = ReviewService(
         vault,
+        files=files,
         github=(lambda: GitHubClient(token)) if token else None,
         committer=background_committer(git),
         public_url=settings.public_url,
@@ -168,6 +183,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     decisions = Decisions(vault, committer=background_committer(git))
     app.include_router(jobsearch_router(jobs, settings.timezone, fit, matcher, Commutes(vault),
                                         decisions, sources))  # fmt: skip
+    sheets = Sheets(vault, files, committer=background_committer(git), timezone=settings.timezone)
     applications = Applications(
         vault,
         jobs,
@@ -176,8 +192,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.applications_project,
         committer=background_committer(git),
         timezone=settings.timezone,
+        files=files,
+        sheets=sheets,
     )
     app.include_router(applications_router(applications))
+    app.include_router(sheets_router(sheets, lambda: used_sheets(vault)))
+    app.include_router(sent_router(SentService(vault, files)))
     app.include_router(career_router(CareerService(
         vault, committer=background_committer(git), jobs=jobs, matcher=matcher,
         decisions=decisions, reviews=reviews,

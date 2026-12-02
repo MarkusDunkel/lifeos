@@ -18,7 +18,8 @@ A package is a folder below ``ready/`` with a ``review.yaml``::
 When the documents go out (e.g. an application is sent), the package is **frozen**: every
 ``pdf-generated`` view is stored once as a PDF next to its source and becomes a ``pdf``
 view, and ``frozen: <date>`` records when. A frozen package is a record; agents do not
-rewrite it.
+rewrite it. The caller may name a folder of the file store for the PDFs (``store: files``
+in the view, ``file:`` then relative to the store), so that they stay out of the vault.
 
 View types: ``markdown`` (the source, rendered), ``pdf`` (a PDF file of the package,
 ``file:``), ``pdf-generated`` (made on request by a registered generator from ``input:``,
@@ -46,6 +47,7 @@ class PackageError(ValueError):
 class View:
     type: str
     file: str | None = None  # pdf
+    store: str | None = None  # pdf: "files" = `file` is a path in the file store
     generator: str | None = None  # pdf-generated
     input: str | None = None  # pdf-generated
 
@@ -97,6 +99,9 @@ def parse_package(text: str, path: str) -> Package:
         view = View(type=kind)
         if kind == "pdf":
             view.file = _inner(view_raw.get("file"), f"document {i}: view.file")
+            view.store = str(view_raw.get("store") or "") or None
+            if view.store not in (None, "files"):
+                raise PackageError(f"{path}/{PACKAGE_FILE}: document {i}: unknown store")
         if kind == "pdf-generated":
             view.generator = str(view_raw.get("generator") or "")
             view.input = _inner(view_raw.get("input"), f"document {i}: view.input")
