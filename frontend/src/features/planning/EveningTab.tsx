@@ -1,19 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { dayQuery, editBlock, setBlockStatus } from "./api";
+import { dayQuery, editBlock, setBlockStatus, weekQuery } from "./api";
 import { DayGrid } from "./DayGrid";
 import { addDays, dayLabel, isoDay } from "./format";
 import { JournalCard } from "./JournalCard";
 import { PlannerCard } from "./PlannerCard";
 import { PlannerNote } from "./PlannerNote";
 import { Timeline } from "./Timeline";
+import { GoalBars } from "./WeekTab";
 import { Card, QueryState, SectionTitle } from "../../components/ui";
 
 /** The evening screen: check off today, say what you will do tomorrow, write the journal. */
 export function EveningTab() {
   const today = isoDay(new Date());
+  // the week's progress: reloads with every check-off below
+  const week = useQuery(weekQuery());
   return (
     <div className="space-y-4">
       <PlannerCard />
+      {!!week.data?.goals.length && <GoalBars goals={week.data.goals} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <TodayCard day={today} />
         <NextDayCard day={addDays(today, 1)} today={today} />
@@ -33,7 +37,7 @@ function TodayCard({ day }: { day: string }) {
   const data = useQuery(dayQuery(day));
   return (
     <Card>
-      <SectionTitle hint="Unmarked blocks count as done.">Today – how did it go?</SectionTitle>
+      <SectionTitle hint="Only blocks you check off count as done. A second click takes a mark back.">Today – how did it go?</SectionTitle>
       {data.data ? (
         <>
           <PlannerNote day={day} thread={data.data.thread} />

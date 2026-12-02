@@ -18,7 +18,8 @@ type OnStatus = (block: PlanBlock, status: BlockStatus, minutes?: number) => voi
 type OnEdit = (block: PlanBlock, title: string, description: string) => Promise<unknown>;
 
 /** One day: appointments (grey) and planned blocks (coloured by goal). With ``onStatus`` every
- * block gets check-in buttons (done / partly / skipped); with ``onEdit`` the owner can say what
+ * block gets check-in buttons (done / partly / skipped; a second click on the pressed one takes
+ * the mark back); with ``onEdit`` the owner can say what
  * they will do in it (the part of the title after the goal, and the Google event's notes). */
 export function Timeline({
   day,
@@ -73,6 +74,8 @@ function BlockItem({
 }) {
   const [mode, setMode] = useState<"view" | "edit" | "partial">("view");
   const hue = categoryHue(block.category);
+  // a second click on the pressed button takes the mark back
+  const mark = (status: BlockStatus) => onStatus?.(block, block.status === status ? "planned" : status);
   const style = { background: `hsl(${hue} 70% 50% / 0.14)`, borderLeft: `3px solid hsl(${hue} 65% 45%)` };
   const time = (
     <span className={TIME}>
@@ -117,13 +120,15 @@ function BlockItem({
             )}
             {onStatus && (
               <>
-                <Toggle active={block.status === "done"} label="Done" onClick={() => onStatus(block, "done")}>
+                <Toggle active={block.status === "done"} label="Done" onClick={() => mark("done")}>
                   <Check className="size-4" />
                 </Toggle>
-                <Toggle active={block.status === "partial"} label="Partly" onClick={() => setMode(mode === "partial" ? "view" : "partial")}>
+                <Toggle active={block.status === "partial"} label="Partly"
+                  onClick={() => (block.status === "partial" && mode !== "partial" ? mark("partial") : setMode(mode === "partial" ? "view" : "partial"))}
+                >
                   <Minus className="size-4" />
                 </Toggle>
-                <Toggle active={block.status === "skipped"} label="Skipped" onClick={() => onStatus(block, "skipped")}>
+                <Toggle active={block.status === "skipped"} label="Skipped" onClick={() => mark("skipped")}>
                   <X className="size-4" />
                 </Toggle>
               </>

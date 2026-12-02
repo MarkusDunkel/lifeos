@@ -38,7 +38,9 @@ from lifeos.core.vault import INBOX, KNOWLEDGE, Vault, write_atomic
 from lifeos.modules.planning import goals as goals_mod
 from lifeos.modules.planning.journal import Journal
 from lifeos.modules.planning.plan import (
+    DONE,
     PARTIAL,
+    PLANNED,
     REMOVED,
     ROOT,
     SKIPPED,
@@ -144,6 +146,8 @@ How to plan:
 - Weekly quotas: reach every goal's remaining amount for the current week (Mon–Sun) in the
   remaining days of this week; for days of next week plan towards next week's quota.
   Hours goals: sum of block minutes. Session goals: number of blocks.
+  "done" is only what the owner checked off. A past block they did not check off counts as
+  not done: its time is still in "remaining" and belongs into the rest of the week.
 - Respect the rules in <rules>; they are soft but the owner wrote them on purpose. When rules
   conflict with quotas, follow the rules and say so in the summary.
 - Only use the free windows given per day. Never overlap appointments or other blocks.
@@ -239,7 +243,11 @@ class Planner:
 
     def targets(self, week: date | None = None) -> list[dict[str, Any]]:
         """Each goal with its weekly target (auto resolved) and the progress in ``week`` (any
-        day of it; default: this week). Past weeks are measured against today's goals."""
+        day of it; default: this week). Past weeks are measured against today's goals.
+
+        ``done`` is only what the owner checked off (done or partly), whenever the block lies;
+        ``planned`` is what is still ahead and open. A past block nobody checked off counts in
+        neither, so it stays in ``remaining`` and is planned again."""
         goal_list, _ = self.goals()
         auto_hours, _ = self.auto_study()
         now = self.now()
@@ -254,14 +262,14 @@ class Planner:
         for row in goals_mod.resolve(goal_list, auto_hours):
             names = set(row["members"]) if row["isGroup"] else {row["name"]}
             mine = [b for b in blocks if b.goal in names]
-            past = [b for b in mine if b.span(self.tz)[1] <= now]
-            future = [b for b in mine if b.span(self.tz)[1] > now]
+            checked = [b for b in mine if b.status in (DONE, PARTIAL)]
+            ahead = [b for b in mine if b.status == PLANNED and b.span(self.tz)[1] > now]
             if row["targetUnit"] == goals_mod.SESSIONS:
-                done = sum(1 for b in past if b.status not in (SKIPPED, REMOVED))
-                planned = len(future)
+                done = len(checked)
+                planned = len(ahead)
             else:
-                done = round(sum(b.done_minutes() for b in past) / 60, 2)
-                planned = round(sum(b.minutes for b in future) / 60, 2)
+                done = round(sum(b.done_minutes() for b in checked) / 60, 2)
+                planned = round(sum(b.minutes for b in ahead) / 60, 2)
             target = row["target"]
             out.append(
                 row

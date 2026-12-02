@@ -74,12 +74,12 @@ class Block:
         return (e.hour * 60 + e.minute) - (s.hour * 60 + s.minute)
 
     def done_minutes(self) -> int:
-        """Minutes that count towards the goal (unconfirmed past blocks count as done)."""
-        if self.status in (SKIPPED, REMOVED):
-            return 0
+        """Minutes that count towards the goal: only what the owner checked off."""
+        if self.status == DONE:
+            return self.minutes
         if self.status == PARTIAL:
             return self.minutes_done if self.minutes_done is not None else self.minutes // 2
-        return self.minutes
+        return 0
 
 
 def new_id() -> str:

@@ -739,7 +739,8 @@ the text empty). The list is refreshed on every run until the owner changes it; 
 block is theirs.
 
 **Evening** (`modules/planning/router.py`, page `/plan`): check off today's blocks
-(done / partly / skipped; unmarked past blocks count as done) → `<planning>/Log/<YYYY-MM>.jsonl`;
+(done / partly / skipped; only checked-off blocks count towards a goal, a past block
+nobody checked off is planned again) → `<planning>/Log/<YYYY-MM>.jsonl`;
 the journal (mood, energy, optional complaints to tick – the list is `complaints` in the
 agent file –, three short texts) →
 `<planning>/Journal/<year>/<date>.md`; in tomorrow's blocks the owner writes what they will do

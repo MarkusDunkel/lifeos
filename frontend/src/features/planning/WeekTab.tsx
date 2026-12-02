@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { editBlock, type Goal, weekQuery } from "./api";
+import { editBlock, type Goal, setBlockStatus, weekQuery } from "./api";
 import { addDays, amountText, categoryHue, dayLabel, isoDay, progress } from "./format";
 import { PlannerCard } from "./PlannerCard";
 import { PlannerNote } from "./PlannerNote";
@@ -14,6 +14,7 @@ export function WeekTab() {
   const [start, setStart] = useState<string | undefined>(undefined);
   const week = useQuery(weekQuery(start));
   const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["planning"] });
   const w = week.data;
   const go = (days: number) => w && setStart(addDays(w.start, days));
   return (
@@ -49,9 +50,13 @@ export function WeekTab() {
             <PlannerNote day={day.date} thread={day.thread} readOnly={day.date < today} />
             <Timeline
               day={day}
-              onEdit={(block, title, text) =>
-                editBlock(block.id, { title, description: text }).then(() => queryClient.invalidateQueries({ queryKey: ["planning"] }))
+              // what is over (or today) can be checked off here, so the bars above follow
+              onStatus={
+                day.date <= today
+                  ? (block, status, minutes) => setBlockStatus(block.id, status, minutes).finally(refresh)
+                  : undefined
               }
+              onEdit={(block, title, text) => editBlock(block.id, { title, description: text }).then(refresh)}
             />
           </Card>
         ))}
@@ -64,11 +69,11 @@ export function GoalBars({ goals, title = "This week" }: { goals: Goal[]; title?
   return (
     <Card>
       <SectionTitle
-        hint="The dark part grows as blocks pass (unmarked ones count as done, skipped ones not); the light part is what the plan still holds. Together they show how much of each goal fits into the week."
+        hint="The dark part is what you checked off (done or partly); the light part is what the plan still holds. A past block you did not check off counts as not done and is planned again."
         actions={
           <span className="flex items-center gap-3 text-xs text-slate-500">
             <span className="flex items-center gap-1">
-              <span className="inline-block h-2 w-4 rounded bg-slate-500" /> done
+              <span className="inline-block h-2 w-4 rounded bg-slate-500" /> checked off
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-4 rounded bg-slate-500/30" /> still planned

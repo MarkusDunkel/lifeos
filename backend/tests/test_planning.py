@@ -16,6 +16,7 @@ from lifeos.modules.planning import goals as g
 from lifeos.modules.planning.journal import Entry, Journal
 from lifeos.modules.planning.plan import (
     DONE,
+    PARTIAL,
     PLAN_FILE,
     REMOVED,
     SKIPPED,
@@ -353,12 +354,20 @@ def test_targets_count_past_blocks(planner):
             Block("2", "2026-11-23", "10:00", "11:00", "programming", "Programmieren", "b", status=SKIPPED),  # noqa: E501
             Block("3", "2026-11-23", "17:00", "17:45", "sport", "Sport", "c"),
             Block("4", "2026-11-25", "08:00", "09:00", "programming", "Programmieren", "d"),
+            Block("5", "2026-11-23", "11:00", "12:00", "programming", "Programmieren", "e"),
+            Block("6", "2026-11-23", "12:00", "13:00", "programming", "Programmieren", "f", status=PARTIAL, minutes_done=30),  # noqa: E501
+            Block("7", "2026-11-26", "08:00", "09:00", "programming", "Programmieren", "g", status=DONE),  # noqa: E501
+            Block("8", "2026-11-26", "17:00", "17:45", "sport", "Sport", "h", status=DONE),
+            Block("9", "2026-11-27", "17:00", "17:45", "sport", "Sport", "i"),
         ]
     )  # fmt: skip
     t = {x["name"]: x for x in planner.targets()}
-    assert t["Programmieren"]["done"] == 2 and t["Programmieren"]["planned"] == 1
-    assert t["Programmieren"]["remaining"] == 6
-    assert t["Sport"]["done"] == 1 and t["Uni"]["target"] == 3.5  # 30 min × 7
+    # only checked-off blocks are done (also one checked off ahead of its time); the past
+    # block nobody checked off (5) counts nowhere and stays in "remaining"
+    assert t["Programmieren"]["done"] == 3.5 and t["Programmieren"]["planned"] == 1
+    assert t["Programmieren"]["remaining"] == 4.5
+    assert t["Sport"]["done"] == 1 and t["Sport"]["planned"] == 1
+    assert t["Uni"]["target"] == 3.5  # 30 min × 7
 
 
 def test_calendar_change_queues_a_replan(planner, fake):
