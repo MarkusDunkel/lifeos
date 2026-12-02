@@ -10,10 +10,7 @@ import {
   saveInputs,
   syncCalendars,
 } from "./api";
-import { buttonClass, Loading, QueryState } from "../../components/ui";
-
-export const btn =
-  buttonClass("secondary");
+import { Button, Card, inputClass, Loading, Notice, QueryState, SectionTitle } from "../../components/ui";
 
 /** Connect Google, pick the input calendars and mirror them into the LifeOS calendar. */
 export function CalendarsTab({ notice }: { notice?: string }) {
@@ -50,25 +47,21 @@ export function CalendarsTab({ notice }: { notice?: string }) {
 
   const last = s?.last;
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <CalendarDays className="size-5 text-accent-600" /> Calendars (Google)
-      </h2>
-      <p className="text-sm text-slate-500">
-        LifeOS reads your input calendars and mirrors every appointment into its own calendar "LifeOS", together with
-        the blocks the planner adds. Show only "LifeOS" on your phone. LifeOS cannot write to any other calendar.
-      </p>
-      {notice && (
-        <p className={`text-sm ${notice.startsWith("error") ? "text-red-600" : "text-emerald-600"}`}>Google: {notice}</p>
-      )}
+    <Card className="space-y-4">
+      <SectionTitle hint='LifeOS reads your input calendars and mirrors every appointment into its own calendar "LifeOS", together with the blocks the planner adds. Show only "LifeOS" on your phone. LifeOS cannot write to any other calendar.'>
+        <span className="flex items-center gap-2">
+          <CalendarDays className="size-5 text-accent-600" /> Calendars (Google)
+        </span>
+      </SectionTitle>
+      {notice && <Notice tone={notice.startsWith("error") ? "error" : "ok"}>Google: {notice}</Notice>}
       {!s ? (
         <QueryState query={status} />
       ) : !s.configured ? (
-        <p className="text-sm text-amber-600">Not set up. Add {s.missing.join(", ")} to the deployment's .env.</p>
+        <Notice tone="warn">Not set up. Add {s.missing.join(", ")} to the deployment's .env.</Notice>
       ) : !s.connected ? (
-        <button className={btn} onClick={() => connect.mutate()} disabled={connect.isPending}>
+        <Button variant="primary" onClick={() => connect.mutate()} loading={connect.isPending}>
           Connect Google account
-        </button>
+        </Button>
       ) : (
         <>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -82,17 +75,19 @@ export function CalendarsTab({ notice }: { notice?: string }) {
             </dd>
           </dl>
           {last?.errors.length ? (
-            <ul className="list-disc pl-5 text-sm text-red-600">
-              {last.errors.map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
+            <Notice tone="error">
+              <ul className="list-disc pl-4">
+                {last.errors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </Notice>
           ) : null}
 
           <div>
             <h3 className="mb-2 text-sm font-medium">Input calendars</h3>
             {calendars.isLoading && <Loading />}
-            {calendars.error && <p className="text-sm text-red-600">{calendars.error.message}</p>}
+            {calendars.error && <Notice tone="error">{calendars.error.message}</Notice>}
             <ul className="space-y-1">
               {calendars.data
                 ?.filter((c) => !c.target)
@@ -105,7 +100,7 @@ export function CalendarsTab({ notice }: { notice?: string }) {
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
                       {pick && (
                         <input
-                          className="w-32 rounded border border-slate-300 bg-transparent px-2 py-0.5 text-xs dark:border-slate-700"
+                          className={`${inputClass} w-32 px-2 py-0.5 text-xs`}
                           value={pick.label}
                           title="Label shown on mirrored events"
                           onChange={(e) =>
@@ -122,14 +117,14 @@ export function CalendarsTab({ notice }: { notice?: string }) {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button className={btn} onClick={() => chosen && save.mutate(chosen)} disabled={!chosen || save.isPending}>
+            <Button variant="primary" onClick={() => chosen && save.mutate(chosen)} loading={save.isPending} disabled={!chosen}>
               Save selection
-            </button>
-            <button className={btn} onClick={() => sync.mutate()} disabled={sync.isPending}>
-              <RefreshCw className={`size-4 ${sync.isPending ? "animate-spin" : ""}`} /> Sync now
-            </button>
-            <button
-              className={btn}
+            </Button>
+            <Button icon={RefreshCw} spinIcon onClick={() => sync.mutate()} loading={sync.isPending}>
+              Sync now
+            </Button>
+            <Button
+              variant="danger"
               onClick={async () => {
                 if (!window.confirm("Disconnect Google? The LifeOS calendar stays in your account.")) return;
                 await disconnectGoogle();
@@ -137,11 +132,11 @@ export function CalendarsTab({ notice }: { notice?: string }) {
               }}
             >
               Disconnect
-            </button>
+            </Button>
           </div>
-          {(save.error || sync.error) && <p className="text-sm text-red-600">{(save.error ?? sync.error)?.message}</p>}
+          {(save.error || sync.error) && <Notice tone="error">{(save.error ?? sync.error)?.message}</Notice>}
         </>
       )}
-    </section>
+    </Card>
   );
 }

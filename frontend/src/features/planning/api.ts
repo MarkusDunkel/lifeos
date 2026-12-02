@@ -76,9 +76,7 @@ export type JournalEntry = {
   date: string;
   mood: number | null;
   energy: number | null;
-  sleep: number | null;
-  pain: number | null;
-  pain_where: string;
+  complaints: string[];
   good: string;
   bad: string;
   notes: string;
@@ -103,7 +101,8 @@ export type DayView = {
   allDay: string[];
   thread: DayThread | null;
 };
-export type DayDetail = DayView & { journal: JournalEntry; wishes: Wish[] };
+/** ``complaintOptions``: what the journal offers to tick (``complaints`` in the planner's agent file). */
+export type DayDetail = DayView & { journal: JournalEntry; wishes: Wish[]; complaintOptions: string[] };
 
 export type GoalUnit = "hours" | "sessions" | "percent";
 export type Goal = {
@@ -183,6 +182,7 @@ export type GoalInput = Pick<Goal, "name" | "group" | "amount" | "unit" | "prior
 export const saveGoals = (goals: GoalInput[], rules: string, revision: string | null) =>
   api<GoalsData>("/api/planning/goals", { method: "PUT", json: { goals, rules, revision } });
 
+/** ``title`` is the part after the goal; the server puts the goal in front. */
 export const editBlock = (id: string, title: string, description: string) =>
   api<PlanBlock>(`/api/planning/blocks/${id}`, { method: "PATCH", json: { title, description } });
 
@@ -191,11 +191,6 @@ export const setBlockStatus = (id: string, status: BlockStatus, minutes?: number
 
 export const saveJournal = (day: string, entry: Omit<JournalEntry, "date">) =>
   api<JournalEntry>(`/api/planning/journal/${day}`, { method: "PUT", json: entry });
-
-export const addWish = (day: string, text: string) =>
-  api<Wish>("/api/planning/wishes", { method: "POST", json: { day, text } });
-
-export const deleteWish = (id: string) => api(`/api/planning/wishes/${id}`, { method: "DELETE" });
 
 export const saveNote = (day: string, text: string, base: string) =>
   api<{ owner: string }>(`/api/planning/notes/${day}`, { method: "PUT", json: { text, base } });

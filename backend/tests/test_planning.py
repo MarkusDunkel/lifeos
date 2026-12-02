@@ -22,6 +22,7 @@ from lifeos.modules.planning.plan import (
     Block,
     Busy,
     free_windows,
+    titled,
     validate,
 )
 from lifeos.modules.planning.planner import (
@@ -31,6 +32,7 @@ from lifeos.modules.planning.planner import (
     Planner,
     PlanResult,
     WishAnswer,
+    task_list,
 )
 
 TZ = ZoneInfo("Europe/Vienna")
@@ -88,10 +90,11 @@ class FakeLlm:
         return out, Usage(0, 0, 1000)
 
 
-def block(day: str, start: str, end: str, title: str, goal: str = "Programmieren", **kw):
-    return PlannedBlock(
-        date=day, start=start, end=end, goal=goal, category="", title=title, reason="r", **kw
-    )
+A, B = "Programmieren", "Sport"  # the goals of the two blocks most tests plan
+
+
+def block(day: str, start: str, end: str, goal: str = A, **kw):
+    return PlannedBlock(date=day, start=start, end=end, goal=goal, category="", **kw)
 
 
 @pytest.fixture
@@ -244,13 +247,13 @@ def test_validate_rejects_clashes_past_and_overlaps():
 def test_run_writes_valid_blocks_and_retries_rejected_ones(planner, fake, vault):
     wish = planner.journal.add_wish("2026-11-24", "Morgen erst ab 10", datetime.now(TZ))
     first = PlanResult(
-        blocks=[block("2026-11-24", "08:30", "09:30", "Clash")],
+        blocks=[block("2026-11-24", "08:30", "09:30")],
         summary="first",
     )
     fixed = PlanResult(
         blocks=[
-            block("2026-11-24", "10:00", "11:30", "LifeOS: Planer bauen"),
-            block("2026-11-24", "17:00", "17:45", "Laufen", goal="Sport"),
+            block("2026-11-24", "10:00", "11:30"),
+            block("2026-11-24", "17:00", "17:45", goal="Sport"),
         ],
         wishes=[WishAnswer(id=wish["id"], done=True, how="Start um 10")],
         summary="Dienstag ab 10.",
@@ -263,7 +266,8 @@ def test_run_writes_valid_blocks_and_retries_rejected_ones(planner, fake, vault)
     assert "free: 06:00–09:00, 10:00–23:00" in llm.prompts[0]  # Tuesday around the dentist
 
     events = plan_events(fake, planner)
-    assert sorted(e["summary"] for e in events) == ["Laufen", "LifeOS: Planer bauen"]
+    # a block is titled with its goal and has no text: what to do is the owner's to write
+    assert sorted((e["summary"], e["description"]) for e in events) == [(A, ""), (B, "")]
     blocks = planner.plans.blocks()
     assert {b.category for b in blocks} == {"programmieren", "sport"}
     assert all(b.gid for b in blocks)
@@ -273,25 +277,25 @@ def test_run_writes_valid_blocks_and_retries_rejected_ones(planner, fake, vault)
 
 def test_second_run_moves_kept_blocks_and_deletes_dropped_ones(planner, fake):
     llm = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "A"),
-                           block("2026-11-25", "10:00", "11:00", "B")], summary="1"),
+        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A),
+                           block("2026-11-25", "10:00", "11:00", B)], summary="1"),
     ])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     a, b = planner.plans.blocks()
     fake.calls.clear()
     llm2 = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "13:00", "14:00", "A", id=a.id)], summary="2"),
+        PlanResult(blocks=[block("2026-11-24", "13:00", "14:00", A, id=a.id)], summary="2"),
     ])  # fmt: skip
     planner.run(lambda agent: llm2, LlmSettings())
-    assert fake.calls == ["patch A", "delete B"]
+    assert fake.calls == [f"patch {A}", f"delete {B}"]
     [kept] = planner.plans.blocks()
     assert kept.id == a.id and kept.start == "13:00" and kept.gid == a.gid
 
 
 def test_owner_changes_in_google_win(planner, fake):
     llm = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "A"),
-                           block("2026-11-25", "10:00", "11:00", "B")], summary="1"),
+        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A),
+                           block("2026-11-25", "10:00", "11:00", B)], summary="1"),
     ])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     a, b = planner.plans.blocks()
@@ -300,10 +304,10 @@ def test_owner_changes_in_google_win(planner, fake):
     fake.items[target][a.gid]["end"] = {"dateTime": "2026-11-24T16:00:00+01:00"}
     del fake.items[target][b.gid]
 
-    llm2 = FakeLlm([PlanResult(blocks=[block("2026-11-24", "15:00", "16:00", "A", id=a.id)],
+    llm2 = FakeLlm([PlanResult(blocks=[block("2026-11-24", "15:00", "16:00", A, id=a.id)],
                                summary="2")])  # fmt: skip
     planner.run(lambda agent: llm2, LlmSettings())
-    assert "moved by you: A" in llm2.prompts[0] and "removed by you" in llm2.prompts[0]
+    assert f"moved by you: {A}" in llm2.prompts[0] and "removed by you" in llm2.prompts[0]
     by_id = {x.id: x for x in planner.plans.blocks()}
     assert by_id[a.id].start == "15:00" and by_id[b.id].status == REMOVED
 
@@ -354,13 +358,42 @@ def test_calendar_change_queues_a_replan(planner, fake):
 
 def test_journal_roundtrip_is_readable_markdown(vault):
     j = Journal(vault)
-    j.write(Entry("2026-11-23", mood=4, energy=2, sleep=6.5, pain=3, pain_where="Knie",
+    j.write(Entry("2026-11-23", mood=4, energy=2, complaints=["Headache", "Back pain"],
                   good="Viel geschafft", bad="Zu spät los", notes=""))  # fmt: skip
     text = j.entry_path("2026-11-23").read_text(encoding="utf-8")
-    assert "schmerz_ort: Knie" in text and "## Gut\n\nViel geschafft" in text
+    assert "beschwerden:\n- Headache\n- Back pain" in text and "## Gut\n\nViel geschafft" in text
     assert "Montag, 23.11.2026" in text
     e = j.read("2026-11-23")
-    assert (e.mood, e.sleep, e.pain_where, e.bad) == (4, 6.5, "Knie", "Zu spät los")
+    assert (e.mood, e.complaints, e.bad) == (4, ["Headache", "Back pain"], "Zu spät los")
+
+
+def test_journal_reads_entries_with_the_scales_of_older_versions(vault):
+    j = Journal(vault)
+    path = j.entry_path("2026-11-20")
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "---\ndatum: 2026-11-20\nstimmung: 3\nschlaf: 6.5\nschmerz: 4\nschmerz_ort: Knie\n"
+        "---\n\n## Gut\n\nok\n",
+        encoding="utf-8",
+    )
+    e = j.read("2026-11-20")
+    assert (e.mood, e.complaints, e.good) == (3, [], "ok")
+
+
+def test_complaint_options_come_from_the_agent_file(planner, vault):
+    assert planner.complaint_options() == []
+    path = vault.root / "agents" / f"{AGENT}.md"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("daily_limit: 3", "daily_limit: 3\ncomplaints: [Headache, Back pain]")
+    path.write_text(text, encoding="utf-8")
+    assert planner.complaint_options() == ["Headache", "Back pain"]
+
+
+def test_journal_complaints_reach_the_planner(planner):
+    planner.journal.write(Entry("2026-11-23", energy=2, complaints=["Headache"]))
+    llm = FakeLlm([PlanResult(blocks=[], summary="")])
+    planner.run(lambda agent: llm, LlmSettings())
+    assert "- 2026-11-23: energy 2, complaints Headache" in llm.prompts[0]
 
 
 # -- API ----------------------------------------------------------------------------------------
@@ -382,8 +415,11 @@ def test_planning_api(client, settings):
         client.put("/api/planning/goals", json={"goals": [], "revision": None}).status_code == 409
     )
 
-    day = client.put("/api/planning/journal/2026-11-23", json={"mood": 4, "good": "ok"}).json()
-    assert day["mood"] == 4
+    day = client.put(
+        "/api/planning/journal/2026-11-23",
+        json={"mood": 4, "good": "ok", "complaints": ["Headache"]},
+    ).json()
+    assert day["mood"] == 4 and day["complaints"] == ["Headache"]
     assert client.put("/api/planning/journal/2026-11-23", json={"mood": 9}).status_code == 422
 
     wish = client.post("/api/planning/wishes", json={"day": "2026-11-24", "text": "frei"}).json()
@@ -418,15 +454,15 @@ def test_planner_sees_groups_and_never_plans_the_group_itself(planner, vault):
     path = vault.resolve("ready/knowledge/Planning/Goals.md")
     path.write_text(g.render("", work_goals(), "- r"), encoding="utf-8")
     llm = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "x", goal="Arbeit"),
-                           block("2026-11-24", "11:00", "12:00", "y", goal="LifeOS")],
+        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", goal="Arbeit"),
+                           block("2026-11-24", "11:00", "12:00", goal="LifeOS")],
                    summary="s"),
     ])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     assert "- GROUP Arbeit (priority mittel): 30 h/week" in llm.prompts[0]
     assert "  - LifeOS (priority mittel): " in llm.prompts[0]
-    by_title = {b.title: b for b in planner.plans.blocks()}
-    assert by_title["x"].goal == "" and by_title["y"].goal == "LifeOS"
+    by_start = {b.start: b for b in planner.plans.blocks()}
+    assert by_start["10:00"].goal == "" and by_start["11:00"].title == "LifeOS"
     t = {x["name"]: x for x in planner.targets()}
     assert t["Arbeit"]["planned"] == 1  # members count for their group
 
@@ -464,8 +500,8 @@ def test_running_marker_exists_only_during_a_run(planner):
 
 def _two_blocks(planner):
     llm = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "A"),
-                           block("2026-11-25", "10:00", "11:00", "B")], summary="1"),
+        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A),
+                           block("2026-11-25", "10:00", "11:00", B)], summary="1"),
     ])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     return planner.plans.blocks()
@@ -474,33 +510,64 @@ def _two_blocks(planner):
 def test_google_description_is_exactly_the_block_text(planner, fake):
     a, _ = _two_blocks(planner)
     target = planner.calendar.config()["target"]
-    assert fake.items[target][a.gid]["description"] == "r"
+    assert fake.items[target][a.gid]["description"] == ""
+    planner.plans.edit(a.id, None, "Kapitel 3")
+    fake.patch_event(target, a.gid, {"description": "Kapitel 3"})  # as the API does
+    llm = FakeLlm([PlanResult(blocks=[block("2026-11-24", "13:00", "14:00", A, id=a.id)],
+                              summary="2")])  # fmt: skip
+    planner.run(lambda agent: llm, LlmSettings())
+    assert fake.items[target][a.gid]["description"] == "Kapitel 3"
+
+
+def test_titles_always_lead_with_the_goal():
+    assert titled("Sport", "") == "Sport" and titled("Sport", "sport") == "Sport"
+    assert titled("Sport", "Laufen") == "Sport: Laufen"
+    assert titled("Sport", "Sport: Laufen") == "Sport: Laufen"  # never twice
+    assert titled("Sport", "sport:Laufen ") == "Sport: Laufen"
+    assert titled("", "Mittag") == "Mittag" and titled("", "") == "Pause"
+
+
+def test_a_block_without_the_owners_text_falls_back_to_its_goal(planner, fake):
+    """Blocks older versions filled with the model's own title and text are reset."""
+    a, _ = _two_blocks(planner)
+    blocks = planner.plans.blocks()
+    for b in blocks:
+        if b.id == a.id:
+            b.title, b.reason = "Krafttraining Oberkörper 40 min", "weil Montag frei ist"
+    planner.plans.save(blocks)
+    llm = FakeLlm([PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A, id=a.id)],
+                              summary="2")])  # fmt: skip
+    planner.run(lambda agent: llm, LlmSettings())
+    target = planner.calendar.config()["target"]
+    event = fake.items[target][a.gid]
+    assert (event["summary"], event["description"]) == (A, "")
 
 
 def test_owner_edit_is_written_to_google_and_kept_by_the_planner(planner, fake, client):
     a, _ = _two_blocks(planner)
-    planner.plans.edit(a.id, "LifeOS: Kalender-Tab bauen", "Wochenansicht einspaltig")
+    own = planner.plans.edit(a.id, "Kalender-Tab bauen", "Wochenansicht einspaltig")
+    assert own.title == f"{A}: Kalender-Tab bauen"  # the goal stays in front
     target = planner.calendar.config()["target"]  # like the API: Google gets it right away
-    fake.patch_event(target, a.gid, {"summary": "LifeOS: Kalender-Tab bauen",
+    fake.patch_event(target, a.gid, {"summary": own.title,
                                      "description": "Wochenansicht einspaltig"})  # fmt: skip
     edited = {b.id: b for b in planner.plans.blocks()}[a.id]
     assert edited.edited and edited.reason == "Wochenansicht einspaltig"
     llm = FakeLlm([
-        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "Something else", id=a.id)],
+        PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", id=a.id)],
                    summary="2"),
     ])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     assert "SET BY THE OWNER" in llm.prompts[0] and "Wochenansicht einspaltig" in llm.prompts[0]
     kept = {b.id: b for b in planner.plans.blocks()}[a.id]
-    assert (kept.title, kept.reason) == ("LifeOS: Kalender-Tab bauen", "Wochenansicht einspaltig")
+    assert (kept.title, kept.reason) == (own.title, "Wochenansicht einspaltig")
     target = planner.calendar.config()["target"]
-    assert fake.items[target][a.gid]["summary"] == "LifeOS: Kalender-Tab bauen"
+    assert fake.items[target][a.gid]["summary"] == f"{A}: Kalender-Tab bauen"
 
 
 def test_owner_block_survives_when_the_model_drops_it(planner):
     a, b = _two_blocks(planner)
     planner.plans.edit(b.id, None, "mein Plan")
-    llm = FakeLlm([PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", "A", id=a.id)],
+    llm = FakeLlm([PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A, id=a.id)],
                               summary="2")])  # fmt: skip
     planner.run(lambda agent: llm, LlmSettings())
     assert b.id in {x.id for x in planner.plans.blocks()}
@@ -509,15 +576,17 @@ def test_owner_block_survives_when_the_model_drops_it(planner):
 def test_edits_in_google_are_adopted_but_old_footers_are_not_edits(planner, fake):
     a, b = _two_blocks(planner)
     target = planner.calendar.config()["target"]
-    fake.items[target][a.gid]["description"] = "r\nGoal: Programmieren\nPlanned by LifeOS – x"
+    fake.items[target][a.gid]["description"] = "Goal: Programmieren\nPlanned by LifeOS – x"
     fake.items[target][b.gid]["description"] = "Kapitel 3 lesen"
+    fake.items[target][b.gid]["summary"] = "Laufen"  # typed over the goal in Google
     planner.calendar.sync()
     store = planner.calendar.store()
     changes = planner.plans.reconcile(store["plans"], store["window"], store["synced_at"])
     by_id = {x.id: x for x in planner.plans.blocks()}
     assert not by_id[a.id].edited
     assert by_id[b.id].edited and by_id[b.id].reason == "Kapitel 3 lesen"
-    assert changes == ["edited by you: B"]
+    assert by_id[b.id].title == f"{B}: Laufen"  # the goal is put back in front
+    assert changes == [f"edited by you: {B}: Laufen"]
 
 
 def test_a_sync_older_than_the_last_change_is_ignored(planner, fake):
@@ -536,7 +605,9 @@ def test_edit_block_api(client, settings):
     )
     r = client.patch("/api/planning/blocks/b1", json={"title": "Neu", "description": "Plan"})
     assert r.status_code == 200 and r.json()["edited"] is True
-    assert (r.json()["title"], r.json()["reason"]) == ("Neu", "Plan")
+    assert (r.json()["title"], r.json()["reason"]) == ("LifeOS: Neu", "Plan")
+    r = client.patch("/api/planning/blocks/b1", json={"title": ""})  # only the goal again
+    assert (r.json()["title"], r.json()["reason"]) == ("LifeOS", "Plan")
     assert client.patch("/api/planning/blocks/x", json={"title": "y"}).status_code == 404
 
 
@@ -588,7 +659,7 @@ def test_a_day_note_is_planned_right_away_and_answered_in_the_calendar(planner, 
     assert planner.notice_calendar() is True
     assert planner.due_from_queue() == DAY_NOTE  # no 30-minute pause for notes
     result = PlanResult(
-        blocks=[block("2026-11-24", "17:00", "17:45", "Laufen", goal="Sport")],
+        blocks=[block("2026-11-24", "17:00", "17:45", goal="Sport")],
         day_notes=[
             DayNote(date="2026-11-24", text="Nur Laufen geplant."),
             DayNote(date="2026-11-25", text="Arbeit von Di hierher."),
@@ -635,16 +706,16 @@ def test_a_block_moved_in_google_keeps_its_time_and_replans_after_a_quiet_time(p
         [
             PlanResult(
                 blocks=[
-                    block("2026-11-24", "10:00", "11:00", "A", id=a.id),
-                    block("2026-11-25", "10:00", "11:00", "B", id=b.id),
+                    block("2026-11-24", "10:00", "11:00", A, id=a.id),
+                    block("2026-11-25", "10:00", "11:00", B, id=b.id),
                 ],
                 summary="1",
             ),
-            PlanResult(blocks=[block("2026-11-25", "13:00", "14:00", "B", id=b.id)], summary="2"),
+            PlanResult(blocks=[block("2026-11-25", "13:00", "14:00", B, id=b.id)], summary="2"),
         ]
     )
     planner.run(lambda agent: llm, LlmSettings())
-    assert "fixed block (time set by the owner) 10:00–11:00 A" in llm.prompts[0]
+    assert f"fixed block (time set by the owner) 10:00–11:00 {A}" in llm.prompts[0]
     after = {x.id: x for x in planner.plans.blocks()}
     assert (after[a.id].date, after[a.id].start) == ("2026-11-25", "10:00")
     assert after[b.id].start == "13:00"
@@ -714,3 +785,62 @@ def test_note_api(client, settings):
     view = client.get("/api/planning/day/2026-11-25").json()
     assert view["thread"] is None
     assert client.get("/api/planning/status").json()["pendingNotes"] == []
+
+
+# -- university tasks in the blocks of the university goal --------------------------------------
+
+TASKS = [
+    {"title": "Essay", "course": "BWL", "start": "2026-11-20", "due": "2026-11-30",
+     "started": False},
+    {"title": "Exam", "course": "Recht", "start": "", "due": "2026-11-26", "started": True},
+    {"title": "Later", "course": "IT", "start": "2026-11-27", "due": "2026-12-10",
+     "started": False},
+    {"title": "No dates", "course": "", "start": "", "due": "", "started": False},
+]  # fmt: skip
+
+
+def test_task_list_holds_what_runs_on_that_day():
+    assert task_list(TASKS, "2026-11-24") == "- Exam (Recht, 26.11.)\n- Essay (BWL, 30.11.)"
+    # the exam is over, the later task has started
+    assert task_list(TASKS, "2026-11-28") == "- Essay (BWL, 30.11.)\n- Later (IT, 10.12.)"
+    assert task_list([], "2026-11-24") == ""
+
+
+def _university(vault, planner, tasks):
+    path = vault.root / "agents" / f"{AGENT}.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("daily_limit: 3", "daily_limit: 3\nuniversity_goal: Uni"),
+                    encoding="utf-8")  # fmt: skip
+    planner.university_tasks = tasks
+
+
+def test_university_blocks_list_the_running_tasks_until_the_owner_trims_them(planner, fake, vault):
+    _university(vault, planner, lambda: TASKS)
+    plan = [block("2026-11-24", "10:00", "11:00", "Uni"), block("2026-11-24", "13:00", "14:00", A)]
+    planner.run(lambda agent: FakeLlm([PlanResult(blocks=plan, summary="1")]), LlmSettings())
+    uni, other = planner.plans.blocks()
+    assert uni.title == "Uni" and uni.reason == "- Exam (Recht, 26.11.)\n- Essay (BWL, 30.11.)"
+    assert not uni.edited and other.reason == ""
+    target = planner.calendar.config()["target"]
+    assert fake.items[target][uni.gid]["description"] == uni.reason
+    # written to Google and read back, the list is not taken for an edit of the owner
+    planner.calendar.sync()
+    store = planner.calendar.store()
+    assert planner.plans.reconcile(store["plans"], store["window"], store["synced_at"]) == []
+
+    # the owner deletes a line in Google: the block is theirs and stays as it is
+    fake.items[target][uni.gid]["description"] = "- Essay (BWL, 30.11.)"
+    again = [block("2026-11-24", "10:00", "11:00", "Uni", id=uni.id)]
+    planner.run(lambda agent: FakeLlm([PlanResult(blocks=again, summary="2")]), LlmSettings())
+    kept = {b.id: b for b in planner.plans.blocks()}[uni.id]
+    assert kept.edited and kept.reason == "- Essay (BWL, 30.11.)"
+
+
+def test_a_board_that_cannot_be_read_does_not_stop_the_plan(planner, vault):
+    def broken():
+        raise RuntimeError("no network")
+
+    _university(vault, planner, broken)
+    plan = [block("2026-11-24", "10:00", "11:00", "Uni")]
+    out = planner.run(lambda agent: FakeLlm([PlanResult(blocks=plan, summary="1")]), LlmSettings())
+    assert out.status == "ok" and planner.plans.blocks()[0].reason == ""

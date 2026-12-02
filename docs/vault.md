@@ -345,8 +345,8 @@ All homes count equally; a posting within a radius gets that home's label in the
 ready/knowledge/<LIFEOS_PLANNING_DIR, default Planning>/
   Calendars.md             front matter: target (calendar id, set by LifeOS), inputs [{id, label}]
   Goals.md                 quota table (Ziel | Kategorie | Menge | Einheit | Priorität | Notiz) + ## Regeln
-  Journal/<year>/<date>.md one note per day; front matter stimmung, energie (1–5), schlaf (h),
-                           schmerz (0–10), schmerz_ort; sections Gut, Schlecht, Notizen
+  Journal/<year>/<date>.md one note per day; front matter stimmung, energie (1–5), beschwerden
+                           (list); sections Gut, Schlecht, Notizen
   Log/<YYYY-MM>.jsonl      check-ins of planned blocks (append only; last line per block wins)
   Wishes.jsonl             change wishes per day with the planner's answer
 ```

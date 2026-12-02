@@ -726,11 +726,25 @@ the owner changed in Google wins: a moved plan event moves its block, a deleted 
 `removed` (`PlanStore.reconcile`). Plan state: `.lifeos/planning/plan.json`; runs:
 `.lifeos/planning/runs.jsonl`. Rule proposals of the model become inbox tickets.
 
+*Who decides what.* The model only decides when and how much per goal; its job is balance
+(every goal gets its share of the week, cuts go by priority, the summary names what stays
+short). It returns no title and no text. The code titles every block with its goal
+(`plan.titled`: `Goal`, or `Goal: <the owner's own title>`; a pause is `Pause`) and leaves the
+text empty: what exactly to do is the owner's to write. One exception: the goal named by
+`university_goal` in the agent file. Its blocks start with the list of university tasks that
+run on that day (`planner.task_list`: open tickets of the University board that are in
+progress or whose `Start` is reached and whose `Due` is not past, one line each), read from
+GitHub at the start of the run (`UniPlanner.open_tasks`; a board that cannot be read leaves
+the text empty). The list is refreshed on every run until the owner changes it; then the
+block is theirs.
+
 **Evening** (`modules/planning/router.py`, page `/plan`): check off today's blocks
 (done / partly / skipped; unmarked past blocks count as done) → `<planning>/Log/<YYYY-MM>.jsonl`;
-the journal → `<planning>/Journal/<year>/<date>.md`; tomorrow's blocks can be edited (title and
-description = the Google event's title and notes; an edited block is the owner's and keeps its
-text). The wishes API (`<planning>/Wishes.jsonl`) still exists but has no UI any more.
+the journal (mood, energy, optional complaints to tick – the list is `complaints` in the
+agent file –, three short texts) →
+`<planning>/Journal/<year>/<date>.md`; in tomorrow's blocks the owner writes what they will do
+(the part of the title after the goal, and the text = the Google event's notes; an edited block
+is the owner's and keeps its text). The wishes API (`<planning>/Wishes.jsonl`) still exists but has no UI any more.
 
 **Talking to the planner in the calendar.** Every sync makes sure today and the next seven days
 have a *day thread*: an all-day, transparent, reminder-less event in the target

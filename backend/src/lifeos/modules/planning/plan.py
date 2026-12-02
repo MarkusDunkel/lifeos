@@ -52,7 +52,7 @@ class Block:
     category: str
     goal: str
     title: str
-    reason: str = ""
+    reason: str = ""  # the event's description: the owner's own plan for the block
     status: str = PLANNED
     minutes_done: int | None = None  # for partial
     gid: str | None = None  # Google event id
@@ -101,6 +101,22 @@ def owner_text(description: str) -> str:
     text = plain_text(description)
     lines = [ln for ln in text.splitlines() if not ln.startswith(LEGACY_LINES)]
     return "\n".join(lines).strip()
+
+
+PAUSE_TITLE = "Pause"
+
+
+def titled(goal: str, title: str = "") -> str:
+    """The calendar title of a block: always led by its goal (``Goal`` or ``Goal: title``).
+    A block without a goal (a pause) keeps its own title."""
+    goal, title = goal.strip(), title.strip()
+    if not goal:
+        return title or PAUSE_TITLE
+    if title.casefold().startswith(goal.casefold() + ":"):
+        title = title[len(goal) + 1 :].strip()
+    if not title or title.casefold() == goal.casefold():
+        return goal
+    return f"{goal}: {title}"
 
 
 def event_body(block: Block, tz: ZoneInfo) -> dict[str, Any]:
@@ -317,8 +333,9 @@ class PlanStore:
                 title = (event.get("title") or "").strip()
                 text = owner_text(event.get("description") or "")
                 if (title and title != block.title) or text != block.reason.strip():
-                    changes.append(f"edited by you: {title or block.title}")
-                    block.title, block.reason, block.edited = title or block.title, text, True
+                    title = titled(block.goal, title) if title else block.title
+                    changes.append(f"edited by you: {title}")
+                    block.title, block.reason, block.edited = title, text, True
             if changes:
                 self.save(blocks)
         return changes
@@ -330,8 +347,8 @@ class PlanStore:
             block = next((b for b in blocks if b.id == block_id), None)
             if block is None:
                 raise KeyError(block_id)
-            if title is not None and title.strip():
-                block.title = title.strip()
+            if title is not None:
+                block.title = titled(block.goal, title)
             if description is not None:
                 block.reason = description.strip()
             block.edited = True

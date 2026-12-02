@@ -2,11 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderPlus, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type GoalInput, goalsQuery, saveGoals } from "./api";
-import { btn } from "./CalendarsTab";
 import { groupGoals, type ResolvedGoal, resolveGoals } from "./format";
-import { cardClass, QueryState } from "../../components/ui";
+import { Button, Card, inputClass, Notice, QueryState, SectionTitle } from "../../components/ui";
 
-const input = "rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700";
+const input = `${inputClass} px-2 py-1`;
 const PRIORITIES = ["hoch", "mittel", "niedrig"];
 const PRIORITY_LABEL: Record<string, string> = { hoch: "high", mittel: "medium", niedrig: "low" };
 // goal | amount | unit | priority | remove
@@ -178,12 +177,19 @@ export function GoalsTab() {
 
   return (
     <div className="space-y-4">
-      <section className={`${cardClass} space-y-3 p-4`}>
-        <h2 className="font-semibold">Weekly quotas</h2>
-        <p className="text-xs text-slate-500">
-          What you want to reach each week (Monday to Sunday); the planner spreads it over the free time. A <b>group</b>{" "}
-          (e.g. Work, 30 h) is shared by its goals: fixed hours and "auto" first, the rest by percent.
-        </p>
+      <Card>
+        <SectionTitle
+          hint={
+            <>
+              What you want to reach each week (Monday to Sunday). The planner spreads it over the free time and keeps
+              all goals going; when the week is too full it cuts by priority. Every block in your calendar is titled
+              with its goal. A <b>group</b> (e.g. Work, 30 h) is shared by its goals: fixed hours and "auto" first, the
+              rest by percent.
+            </>
+          }
+        >
+          Weekly quotas
+        </SectionTitle>
         <div className={`${ROW} hidden px-2 text-xs font-medium text-slate-500 sm:grid`}>
           <span title="Shown to the planner and in every calendar block">Goal</span>
           <span title="How much per week. 'auto': LifeOS computes it (study hours from upcoming exams and readiness)">
@@ -212,11 +218,11 @@ export function GoalsTab() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className={btn} onClick={() => setGoals([...goals, newGoal()])}>
-            <Plus className="size-4" /> Add goal
-          </button>
-          <button
-            className={btn}
+          <Button icon={Plus} onClick={() => setGoals([...goals, newGoal()])}>
+            Add goal
+          </Button>
+          <Button
+            icon={FolderPlus}
             title="A group with a total of hours that its goals share"
             onClick={() => {
               const name = window.prompt("Name of the group (e.g. Work):")?.trim();
@@ -228,24 +234,22 @@ export function GoalsTab() {
               setGoals([...goals, { ...newGoal(), name, amount: 30, unit: "hours" }, newGoal(name)]);
             }}
           >
-            <FolderPlus className="size-4" /> Add group
-          </button>
+            Add group
+          </Button>
         </div>
-      </section>
+      </Card>
 
-      <section className="space-y-2 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-        <h2 className="font-semibold">Rules</h2>
-        <p className="text-xs text-slate-500">
-          Plain text, one rule per line. The planner reads them as soft rules, e.g. "Work 8–17", "Lunch break 12–13",
-          "Focus blocks of 45 min, then 15 min break", "No sport right after eating".
-        </p>
+      <Card>
+        <SectionTitle hint='Plain text, one rule per line. The planner reads them as soft rules, e.g. "Work 8–17", "Lunch break 12–13", "Focus blocks of 45 min, then 15 min break", "No sport right after eating".'>
+          Rules
+        </SectionTitle>
         <textarea value={rules} onChange={(e) => setRules(e.target.value)} rows={8} className={`${input} w-full font-mono`} />
-      </section>
+      </Card>
 
       {!!auto.exams.length && (
-        <section className="space-y-1 rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-800">
-          <h2 className="font-semibold">Upcoming exams (for "auto")</h2>
-          <ul>
+        <Card>
+          <SectionTitle>Upcoming exams (for "auto")</SectionTitle>
+          <ul className="text-sm">
             {auto.exams.map((x) => (
               <li key={x.subject + x.exam}>
                 {x.subject}: {new Date(x.exam).toLocaleDateString()} (in {x.inDays} days), readiness {x.readiness ?? "?"}%,
@@ -253,21 +257,21 @@ export function GoalsTab() {
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button className={btn} onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending}>
           Save goals
-        </button>
+        </Button>
         <span className="text-xs text-slate-400">knowledge / {data.data.file} · saving re-plans the coming days</span>
         {save.isSuccess && <span className="text-sm text-emerald-600">Saved.</span>}
-        {save.error && (
-          <span className="text-sm text-red-600">
-            {save.error.message === "file changed on disk" ? "The file changed meanwhile – reload the page." : save.error.message}
-          </span>
-        )}
       </div>
+      {save.error && (
+        <Notice tone="error">
+          {save.error.message === "file changed on disk" ? "The file changed meanwhile – reload the page." : save.error.message}
+        </Notice>
+      )}
     </div>
   );
 }

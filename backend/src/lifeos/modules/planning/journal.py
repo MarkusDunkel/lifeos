@@ -1,8 +1,8 @@
 """The evening journal, check-ins of planned blocks and change wishes, all in the vault.
 
 * ``<planning_dir>/Journal/<year>/<YYYY-MM-DD>.md`` – one note per day: scales in the
-  front matter (mood, energy 1–5, sleep hours, pain 0–10 with where), free text in
-  sections. Readable and editable in any Markdown editor.
+  front matter (mood, energy 1–5, a list of complaints), free text in sections.
+  Readable and editable in any Markdown editor.
 * ``<planning_dir>/Log/<YYYY-MM>.jsonl`` – one line per check-in of a block (append
   only, the last line per block wins); the basis for "what did I really do".
 * ``<planning_dir>/Wishes.jsonl`` – change wishes for a day and how the planner
@@ -15,7 +15,7 @@ import json
 import re
 import secrets
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -24,13 +24,8 @@ from lifeos.core.extract.text import dump_front, front_matter
 from lifeos.core.vault import KNOWLEDGE, Vault, write_atomic
 
 SECTIONS = {"good": "Gut", "bad": "Schlecht", "notes": "Notizen"}
-SCALES = {
-    "mood": "stimmung",
-    "energy": "energie",
-    "sleep": "schlaf",
-    "pain": "schmerz",
-    "pain_where": "schmerz_ort",
-}
+SCALES = {"mood": "stimmung", "energy": "energie"}
+COMPLAINTS = "beschwerden"
 OPEN = "open"
 DONE = "done"
 DECLINED = "declined"
@@ -41,9 +36,7 @@ class Entry:
     date: str
     mood: int | None = None
     energy: int | None = None
-    sleep: float | None = None
-    pain: int | None = None
-    pain_where: str = ""
+    complaints: list[str] = field(default_factory=list)
     good: str = ""
     bad: str = ""
     notes: str = ""
@@ -85,7 +78,8 @@ class Journal:
         for attr, key in SCALES.items():
             value = front.get(key)
             if value is not None and value != "":
-                setattr(entry, attr, value if attr == "pain_where" else _number(value))
+                setattr(entry, attr, _number(value))
+        entry.complaints = _names(front.get(COMPLAINTS))
         for attr, heading in SECTIONS.items():
             setattr(entry, attr, _section(body, heading))
         return entry
@@ -97,6 +91,8 @@ class Journal:
             value = getattr(entry, attr)
             if value not in (None, ""):
                 front[key] = value
+        if complaints := _names(entry.complaints):
+            front[COMPLAINTS] = complaints
         weekday = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
         body = f"\n# Journal {weekday[d.weekday()]}, {d:%d.%m.%Y}\n"
         for attr, heading in SECTIONS.items():
@@ -185,3 +181,9 @@ def _number(value: Any) -> int | float | None:
     except (TypeError, ValueError):
         return None
     return int(f) if f.is_integer() else f
+
+
+def _names(value: Any) -> list[str]:
+    """A clean list of names from a front matter value (a list or one string)."""
+    items = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    return list(dict.fromkeys(str(x).strip() for x in items if str(x).strip()))

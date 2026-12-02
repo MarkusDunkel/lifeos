@@ -3,6 +3,7 @@ import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError } from "../../lib/api";
 import { type DayThread, saveNote } from "./api";
+import { Button, inputClass } from "../../components/ui";
 
 /** The day's "💬 Planner" entry: the owner's note (saved into the calendar, planned on
  * "Plan again") and the planner's answers. Read-only for past days. */
@@ -73,16 +74,12 @@ export function PlannerNote({ day, thread, readOnly = false }: { day: string; th
             onChange={(e) => setDraft(e.target.value)}
             rows={2}
             placeholder="What should the planner know about this day? e.g. “travelling all day, only sport”"
-            className="w-full rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900"
+            className={`${inputClass} w-full`}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={save}
-              disabled={busy || draft.trim() === base.trim()}
-              className="rounded bg-accent-600 px-3 py-1 text-white hover:bg-accent-700 disabled:opacity-40"
-            >
+            <Button variant="primary" size="sm" onClick={save} loading={busy} disabled={draft.trim() === base.trim()}>
               Save note
-            </button>
+            </Button>
             {message && <span className={`text-xs ${message.ok ? "text-emerald-600" : "text-red-600"}`}>{message.text}</span>}
           </div>
         </>

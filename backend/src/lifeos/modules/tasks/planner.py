@@ -279,6 +279,25 @@ class UniPlanner:
             ))  # fmt: skip
         return out
 
+    def open_tasks(self) -> list[dict[str, Any]]:
+        """For the day planner: every open ticket that is not done, with its dates.
+        ``started`` = it sits in the column of work in progress."""
+        if self.gh_factory is None or not self.repo or not self.project_ref:
+            return []
+        gh = self.gh_factory()
+        project = gh.project(*split_project(self.project_ref))
+        return [
+            {
+                "title": t.title,
+                "course": t.values.get("Course") or "",
+                "start": t.values.get(START) or "",
+                "due": t.values.get("Due") or "",
+                "started": t.values.get(STATUS) == IN_PROGRESS,
+            }
+            for t in self.tickets(gh, project)
+            if t.state == "OPEN" and t.values.get(STATUS) != DONE
+        ]
+
     def owner_comments(self, gh: Any, ticket: Ticket) -> list[dict[str, str]]:
         return self.comment_info(gh, ticket)["ownerCorrections"]
 

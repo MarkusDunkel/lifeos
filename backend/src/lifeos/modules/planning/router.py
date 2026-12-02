@@ -50,9 +50,7 @@ class BlockEdit(BaseModel):
 class JournalIn(BaseModel):
     mood: int | None = Field(default=None, ge=1, le=5)
     energy: int | None = Field(default=None, ge=1, le=5)
-    sleep: float | None = Field(default=None, ge=0, le=24)
-    pain: int | None = Field(default=None, ge=0, le=10)
-    pain_where: str = ""
+    complaints: list[str] = Field(default_factory=list, max_length=20)
     good: str = ""
     bad: str = ""
     notes: str = ""
@@ -165,6 +163,7 @@ def build_router(planner: Planner, committer: Committer | None = None) -> APIRou
         view = _day_view(d, planner.plans.blocks(), planner.calendar.store())
         return view | {
             "journal": asdict(journal.read(d.isoformat())),
+            "complaintOptions": planner.complaint_options(),
             "wishes": [w for w in journal.wishes() if w["day"] == d.isoformat()],
         }
 

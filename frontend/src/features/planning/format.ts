@@ -21,6 +21,14 @@ export function dayLabel(iso: string, today: string): string {
   return `${WEEKDAYS[date.getDay()]} ${d}.${m}.`;
 }
 
+/** The owner's part of a block title: what follows the goal ("Sport: Run" → "Run", "Sport" → ""). */
+export function ownTitle(block: Pick<PlanBlock, "goal" | "title">): string {
+  const { goal, title } = block;
+  if (!goal) return title;
+  if (title.toLowerCase() === goal.toLowerCase()) return "";
+  return title.toLowerCase().startsWith(`${goal.toLowerCase()}:`) ? title.slice(goal.length + 1).trim() : title;
+}
+
 export type TimelineItem =
   | { kind: "block"; start: string; end: string; block: PlanBlock }
   | { kind: "appointment"; start: string; end: string; appointment: Appointment };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DayView, Goal, GoalInput, PlanBlock } from "./api";
-import { addDays, amountText, dayLabel, progress, resolveGoals, timeline } from "./format";
+import { addDays, amountText, dayLabel, ownTitle, progress, resolveGoals, timeline } from "./format";
 
 const block = (start: string, end: string, status: PlanBlock["status"] = "planned"): PlanBlock => ({
   id: start,
@@ -22,6 +22,13 @@ describe("planning format", () => {
   it("adds days across month ends", () => {
     expect(addDays("2026-11-30", 1)).toBe("2026-12-01");
     expect(addDays("2026-01-01", -1)).toBe("2025-12-31");
+  });
+
+  it("splits the owner's part from a block title", () => {
+    expect(ownTitle({ goal: "Sport", title: "Sport" })).toBe("");
+    expect(ownTitle({ goal: "Sport", title: "Sport: Run 40 min" })).toBe("Run 40 min");
+    expect(ownTitle({ goal: "Sport", title: "Old title" })).toBe("Old title");
+    expect(ownTitle({ goal: "", title: "Pause" })).toBe("Pause");
   });
 
   it("labels today and tomorrow", () => {
