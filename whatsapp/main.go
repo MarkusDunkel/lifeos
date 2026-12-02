@@ -185,14 +185,18 @@ func (a *app) open(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("session store: %w", err)
 	}
-	// Ask the phone for as much history as it gives when the device is linked.
 	// The device must look like what the pairing asks for (Chrome), or the phone refuses.
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
-	store.DeviceProps.RequireFullSync = proto.Bool(true)
-	store.DeviceProps.HistorySyncConfig = &waCompanionReg.DeviceProps_HistorySyncConfig{
-		FullSyncDaysLimit:   proto.Uint32(3650),
-		FullSyncSizeMbLimit: proto.Uint32(102400),
-		StorageQuotaMb:      proto.Uint32(102400),
+	// WHATSAPP_FULL_HISTORY=1 asks the phone for its whole history when the device is
+	// linked. Off by default: a phone may refuse to link a device that asks for it; a chat
+	// export fills in the old messages instead.
+	if env("WHATSAPP_FULL_HISTORY", "") == "1" {
+		store.DeviceProps.RequireFullSync = proto.Bool(true)
+		store.DeviceProps.HistorySyncConfig = &waCompanionReg.DeviceProps_HistorySyncConfig{
+			FullSyncDaysLimit:   proto.Uint32(3650),
+			FullSyncSizeMbLimit: proto.Uint32(102400),
+			StorageQuotaMb:      proto.Uint32(102400),
+		}
 	}
 	a.client = whatsmeow.NewClient(device, waLog.Stdout("wa", env("WHATSAPP_LOG", "WARN"), false))
 	a.client.AddEventHandler(a.handle)
