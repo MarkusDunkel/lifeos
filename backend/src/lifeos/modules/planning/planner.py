@@ -514,11 +514,23 @@ class Planner:
 
         api = self.calendar._client()
         target = self.calendar.ensure_target(api)
+        # plan events in Google that no block stands for: a run that was cut off after writing
+        # to Google and before saving left them behind, and its repeat wrote them again
+        known = {b.id for b in self.plans.blocks()}
+        orphans = [
+            e for e in store.get("plans", []) if e.get("lifeos_id") and e["lifeos_id"] not in known
+        ]
         applied = self.plans.apply(
             api, target, keep, valid,
             summary=result.summary, updated=now.isoformat(timespec="seconds"),
             rejected=errors, changes=changes, owner_changes=[],
         )  # fmt: skip
+        for event in orphans:
+            try:
+                api.delete_event(target, event["id"])
+                applied.deleted += 1
+            except Exception:  # gone already
+                log.info("orphan plan event %s was already gone", event["id"])
         self.journal.answer_wishes({w.id: (w.done, w.how) for w in result.wishes}, now)
         answers: dict[str, list[str]] = {}
         for note in result.day_notes:

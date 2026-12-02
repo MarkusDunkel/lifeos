@@ -293,6 +293,24 @@ def test_second_run_moves_kept_blocks_and_deletes_dropped_ones(planner, fake):
     assert kept.id == a.id and kept.start == "13:00" and kept.gid == a.gid
 
 
+def test_plan_events_no_block_stands_for_are_removed(planner, fake):
+    """A run cut off between writing to Google and saving leaves events behind."""
+    a, b = _two_blocks(planner)
+    target = planner.calendar.config()["target"]
+    lost = Block("b-lost", "2026-11-25", "10:00", "11:00", "sport", B, B)
+    gid = fake.insert_event(target, event_body(lost, TZ))["id"]
+    mine = fake.insert_event(target, {  # an appointment the owner made by hand stays
+        "summary": "Own", "start": {"dateTime": "2026-11-26T10:00:00+01:00"},
+        "end": {"dateTime": "2026-11-26T11:00:00+01:00"},
+    })["id"]  # fmt: skip
+    again = [block("2026-11-24", "10:00", "11:00", A, id=a.id),
+             block("2026-11-25", "10:00", "11:00", B, id=b.id)]  # fmt: skip
+    out = planner.run(lambda agent: FakeLlm([PlanResult(blocks=again, summary="2")]), LlmSettings())
+    assert out.status == "ok" and "-1)" in out.message
+    assert gid not in fake.items[target] and mine in fake.items[target]
+    assert {a.gid, b.gid} <= set(fake.items[target])
+
+
 def test_owner_changes_in_google_win(planner, fake):
     llm = FakeLlm([
         PlanResult(blocks=[block("2026-11-24", "10:00", "11:00", A),
