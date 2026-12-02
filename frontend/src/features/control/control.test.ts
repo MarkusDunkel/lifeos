@@ -69,6 +69,34 @@ describe("buildGraph", () => {
     }
   });
 
+  it("keeps a longer path next to the paths it joins, in catalog order", () => {
+    const v = (id: string) => ({ ...node(id, "dataset"), group: "vault" });
+    const nodes: FlowNode[] = [
+      node("moodle", "source"), node("pc", "source"), node("chat", "source"), node("slides", "source"),
+      node("cal", "source"),
+      v("kb-moodle"), v("kb-files"), node("inbox", "dataset"), v("kb-chat"), v("kb-slides"),
+      { ...node("uni", "dataset"), kind: "actionable" },
+      { ...node("day", "dataset"), kind: "actionable" },
+    ];
+    const processes = [
+      proc("moodle-sync", ["moodle"], ["kb-moodle"]),
+      proc("files", ["pc"], ["kb-files"]),
+      proc("listen", ["chat"], ["inbox"]),
+      proc("import", ["inbox"], ["kb-chat"]), // two steps more than the other paths
+      proc("notes", ["slides"], ["kb-slides"]),
+      proc("planner", ["kb-moodle", "kb-files", "kb-chat"], ["uni"]),
+      proc("calendar", ["cal"], ["day"]),
+    ];
+    const placed = buildGraph(nodes, processes).placed;
+    const y = (id: string) => placed.find((p) => p.id === id)!.y;
+    const sources = placed.filter((p) => p.column === 0).sort((a, b) => a.y - b.y).map((p) => p.id);
+    expect(sources).toEqual(["moodle", "pc", "chat", "slides", "cal"]);
+    for (const id of ["p:listen", "inbox", "p:import", "kb-chat"]) {
+      expect(y(id)).toBeGreaterThan(y("p:moodle-sync"));
+      expect(y(id)).toBeLessThan(y("p:calendar"));
+    }
+  });
+
   it("traces a flow upstream and downstream", () => {
     const v = (id: string) => ({ ...node(id, "dataset"), group: "vault" });
     const nodes = [node("s1", "source"), node("s2", "source"), v("f1"), v("f2"), node("remote", "dataset")];

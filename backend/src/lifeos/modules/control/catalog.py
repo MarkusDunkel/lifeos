@@ -200,16 +200,17 @@ def build_catalog(s: Settings) -> Catalog:
     teams = s.teams_dir
     tasks_board = next((p for p in s.github_project_list if p != s.applications_project), None)
     nodes = [
-        # sources
+        # sources; the order is the diagram's starting order, so sources whose flows end in
+        # the same process stand together (the first four all feed the university tickets)
         Node("moodle", "Moodle", "source", "courses, files, announcements"),
         Node("gmail", "Gmail", "source", "Teams messages forwarded by mail"),
         Node("onedrive-pc", "OneDrive on the PC", "source", "synced Teams document libraries"),
+        Node("whatsapp", "WhatsApp", "source", "selected groups (read only)"),
         Node("onedrive", "OneDrive", "source", "presentations folder"),
         Node("google-calendar", "Google Calendar", "source", "input calendars (read only)"),
         Node("devjobs", "devjobs.at", "source", "job postings"),
         Node("github-boards", "GitHub boards", "source", "tickets and comments"),
         Node("job-boards", "Further job boards", "source", "collected by the server (extensions)"),
-        Node("whatsapp", "WhatsApp", "source", "selected groups (read only)"),
         # what LifeOS keeps (vault and state)
         Node("kb-moodle", "Moodle courses", "dataset", f"{kb}/{s.moodle_dir}", s.moodle_dir),
         Node("kb-teams-chats", "Teams chats", "dataset", f"{kb}/{teams}/Chats", f"{teams}/Chats"),
