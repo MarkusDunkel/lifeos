@@ -145,6 +145,17 @@ describe("printDocs", () => {
     expect(printDocs(d, "questions")).toEqual([]);
   });
 
+  it("puts the script chapters between the overview and the learning texts", () => {
+    const d = {
+      subjectFile: "o.md",
+      material: [material("a.md", "A")],
+      script: [material("s1.md", "One"), material("s2.md", "Two")],
+    };
+    expect(printDocs(d).map((x) => x.heading)).toEqual(["Overview", "One", "Two", "A"]);
+    expect(printDocs(d, "script").map((x) => x.heading)).toEqual(["One", "Two"]);
+    expect(printDocs(d, "material").map((x) => x.heading)).toEqual(["A"]);
+  });
+
   it("skips a missing overview file", () => {
     expect(printDocs({ subjectFile: "", material: [material("a.md", "A")] }).map((d) => d.heading)).toEqual(["A"]);
   });

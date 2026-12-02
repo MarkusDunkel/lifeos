@@ -77,6 +77,8 @@ export type SubjectDetail = Omit<SubjectSummary, "banks"> & {
   subjectFile: string;
   banks: Bank[];
   material: Material[];
+  /** Script chapters ("… - Lesen.md"): the textbook-like text, in reading order. */
+  script: Material[];
 };
 
 export const subjectsQuery = queryOptions({

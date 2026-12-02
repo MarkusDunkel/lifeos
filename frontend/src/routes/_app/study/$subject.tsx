@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SubjectPage, type StudyTab } from "../../../features/study/SubjectPage";
 
-const TABS: StudyTab[] = ["material", "questions", "overview"];
+const TABS: StudyTab[] = ["script", "material", "questions", "overview"];
 
 export const Route = createFileRoute("/_app/study/$subject")({
   validateSearch: (search: Record<string, unknown>): { tab?: StudyTab } => ({

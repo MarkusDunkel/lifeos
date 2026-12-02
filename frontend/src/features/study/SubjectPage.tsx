@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, CalendarClock, ChevronDown, FileDown, ListTree, Pencil } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { DocEditor } from "../knowledge/DocEditor";
 import { type Bank, type Grade, gradeCard, type Material, type StudyCard, subjectQuery, type SubjectDetail } from "./api";
 import {
@@ -18,9 +18,10 @@ import { ReadinessBar } from "./StudyPage";
 import { VoiceControls } from "./VoiceControls";
 import { buttonClass, Loading } from "../../components/ui";
 
-export type StudyTab = "material" | "questions" | "overview";
+export type StudyTab = "script" | "material" | "questions" | "overview";
 
 const TABS: [StudyTab, string][] = [
+  ["script", "Script"],
   ["material", "Material"],
   ["questions", "Questions"],
   ["overview", "Overview"],
@@ -80,6 +81,7 @@ export function SubjectPage({
           <FileDown className="size-4" /> <span className="hidden sm:inline">{TABS.find(([k]) => k === tab)?.[1]}</span> PDF
         </Link>
       </nav>
+      {tab === "script" && <ScriptTab d={d} onSaved={refresh} />}
       {tab === "material" && <MaterialTab d={d} onSaved={refresh} />}
       {tab === "questions" && <QuestionsTab d={d} onSaved={refresh} />}
       {tab === "overview" && (
@@ -108,7 +110,7 @@ function Head({ d }: { d: SubjectDetail }) {
           search={{}}
           target="_blank"
           className={`${buttonClass("ghost")}`}
-          title="Material, questions and overview as one PDF (print dialog → Save as PDF)"
+          title="Script, material, questions and overview as one PDF (print dialog → Save as PDF)"
         >
           <FileDown className="size-4" /> Export all as PDF
         </Link>
@@ -140,6 +142,93 @@ function Head({ d }: { d: SubjectDetail }) {
         })}
       </div>
     </header>
+  );
+}
+
+// -- script ---------------------------------------------------------------------
+
+/**
+ * The script: every "… - Lesen.md" chapter of the subject, one below the other, to read
+ * in one go. The contents list the chapters with their sections.
+ */
+function ScriptTab({ d, onSaved }: { d: SubjectDetail; onSaved: () => void }) {
+  const viewRef = useRef<HTMLDivElement>(null);
+  if (d.script.length === 0)
+    return (
+      <p className="text-sm text-slate-500">
+        No script yet. A note named “Topic - Lesen.md” in the subject folder becomes a chapter; “reihenfolge:” in its
+        frontmatter sets the order.
+      </p>
+    );
+  const jump = (chapter: number, section?: string) => {
+    const part = viewRef.current?.querySelector(`[data-chapter="${chapter}"]`);
+    const target = section
+      ? [...(part?.querySelectorAll("h2") ?? [])].find((h) => h.textContent?.trim() === section)
+      : part;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const contents = (onJump: typeof jump) => (
+    <ol className="space-y-2 text-sm">
+      {d.script.map((chapter, i) => (
+        <li key={chapter.file}>
+          <button
+            onClick={() => onJump(i)}
+            className="rounded px-1.5 py-0.5 text-left font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {i + 1}. {chapter.title}
+          </button>
+          <TocList sections={chapter.sections} onJump={(s) => onJump(i, s)} />
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <div className="min-[88rem]:-ml-[15rem] min-[88rem]:grid min-[88rem]:grid-cols-[13rem_1fr] min-[88rem]:gap-8">
+      <aside className="sticky top-4 hidden max-h-[calc(100vh-2rem)] self-start overflow-y-auto min-[88rem]:block">
+        <h3 className="mb-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">Contents</h3>
+        {contents(jump)}
+      </aside>
+      <div className="min-w-0 space-y-3">
+        <ScriptContentsBar count={d.script.length}>
+          {(close) =>
+            contents((chapter, section) => {
+              close();
+              jump(chapter, section);
+            })
+          }
+        </ScriptContentsBar>
+        <div ref={viewRef} className="space-y-6">
+          {d.script.map((chapter, i) => (
+            <div key={chapter.file} data-chapter={i} className="scroll-mt-4">
+              <DocEditor path={chapter.file} title={`${i + 1}. ${chapter.title}`} onSaved={onSaved} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScriptContentsBar({ count, children }: { count: number; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-slate-200 min-[88rem]:hidden dark:border-slate-800">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-slate-600 dark:text-slate-300"
+      >
+        <ListTree className="size-4" /> Contents{" "}
+        <span className="text-xs font-normal text-slate-400">
+          {count} {count === 1 ? "chapter" : "chapters"}
+        </span>
+        <ChevronDown className={`ml-auto size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="border-t border-slate-200 px-1.5 py-2 dark:border-slate-800">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
   );
 }
 

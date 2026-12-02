@@ -13,12 +13,14 @@ from zoneinfo import ZoneInfo
 from lifeos.core.extract.text import front_matter
 from lifeos.core.vault import STATE, Vault
 from lifeos.modules.study.bank import (
+    SCRIPT_SUFFIX,
     SUBJECT_FILE,
     Card,
     Subject,
     load_subjects,
     material_files,
     read_text,
+    script_files,
     sections,
 )
 from lifeos.modules.study.progress import (
@@ -159,11 +161,23 @@ class StudyService:
                     "sections": [h for h, _ in sections(text) if h],
                 }
             )
+        script = []
+        for path in script_files(self.vault, subject):
+            text = read_text(path)
+            script.append(
+                {
+                    "file": f"{subject.knowledge_folder}/{path.name}",
+                    "title": path.name.removesuffix(SCRIPT_SUFFIX),
+                    "topic": str(front_matter(text).get("thema") or ""),
+                    "sections": [h for h, _ in sections(text) if h],
+                }
+            )
         return subject.summary(now) | {
             "code": subject.code,
             "subjectFile": f"{subject.knowledge_folder}/{SUBJECT_FILE}",
             "banks": banks,
             "material": material,
+            "script": script,
             "progress": self._readiness(subject, now),
         }
 

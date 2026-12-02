@@ -428,7 +428,30 @@ def test_rest_detail_with_card_status_and_material(vault_root: Path) -> None:
     # The knowledge API reads and writes the same paths.
     doc = client.get("/api/knowledge/file", params={"path": material["file"]}).json()
     assert "## 1. Letters" in doc["content"]
+    assert d["script"] == []
     assert client.get("/api/study/subjects/nothing").status_code == 404
+
+
+def test_script_chapters_are_ordered_and_kept_out_of_the_material(vault_root: Path) -> None:
+    folder = vault_root / "ready/knowledge/Studium/Sample"
+    chapter = "---NLthema: {0}NLreihenfolge: {1}NL---NL# {0}NLNL## 1. WhyNLNLLong text.NL"
+    for name, position in (("Alpha", 2), ("Zulu", 1)):
+        text = chapter.replace("NL", chr(10)).format(name, position)
+        (folder / f"{name} - Lesen.md").write_text(text, encoding="utf-8")
+    (folder / "Mike - Lesen.md").write_text("# Mike", encoding="utf-8")
+    settings = Settings(vault_root=vault_root, session_secret="x" * 40, auth_disabled=True)
+    client = TestClient(create_app(settings))
+
+    d = client.get("/api/study/subjects/Sample").json()
+
+    assert [s["title"] for s in d["script"]] == ["Zulu", "Alpha", "Mike"]
+    assert d["script"][0]["file"] == "Studium/Sample/Zulu - Lesen.md"
+    assert d["script"][0]["sections"] == ["1. Why"]
+    assert [m["file"] for m in d["material"]] == ["Studium/Sample/Sample.md"]
+    assert d["cards"] == 5
+    # The coach reads the compact material, not the script.
+    study = service(vault_root, Clock(datetime(2026, 11, 15, tzinfo=UTC)))
+    assert not any("Lesen" in s or "Why" in s for s in study.material("Sample")["sections"])
 
 
 def test_rest_requires_login(anon) -> None:

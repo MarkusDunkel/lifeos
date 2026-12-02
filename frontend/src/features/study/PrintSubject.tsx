@@ -13,8 +13,9 @@ import {
 } from "./format";
 
 /**
- * The whole subject on one page for the browser's "Save as PDF": overview, every
- * learning text and every question card with its fields. Opens the print dialog once
+ * The whole subject on one page for the browser's "Save as PDF": overview, the script,
+ * every learning text and every question card with its fields. The script alone prints
+ * in a larger type with more air, for reading and marking on paper or a tablet. Opens the print dialog once
  * everything has loaded; always light, whatever the system theme.
  */
 export function PrintSubject({
@@ -76,7 +77,9 @@ export function PrintSubject({
     first && !withToc ? "mt-6" : "mt-8 break-before-page print:mt-0";
 
   return (
-    <div className="print-compact mx-auto max-w-3xl bg-white p-6 text-slate-900 print:max-w-none print:p-0">
+    <div
+      className={`${part === "script" ? "print-script" : "print-compact"} mx-auto max-w-3xl bg-white p-6 text-slate-900 print:max-w-none print:p-0`}
+    >
       <div className="mb-8 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm print:hidden">
         <span className="flex-1 text-slate-600">
           {ready
@@ -176,7 +179,7 @@ export function PrintSubject({
                 path={doc.path}
                 files={files}
                 hideFrontmatter
-                compact
+                compact={part !== "script"}
               />
             )}
           </section>

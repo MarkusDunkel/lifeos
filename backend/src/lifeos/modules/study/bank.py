@@ -6,7 +6,10 @@ Layout per subject folder::
     Studium/<Subject>/<Topic> - Prüfen.md   question bank (cards), frontmatter: thema, kürzel
                                         and optionally prüfung / prüfungsformat, which
                                         override the subject's exam for this topic
-    Studium/<Subject>/<Topic>.md        learning text (tutorial)
+    Studium/<Subject>/<Topic>.md        learning text (tutorial, the compact summary)
+    Studium/<Subject>/<Topic> - Lesen.md    script chapter: textbook-like text to read in
+                                        one go; ``reihenfolge:`` in the frontmatter orders
+                                        the chapters (then by name)
 
 A card is a bold id, a dash and a title, followed by ``- Key: value`` lines::
 
@@ -32,6 +35,7 @@ from lifeos.core.vault import KNOWLEDGE, Vault
 STUDY_DIR = "Studium"
 SUBJECT_FILE = "_Fach.md"
 BANK_SUFFIX = " - Prüfen.md"
+SCRIPT_SUFFIX = " - Lesen.md"
 NOT_MATERIAL = {SUBJECT_FILE, "Fortschritt.md"}
 
 CARD_RE = re.compile(r"^\*\*(?P<id>[A-Za-z0-9][A-Za-z0-9_-]*)\*\*\s*[–—-]\s*(?P<title>.+?)\s*$")
@@ -246,13 +250,28 @@ def load_subjects(vault: Vault, tz: ZoneInfo) -> list[Subject]:
 
 
 def material_files(vault: Vault, subject: Subject) -> list[Path]:
-    """Learning texts of a subject: every note except the subject file and question banks."""
+    """Learning texts of a subject: every note except the subject file, the question banks
+    and the script chapters."""
     folder = vault.resolve(subject.folder)
     return sorted(
         p
         for p in folder.glob("*.md")
-        if p.name not in NOT_MATERIAL and not p.name.endswith(BANK_SUFFIX)
+        if p.name not in NOT_MATERIAL and not p.name.endswith((BANK_SUFFIX, SCRIPT_SUFFIX))
     )
+
+
+def script_files(vault: Vault, subject: Subject) -> list[Path]:
+    """The script of a subject: its ``… - Lesen.md`` chapters in reading order."""
+
+    def order(path: Path) -> tuple[float, str]:
+        try:
+            position = float(front_matter(read_text(path)).get("reihenfolge"))
+        except (TypeError, ValueError):
+            position = float("inf")
+        return position, path.name
+
+    folder = vault.resolve(subject.folder)
+    return sorted(folder.glob(f"*{SCRIPT_SUFFIX}"), key=order)
 
 
 def sections(text: str) -> list[tuple[str, str]]:

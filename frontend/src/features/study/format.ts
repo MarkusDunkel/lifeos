@@ -77,21 +77,26 @@ export function banksByExam(banks: Bank[]): { exam: string | null; banks: Bank[]
 export type PrintDoc = { path: string; heading: string; anchor: string };
 
 /** What a PDF export contains: everything, or one tab of the subject page. */
-export type PrintPart = "all" | "material" | "questions" | "overview";
+export type PrintPart = "all" | "script" | "material" | "questions" | "overview";
 
-export const PRINT_PARTS: PrintPart[] = ["all", "material", "questions", "overview"];
+export const PRINT_PARTS: PrintPart[] = ["all", "script", "material", "questions", "overview"];
 
 export const PRINT_PART_TITLE: Record<PrintPart, string> = {
   all: "Study",
+  script: "Script",
   material: "Material",
   questions: "Questions",
   overview: "Overview",
 };
 
-/** The files of a subject in PDF order: the overview first, then every learning text. */
-export function printDocs(d: Pick<SubjectDetail, "subjectFile" | "material">, part: PrintPart = "all"): PrintDoc[] {
+/** The files of a subject in PDF order: the overview, then the script chapters, then every learning text. */
+export function printDocs(
+  d: Pick<SubjectDetail, "subjectFile" | "material"> & { script?: SubjectDetail["script"] },
+  part: PrintPart = "all",
+): PrintDoc[] {
   const docs = [
     ...(part === "all" || part === "overview" ? [{ path: d.subjectFile, heading: "Overview" }] : []),
+    ...(part === "all" || part === "script" ? (d.script ?? []).map((m) => ({ path: m.file, heading: m.title })) : []),
     ...(part === "all" || part === "material" ? d.material.map((m) => ({ path: m.file, heading: m.title })) : []),
   ];
   const seen = new Set<string>();
