@@ -81,3 +81,22 @@ def test_deploy_rolls_back_when_the_worker_does_not_start(deployer, monkeypatch)
     monkeypatch.setattr(deployer, "WORKER_SECONDS", 60)
     logs["text"] = "worker-1 | lifeos.worker job agents: Every(seconds=120)"
     assert deployer.deploy_head() == (0, "")
+
+
+def test_branch_head_is_asked_at_most_once_a_minute(deployer, monkeypatch, tmp_path) -> None:
+    asked: list[list[str]] = []
+    answer = {"code": 0, "out": "a" * 40 + "\trefs/heads/x\n"}
+
+    def run(cmd, cwd=None, timeout=1800):
+        asked.append(cmd)
+        return answer["code"], answer["out"]
+
+    monkeypatch.setattr(deployer, "run", run)
+    beat = tmp_path / "heartbeat.json"
+    assert deployer.branch_head(beat, now=1000.0) == ("aaaaaaa", 1000.0)
+    beat.write_text(json.dumps({"branchHead": "aaaaaaa", "branchHeadAt": 1000.0}))
+    assert deployer.branch_head(beat, now=1030.0) == ("aaaaaaa", 1000.0)
+    assert len(asked) == 1
+    answer["code"] = 2  # GitHub does not answer: keep the last answer
+    assert deployer.branch_head(beat, now=1100.0) == ("aaaaaaa", 1000.0)
+    assert len(asked) == 2

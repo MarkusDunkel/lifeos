@@ -166,11 +166,14 @@ def pc_entry(app: dict | None) -> dict:
     return entry | ({"app": app} if app else {})
 
 
-def teams(tmp_path: Path, app: dict | None, server: str | None = "def5678") -> dict:
+def teams(
+    tmp_path: Path, app: dict | None, server: str | None = "def5678", head: str | None = None
+) -> dict:
     cat = build_catalog(settings(tmp_path))
     alive = {"git-sync": {"lastRun": iso(timedelta(minutes=2)),
                           "lastSuccess": iso(timedelta(minutes=2)), "status": "ok"}}  # fmt: skip
-    src = Sources(jobs=alive, pc={"teams-files": pc_entry(app)}, server_version=server)
+    src = Sources(jobs=alive, pc={"teams-files": pc_entry(app)}, server_version=server,
+                  branch_head=head)  # fmt: skip
     result = evaluate(cat, src, NOW, TZ)
     return next(p for p in result["processes"] if p["id"] == "teams-files")
 
@@ -200,6 +203,18 @@ def test_other_branch_at_the_server_commit_is_no_warning(tmp_path):
              "ok": False}  # fmt: skip
     assert teams(tmp_path, dirty)["level"] == WARN
     assert teams(tmp_path, other, server=None)["level"] == WARN
+
+
+def test_pc_at_the_newest_branch_commit_is_no_warning(tmp_path):
+    # pushed but not deployed (e.g. docs only): the PC runs the branch tip, the server the
+    # commit before; the PC lacks nothing, so no warning
+    ahead = {"version": "fed9876", "update": "not updated: the app is on x, not on y",
+             "ok": False}  # fmt: skip
+    p = teams(tmp_path, ahead, head="fed9876")
+    assert p["level"] == OK and p["app"]["behind"] is False
+    # without the branch tip, or a PC on another, older commit: still a warning
+    assert teams(tmp_path, ahead)["level"] == WARN
+    assert teams(tmp_path, ahead | {"version": "abc1234"}, head="fed9876")["level"] == WARN
 
 
 def test_cli_restarts_after_an_update(monkeypatch, tmp_path):

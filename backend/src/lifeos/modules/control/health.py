@@ -82,6 +82,7 @@ class Sources:
     worker: dict | None = None  # state/worker.json: the worker's heartbeat, what it runs
     deployer: str | None = None  # last heartbeat of the host deployer
     server_version: str | None = None  # app commit the server runs (from that heartbeat)
+    branch_head: str | None = None  # newest commit of the deploy branch (from that heartbeat)
     checks: dict[str, Check] = field(default_factory=dict)
     system_checks: list[Check] = field(default_factory=list)
     ai: dict[str, list[dict]] = field(default_factory=dict)  # process → agents it calls
@@ -220,7 +221,7 @@ def _one(
         reacts_to=list(p.reacts_to), reaction=p.reaction, ai=src.ai.get(p.id, []), ref=p.ref,
     )  # fmt: skip
     if p.where == PC:
-        health.app = _pc_app(entry.get("app"), src.server_version)
+        health.app = _pc_app(entry.get("app"), src.server_version, src.branch_head)
     if not p.enabled:
         return health
     if p.where == SERVER and running and running["job"] == (p.job or p.id):
@@ -245,14 +246,20 @@ def _same_code_elsewhere(app: dict) -> bool:
     )
 
 
-def _pc_app(app: dict | None, server: str | None) -> dict | None:
+def _same_commit(a: object, b: object) -> bool:
+    """Two commit hashes, short or long, name the same commit."""
+    return bool(a and b) and (str(a).startswith(str(b)) or str(b).startswith(str(a)))
+
+
+def _pc_app(app: dict | None, server: str | None, head: str | None = None) -> dict | None:
     """What the PC task reported about its copy of the app; ``behind`` when its commit is
-    not the one the server runs (both short or long hashes)."""
+    neither the one the server runs nor the newest of the deploy branch (a push that is not
+    deployed yet, e.g. documentation only: the PC has all the server runs and more)."""
     if not isinstance(app, dict):
         return None
     version = app.get("version") or None
     behind = bool(version and server) and not (
-        str(version).startswith(str(server)) or str(server).startswith(str(version))
+        _same_commit(version, server) or _same_commit(version, head)
     )
     return {"version": version, "serverVersion": server, "update": app.get("update") or "",
             "ok": app.get("ok"), "behind": behind}  # fmt: skip
