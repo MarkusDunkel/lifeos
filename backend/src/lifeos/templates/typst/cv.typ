@@ -114,6 +114,8 @@
 #if cv.rows.len() > 0 {
   section(titles.more)
   v(0.1cm * sp)
+  // a row that wraps keeps the gap of the rows: its lines are as far apart as two rows
+  set par(leading: 0.12cm * sp)
   for r in cv.rows {
     let body = if r.items == "" [*#r.label:*] else if r.indent [#r.label: #r.items] else [*#r.label:* #r.items]
     block(above: 0.12cm * sp, below: 0pt,
