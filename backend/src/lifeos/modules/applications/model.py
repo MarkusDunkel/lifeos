@@ -72,16 +72,39 @@ class DraftError(ValueError):
 # -- vault data ----------------------------------------------------------------------
 
 
-class Personal(BaseModel):
-    name: str
+class Address(BaseModel):
+    """A sender address the owner applies from."""
+
+    key: str
+    label: str = ""
     street: str = ""
     city: str = ""
+
+
+class Personal(BaseModel):
+    name: str
+    street: str = ""  # of the chosen address (see ``at``); alone in files without addresses
+    city: str = ""
+    addresses: list[Address] = Field(default_factory=list)  # the first is the default
     phone: str = ""
     phone_link: str = ""
     email: str = ""
     github: str = ""
     linkedin: str = ""
     photo: str | None = None
+
+    def address(self, key: str | None) -> Address | None:
+        """The address ``key``; unknown or none: the default. None without addresses."""
+        if not self.addresses:
+            return None
+        return next((a for a in self.addresses if a.key == key), self.addresses[0])
+
+    def at(self, key: str | None) -> Personal:
+        """These data with street and city of the address ``key``."""
+        chosen = self.address(key)
+        if chosen is None:
+            return self
+        return self.model_copy(update={"street": chosen.street, "city": chosen.city})
 
 
 class Bullet(BaseModel):

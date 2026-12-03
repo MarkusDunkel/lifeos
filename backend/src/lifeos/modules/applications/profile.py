@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from lifeos.core.extract.text import front_matter
 from lifeos.core.vault import KNOWLEDGE, Vault
 from lifeos.modules.applications.model import MasterCv, Personal
 
@@ -48,9 +49,28 @@ def _yaml(vault: Vault, rel: str) -> dict:
     return data
 
 
-def load_profile(vault: Vault) -> Profile:
+def load_personal(vault: Vault) -> Personal:
     try:
-        personal = Personal.model_validate(_yaml(vault, PERSONAL_FILE))
+        return Personal.model_validate(_yaml(vault, PERSONAL_FILE))
+    except ValidationError as exc:
+        raise ProfileError(f"invalid personal data: {exc}") from exc
+
+
+def application_address(vault: Vault, folder: str) -> str | None:
+    """The key of the sender address an application folder names (``address:`` in its
+    ``Application.md``); None when it names none."""
+    try:
+        text = vault.resolve(f"{folder}/Application.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return str(front_matter(text).get("address") or "").strip() or None
+
+
+def load_profile(vault: Vault, address: str | None = None) -> Profile:
+    """Personal data and master CV; ``address``: key of the sender address (the default one
+    when it is none or unknown)."""
+    try:
+        personal = Personal.model_validate(_yaml(vault, PERSONAL_FILE)).at(address)
         master = MasterCv.model_validate(_yaml(vault, MASTER_FILE))
     except ValidationError as exc:
         raise ProfileError(f"invalid CV data: {exc}") from exc

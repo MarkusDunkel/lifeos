@@ -12,6 +12,10 @@ class SheetRequest(BaseModel):
     sheet: str  # a sheet's slug, or "none"
 
 
+class AddressRequest(BaseModel):
+    address: str  # key of a sender address
+
+
 class StartRequest(BaseModel):
     posting: str | None = None  # key of an imported posting, e.g. "devjobs:<id>"
     manual: ManualPosting | None = None
@@ -35,5 +39,13 @@ def build_router(service: Applications) -> APIRouter:
     @router.put("/sheet")
     def set_sheet(body: SheetRequest, folder: str = Query(...)) -> dict:
         return service.set_project_sheet(folder, body.sheet)
+
+    @router.get("/address")
+    def address(folder: str = Query(...)) -> dict:
+        return service.address(folder)
+
+    @router.put("/address")
+    def set_address(body: AddressRequest, folder: str = Query(...)) -> dict:
+        return service.set_address(folder, body.address)
 
     return router

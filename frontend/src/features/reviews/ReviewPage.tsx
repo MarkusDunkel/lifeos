@@ -20,7 +20,13 @@ import {
   viewUrl,
 } from "./api";
 import { buttonClass, Loading, Select } from "../../components/ui";
-import { applicationSheetQuery, isApplication, setApplicationSheet } from "../sheets/api";
+import {
+  applicationAddressQuery,
+  applicationSheetQuery,
+  isApplication,
+  setApplicationAddress,
+  setApplicationSheet,
+} from "../sheets/api";
 
 export function PackageList() {
   const { data, isError } = useQuery(packagesQuery);
@@ -89,6 +95,31 @@ function SheetChoice({ folder }: { folder: string }) {
   );
 }
 
+/** The sender address in the headers of an application's documents; fixed once it was sent. */
+function AddressChoice({ folder }: { folder: string }) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery(applicationAddressQuery(folder));
+  const choose = useMutation({
+    mutationFn: (address: string) => setApplicationAddress(folder, address),
+    onSuccess: (next) => queryClient.setQueryData(applicationAddressQuery(folder).queryKey, next),
+  });
+  if (!data || data.options.length === 0) return null;
+  const chosen = data.options.find((o) => o.key === data.address);
+  if (data.sent) return <span className="text-xs text-slate-500">Sender address: {chosen?.label ?? "–"}</span>;
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-slate-500" title={chosen ? `${chosen.street}, ${chosen.city}` : undefined}>
+      Sender address
+      <Select value={data.address} disabled={choose.isPending} onChange={(e) => choose.mutate(e.target.value)}>
+        {data.options.map((o) => (
+          <option key={o.key} value={o.key}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}
+
 export function ReviewPage({ path }: { path: string }) {
   const pkg = useQuery(packageQuery(path));
   const queryClient = useQueryClient();
@@ -125,6 +156,7 @@ export function ReviewPage({ path }: { path: string }) {
             {pkg.data.ticket} <ExternalLink className="size-3.5" />
           </a>
         )}
+        {isApplication(path) && <AddressChoice folder={path} />}
         {isApplication(path) && <SheetChoice folder={path} />}
         {pkg.data.frozen && (
           <span
@@ -209,6 +241,8 @@ function DocumentReview({ path, doc }: { path: string; doc: ReviewDocument }) {
 function Preview({ path, doc, ctx }: { path: string; doc: ReviewDocument; ctx: PreviewContext }) {
   const tree = useQuery(treeQuery);
   const files = useMemo(() => (tree.data ? flattenFiles(tree.data) : []), [tree.data]);
+  // generated views of an application also change with its sender address
+  const address = useQuery({ ...applicationAddressQuery(path), enabled: isApplication(path) });
   if (doc.view === "none") return null;
   if (doc.view === "markdown") {
     return (
@@ -218,5 +252,5 @@ function Preview({ path, doc, ctx }: { path: string; doc: ReviewDocument; ctx: P
     );
   }
   // PDFs (stored or generated on request), with comments on areas of the pages
-  return <PdfView url={viewUrl(path, doc.index, doc.sha256)} title={`${doc.label} – view`} {...ctx} />;
+  return <PdfView url={viewUrl(path, doc.index, (address.data?.address ?? "") + doc.sha256)} title={`${doc.label} – view`} {...ctx} />;
 }

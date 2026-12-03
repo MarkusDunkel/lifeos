@@ -58,5 +58,22 @@ export const applicationSheetQuery = (folder: string) =>
 export const setApplicationSheet = (folder: string, sheet: string) =>
   api<ApplicationSheet>(`/api/applications/sheet?${qs({ folder })}`, { method: "PUT", json: { sheet } });
 
+export type ApplicationAddress = {
+  folder: string;
+  address: string; // key of the chosen sender address, "" when none are set up
+  options: { key: string; label: string; street: string; city: string }[];
+  sent: boolean;
+};
+
+export const applicationAddressQuery = (folder: string) =>
+  queryOptions({
+    queryKey: ["sheets", "address", folder],
+    queryFn: () => api<ApplicationAddress>(`/api/applications/address?${qs({ folder })}`),
+    retry: false,
+  });
+
+export const setApplicationAddress = (folder: string, address: string) =>
+  api<ApplicationAddress>(`/api/applications/address?${qs({ folder })}`, { method: "PUT", json: { address } });
+
 /** Whether a review package is an application (they live in one folder of the vault). */
 export const isApplication = (path: string) => /^ready\/knowledge\/Career\/Applications\/[^/]+$/.test(path) && !/\/(Archive|Examples)$/.test(path);

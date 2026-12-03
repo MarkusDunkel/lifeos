@@ -397,7 +397,11 @@ outcome columns close the issue; moving it back reopens it.
 Documents are rendered with Typst (`typst` Python package) from `templates/typst/` and the
 bundled XCharter font; the master CV (`Career/CV/cv.yaml`) and personal data
 (`Career/CV/personal.yaml`) live in the vault; `Career/Application-Guide.md` collects rules
-and lessons, `Career/Applications/Examples/` earlier cover letters and CVs. A draft may only
+and lessons, `Career/Applications/Examples/` earlier cover letters and CVs. The sender address
+in both headers is one of `addresses:` in the personal data (the first is the default):
+`Application.md` names it (`address: <key>`), set when the application starts from the
+posting's living scenario (`address:` of the scenario, `address_in: {state: key}` for
+exceptions by the state of the job) and changeable on the review page until it is sent. A draft may only
 select master entries and bullets by id and titles from the allowed variants; companies and
 periods always come from the master. `check: true` marks master points still to be confirmed,
 `origin` where a fact came from. Technical skills can be grouped (`skills.groups`, one line

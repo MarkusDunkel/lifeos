@@ -63,6 +63,8 @@ class Scenario:
     homeoffice_days: int = 0  # to negotiate; 0 = none needed
     how: str = ""
     where: str = ""  # the area in the owner's words, instead of the generated text
+    address: str = ""  # key of the sender address applications of this scenario carry
+    address_in: dict[str, str] = field(default_factory=dict)  # state of the job → address key
 
     @property
     def kind(self) -> str:
@@ -145,6 +147,8 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
                 homeoffice_days=int(raw.get("homeoffice_days") or 0),
                 how=str(raw.get("how") or ""),
                 where=str(raw.get("where") or ""),
+                address=str(raw.get("address") or ""),
+                address_in={str(k): str(v) for k, v in (raw.get("address_in") or {}).items()},
             )
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
@@ -156,6 +160,18 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
             continue
         out.append(s)
     return out
+
+
+def address_of(scenario: Scenario | None, states: list[str]) -> str:
+    """Key of the sender address for a posting of ``scenario`` with locations in ``states``:
+    the address of a state named in ``address_in``, else the scenario's ('' = the default)."""
+    if scenario is None:
+        return ""
+    names = {(s or "").strip().casefold() for s in states}
+    for state, key in scenario.address_in.items():
+        if state.casefold() in names:
+            return key
+    return scenario.address
 
 
 def bounds(scenarios: list[Scenario]) -> dict[str, float]:

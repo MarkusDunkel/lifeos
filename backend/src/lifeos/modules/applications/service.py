@@ -35,12 +35,16 @@ from lifeos.modules.applications.board import (
     STATUS,
     split_project,
 )
+from lifeos.modules.applications.model import Address
 from lifeos.modules.applications.profile import (
     APPLICATIONS_DIR,
     EXAMPLE_CVS_DIR,
     EXAMPLES_DIR,
     FIRST_DRAFT_CV,
     FIRST_DRAFT_LETTER,
+    ProfileError,
+    application_address,
+    load_personal,
 )
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.store import JobStore
@@ -103,7 +107,7 @@ def posting_markdown(posting: Posting, imported: str | None) -> str:
     return dump_front({k: v for k, v in front.items() if v}) + "\n" + "\n".join(body)
 
 
-def issue_body(posting: Posting, folder: str) -> str:
+def issue_body(posting: Posting, folder: str, address: str = "") -> str:
     lines = [
         f"**{posting.company}** – {posting.title}",
         "",
@@ -112,6 +116,8 @@ def issue_body(posting: Posting, folder: str) -> str:
     ]
     if posting.skills:
         lines.append(f"- Technologies: {', '.join(posting.skills)}")
+    if address:
+        lines.append(f"- Sender address: {address}")
     lines += [
         "",
         f"Documents in the vault: `{folder}`",
@@ -198,7 +204,10 @@ class Applications:
 
             day = datetime.now(self.tz).date().isoformat()
             folder = f"{APPLICATIONS_DIR}/{folder_name(day, posting.company, posting.title)}"
-            issue = self._create_ticket(posting, folder)
+            address = self._address_for(posting_key, posting)
+            issue = self._create_ticket(
+                posting, folder, address.label or address.key if address else ""
+            )
 
             created = datetime.now(UTC).isoformat(timespec="seconds")
             write_atomic(
@@ -211,6 +220,8 @@ class Applications:
                 "posting": posting.key,
                 "created": created,
             }
+            if address:
+                front["address"] = address.key
             text = (
                 f"# Application: {posting.company} – {posting.title}\n\n"
                 f"Ticket: {issue['url']}\n\nPosting: [[Posting]]\n\n## History\n\n"
@@ -341,6 +352,73 @@ class Applications:
             name = folder.rsplit("/", 1)[-1]
             self.committer([f"{folder}/Application.md"], f"application: sheet {slug} – {name}\n")
         return self.project_sheet(folder)
+
+    # -- sender address ---------------------------------------------------------------------
+
+    def _address_for(self, posting_key: str | None, posting: Posting) -> Address | None:
+        """The sender address a new application starts with: the one of the posting's living
+        scenario (``address`` / ``address_in`` in the scenarios), else the default one."""
+        from lifeos.modules.career.scenarios import address_of, load_scenarios
+
+        try:
+            personal = load_personal(self.vault)
+        except ProfileError:
+            return None
+        key = ""
+        if posting_key is not None:
+            stored = self.jobs.fits([posting_key]).get(posting_key)
+            wanted = stored[0].get("scenario") if stored else None
+            scenario = next((s for s in load_scenarios(self.vault) if s.key == wanted), None)
+            key = address_of(scenario, [loc.region for loc in posting.locations])
+        return personal.address(key)
+
+    def address(self, folder: str) -> dict[str, Any]:
+        """Which sender address the documents of this application carry.
+
+        ``Application.md`` names it (``address: <key>``); without an entry it is the default
+        address. Fixed once the application was sent.
+        """
+        from lifeos.modules.sent.service import SENT_FILE
+
+        folder = self._folder_of(folder)
+        try:
+            personal = load_personal(self.vault)
+        except ProfileError as exc:
+            raise ApplicationError(str(exc), 409) from exc
+        chosen = personal.address(application_address(self.vault, folder))
+        return {
+            "folder": folder,
+            "address": chosen.key if chosen else "",
+            "options": [
+                {"key": a.key, "label": a.label or a.key, "street": a.street, "city": a.city}
+                for a in personal.addresses
+            ],
+            "sent": self.vault.resolve(f"{folder}/{SENT_FILE}").is_file(),
+        }
+
+    def set_address(self, folder: str, key: str) -> dict[str, Any]:
+        from lifeos.modules.sent.service import SENT_FILE
+
+        folder = self._folder_of(folder)
+        if self.vault.resolve(f"{folder}/{SENT_FILE}").is_file():
+            raise ApplicationError("this application was sent; its address is fixed", 409)
+        try:
+            known = {a.key for a in load_personal(self.vault).addresses}
+        except ProfileError as exc:
+            raise ApplicationError(str(exc), 409) from exc
+        if key not in known:
+            raise ApplicationError(f"no address {key!r}", 404)
+        with self._lock:
+            path = self.vault.resolve(f"{folder}/Application.md")
+            text = path.read_text(encoding="utf-8")
+            front = front_matter(text)
+            body = text[text.find("\n---\n", 4) + 5 :] if front else "\n" + text
+            front["address"] = key
+            write_atomic(path, dump_front(front) + body)
+        if self.committer:
+            name = folder.rsplit("/", 1)[-1]
+            self.committer([f"{folder}/Application.md"], f"application: address {key} – {name}\n")
+        return self.address(folder)
 
     # -- sent -------------------------------------------------------------------------------
 
@@ -531,7 +609,7 @@ class Applications:
             write_atomic(summary, dump_front(front) + "\n" + body)
         return target_rel
 
-    def _create_ticket(self, posting: Posting, folder: str) -> dict[str, Any]:
+    def _create_ticket(self, posting: Posting, folder: str, address: str = "") -> dict[str, Any]:
         assert self.github is not None and self.repo and self.project_ref
         gh = self.github()
         meta = gh.repo(self.repo)
@@ -546,7 +624,7 @@ class Applications:
             meta.id,
             {
                 "title": f"{posting.company} – {posting.title}"[:250],
-                "body": issue_body(posting, folder),
+                "body": issue_body(posting, folder, address),
                 "labelIds": [meta.labels[LABEL]],
             },
         )

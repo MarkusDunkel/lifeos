@@ -45,13 +45,21 @@ def application_generators() -> dict[str, Generator]:
     def make(kind: str) -> Generator:
         def generate(vault: Vault, input_path: Path) -> bytes:
             from lifeos.modules.applications.model import Draft
-            from lifeos.modules.applications.profile import load_profile
+            from lifeos.modules.applications.profile import application_address, load_profile
             from lifeos.modules.applications.render import render
 
             draft = Draft.model_validate_json(input_path.read_text(encoding="utf-8"))
-            rendered = render(draft, load_profile(vault))
+            address = application_address(vault, vault.relative(input_path.parent))
+            rendered = render(draft, load_profile(vault, address))
             return rendered.letter if kind == "letter" else rendered.cv
 
+        def also(vault: Vault, input_path: Path) -> list[Path]:
+            from lifeos.modules.applications.profile import MASTER_FILE, PERSONAL_FILE
+
+            return [input_path.parent / "Application.md", vault.resolve(PERSONAL_FILE),
+                    vault.resolve(MASTER_FILE)]  # fmt: skip
+
+        generate.also = also  # type: ignore[attr-defined]
         return generate
 
     return {"application-letter": make("letter"), "application-cv": make("cv")}
@@ -184,7 +192,11 @@ class ReviewService:
         source = self._inside(folder, d.view.input)
         if not source.is_file():
             raise FileNotFoundError(d.view.input)
-        key = (d.view.generator, hashlib.sha256(source.read_bytes()).hexdigest())
+        # what the view is made of: its input and the files the generator names (``also``)
+        digest = hashlib.sha256(source.read_bytes())
+        for other in getattr(generator, "also", lambda *_: [])(self.vault, source):
+            digest.update(other.read_bytes() if other.is_file() else b"-")
+        key = (d.view.generator, digest.hexdigest())
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)

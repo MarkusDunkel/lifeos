@@ -444,3 +444,82 @@ def test_deleted_ticket_releases_the_posting(vault, jobs, gh, board) -> None:
     assert "ticket #1 was deleted on GitHub; archived" in text
     assert text.index("Abandoned, never sent") < text.index("## History")
     assert apps.start(key)["url"]  # the posting can be applied to again
+
+
+# -- sender address ------------------------------------------------------------------------
+
+PERSONAL = """\
+name: Erika Muster
+addresses:
+  - {key: lake, label: Seedorf, street: Seeweg 1, city: 1111 Seedorf}
+  - {key: town, label: Stadt, street: Stadtplatz 2, city: 2222 Stadt}
+  - {key: capital, label: Hauptstadt, street: Ring 3, city: 3333 Hauptstadt}
+homes:
+  - {label: Stadt, lat: 47.0, lon: 15.4}
+scenarios:
+  - {key: near-town, home: Stadt, max_minutes: 30, address: town}
+  - key: flat
+    states: [Wien, Tirol]
+    address: lake
+    address_in: {Wien: capital}
+  - {key: remote, remote: true}
+"""
+
+
+def with_addresses(vault: Vault) -> None:
+    file = vault.resolve("ready/knowledge/Career/CV/personal.yaml")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(PERSONAL, encoding="utf-8")
+
+
+def posting_in(jobs: JobStore, ident: str, region: str, scenario: str | None) -> str:
+    posting = Posting(source="devjobs", id=ident * 32, url="https://example.org/" + ident,
+                      title="Engineer", company=f"Firma {ident}",
+                      locations=[Location(city="Ort", region=region)])  # fmt: skip
+    jobs.add([posting])
+    jobs.save_fits([(posting, {"fit": 50, "scenario": scenario})], "sig")
+    return posting.key
+
+
+def test_address_follows_the_living_scenario(vault, jobs, gh, board) -> None:
+    from lifeos.modules.applications.profile import application_address, load_personal
+
+    with_addresses(vault)
+    apps = service(vault, jobs, gh, board)
+    cases = [("b", "Steiermark", "near-town", "town"), ("c", "Wien", "flat", "capital"),
+             ("d", "Tirol", "flat", "lake"), ("e", "", "remote", "lake"),
+             ("f", "Salzburg", None, "lake")]  # fmt: skip
+    for ident, region, scenario, expected in cases:
+        folder = apps.start(posting_in(jobs, ident, region, scenario))["folder"]
+        assert application_address(vault, folder) == expected, ident
+        assert apps.address(folder)["address"] == expected
+    assert "- Sender address: Hauptstadt" in gh.issues["I2"]["body"]
+    manual = ManualPosting(company="Firma X", title="Lead", text="…", place="Wien")
+    assert apps.address(apps.start(manual=manual)["folder"])["address"] == "lake"
+    assert load_personal(vault).at("capital").street == "Ring 3"
+    assert load_personal(vault).at("gone").city == "1111 Seedorf"
+
+
+def test_address_can_be_changed_until_sent(vault, jobs, gh, board) -> None:
+    with_addresses(vault)
+    apps = service(vault, jobs, gh, board)
+    folder = apps.start("devjobs:" + "a" * 32)["folder"]
+    assert apps.address(folder)["address"] == "lake"  # no fit stored: the default
+    assert [o["key"] for o in apps.address(folder)["options"]] == ["lake", "town", "capital"]
+    assert apps.set_address(folder, "town")["address"] == "town"
+    text = vault.resolve(f"{folder}/Application.md").read_text(encoding="utf-8")
+    assert "address: town" in text and "## History" in text
+    with pytest.raises(ApplicationError) as err:
+        apps.set_address(folder, "nowhere")
+    assert err.value.status == 404
+    vault.resolve(f"{folder}/sent.yaml").write_text("sent: 2026-01-01\n", encoding="utf-8")
+    with pytest.raises(ApplicationError) as err:
+        apps.set_address(folder, "lake")
+    assert err.value.status == 409 and apps.address(folder)["sent"]
+
+
+def test_without_addresses_nothing_changes(vault, jobs, gh, board) -> None:
+    apps = service(vault, jobs, gh, board)
+    folder = apps.start("devjobs:" + "a" * 32)["folder"]
+    assert "address" not in vault.resolve(f"{folder}/Application.md").read_text(encoding="utf-8")
+    assert "Sender address" not in gh.issues["I1"]["body"]

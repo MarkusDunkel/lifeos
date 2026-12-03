@@ -69,6 +69,7 @@ from lifeos.modules.applications.profile import (
     GUIDE_FILE,
     MASTER_FILE,
     ProfileError,
+    application_address,
     load_profile,
 )
 from lifeos.modules.applications.render import RenderError, render
@@ -394,6 +395,9 @@ periods, institutions and degrees printed from the master CV (for an English doc
 `*_en` values, the German ones where those are missing). A problem there goes into `limits`,
 not into `fixes`, and never blocks the draft; a checklist item that fails only for such a
 reason still counts as not passed.
+The sender address in both headers is chosen per application ("Sender address" on its
+review page, derived from the living scenario when the application starts): a wish for
+another address is a limit that names this choice, not a missing feature.
 
 {rules}
 
@@ -565,7 +569,7 @@ def make_application_writer(
         if not posting:
             raise AgentBlocked(f"`{folder}/Posting.md` is missing.")
         try:
-            profile = load_profile(ctx.vault)
+            profile = load_profile(ctx.vault, application_address(ctx.vault, folder))
         except ProfileError as exc:
             raise AgentBlocked(f"The master CV cannot be read: {exc}") from exc
         llms: dict[str, Llm] = {}
