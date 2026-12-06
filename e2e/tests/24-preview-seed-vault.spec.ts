@@ -64,7 +64,8 @@ test("#24 AK-4: pages that need outside services say not connected / not set up 
   await expect(page.getByText(/^Not set up\./).first()).toBeVisible();
   await expect(page.locator("main")).not.toHaveText(ERROR_TEXT);
 
-  // Applications: jobs and sent applications.
+  // Applications: jobs and sent applications. They have no page-specific notice;
+  // the preview banner ("... are not connected") is the notice there.
   for (const path of ["/jobs", "/sent"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
@@ -86,8 +87,12 @@ test("#24 AK-4: pages that need outside services say not connected / not set up 
   await evidence(page, "AK-4");
 });
 
-test("#24 AK-5: every page shows a Preview notice at the top", async ({ page }) => {
-  const paths = ["/knowledge", "/plan", "/notes", "/study", "/jobs", "/control", "/settings"];
+test("#24 AK-5: every page shows a Preview notice at the top", async ({ page, problems }) => {
+  // Every entry of the navigation.
+  const paths = [
+    "/plan", "/knowledge", "/notes", "/workspaces", "/reviews", "/study", "/moodle",
+    "/jobs", "/career", "/sent", "/sheets", "/agents", "/control", "/settings",
+  ];
   for (const path of paths) {
     await page.goto(path);
     const notice = page.getByText(/^Preview – invented data/).first();
@@ -96,7 +101,11 @@ test("#24 AK-5: every page shows a Preview notice at the top", async ({ page }) 
     const box = await notice.boundingBox();
     expect(box, path).not.toBeNull();
     expect(box!.y, `${path}: notice at the top`).toBeLessThan(200);
+    await page.waitForLoadState("networkidle");
+    // The control room's legend explains the word "failed"; AK-4 checks that page.
+    if (path !== "/control") await expect(page.locator("main"), path).not.toHaveText(ERROR_TEXT);
   }
+  expect(problems).toEqual([]);
   await page.goto("/knowledge");
   await evidence(page, "AK-5");
 });
