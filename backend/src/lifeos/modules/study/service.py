@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.core.extract.text import front_matter
@@ -113,16 +114,16 @@ class StudyService:
         known = ", ".join(s.key for s in subjects) or "none"
         raise StudyError(f"unknown subject '{name}' (known: {known})")
 
-    def overview(self) -> list[dict]:
+    def overview(self) -> list[dict[str, Any]]:
         now = self.clock()
         return [s.summary(now) | {"progress": self._readiness(s, now)} for s in self.subjects()]
 
-    def progress(self, name: str) -> dict:
+    def progress(self, name: str) -> dict[str, Any]:
         subject = self.subject(name)
         now = self.clock()
         return subject.summary(now) | self._readiness(subject, now)
 
-    def detail(self, name: str) -> dict:
+    def detail(self, name: str) -> dict[str, Any]:
         """Everything the study page shows for a subject: exams, question banks with every
         card and its learning status, learning texts and readiness. File paths are relative
         to ``ready/knowledge`` (the knowledge API edits them)."""
@@ -183,7 +184,7 @@ class StudyService:
 
     # -- sessions ---------------------------------------------------------------------
 
-    def start_session(self, name: str, count: int = 15, topic: str | None = None) -> dict:
+    def start_session(self, name: str, count: int = 15, topic: str | None = None) -> dict[str, Any]:
         subject = self.subject(name)
         if not subject.cards:
             raise StudyError(f"'{subject.key}' has no question bank yet")
@@ -202,7 +203,7 @@ class StudyService:
         }
         return result
 
-    def next_question(self, session_id: str, skip: bool = False) -> dict:
+    def next_question(self, session_id: str, skip: bool = False) -> dict[str, Any]:
         """The next card. A card handed out before must be answered (record) or skipped
         first; until then the same card is returned with ``pending``."""
         session = self._session(session_id)
@@ -220,7 +221,7 @@ class StudyService:
 
     def record(
         self, session_id: str, card_id: str, result: str, note: str = "", mode: str = "voice"
-    ) -> dict:
+    ) -> dict[str, Any]:
         session = self._session(session_id)
         subject = self.subject(session.subject)
         card = self._card(subject, card_id)
@@ -252,7 +253,7 @@ class StudyService:
         subject: str | None = None,
         session_id: str | None = None,
         note: str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Change the grade of the latest recorded answer to a card (the learner has the
         final word). Without an earlier answer only ``known`` is allowed, which is then
         recorded as a normal answer. Inside a session the session counts and repeats follow
@@ -326,7 +327,7 @@ class StudyService:
         }
         return out | (self._counts(session) if session is not None else {})
 
-    def end_session(self, session_id: str, skip_pending: bool = False) -> dict:
+    def end_session(self, session_id: str, skip_pending: bool = False) -> dict[str, Any]:
         """End a session. Refuses while a handed-out card is neither answered nor skipped."""
         session = self._session(session_id)
         subject = self.subject(session.subject)
@@ -364,7 +365,7 @@ class StudyService:
 
     # -- material -------------------------------------------------------------------
 
-    def material(self, name: str, topic: str | None = None) -> dict:
+    def material(self, name: str, topic: str | None = None) -> dict[str, Any]:
         subject = self.subject(name)
         parts: list[tuple[str, str, str]] = []  # (file, heading, body)
         for path in material_files(self.vault, subject):
@@ -417,7 +418,7 @@ class StudyService:
         return result
 
     @staticmethod
-    def _counts(session: Session) -> dict:
+    def _counts(session: Session) -> dict[str, Any]:
         answered = len(session.answers)
         return {
             "answered": answered,
@@ -450,7 +451,7 @@ class StudyService:
             self.vault.resolve(f"{STATE}/study/{subject.key}.lock"),
         )
 
-    def _readiness(self, subject: Subject, now: datetime) -> dict:
+    def _readiness(self, subject: Subject, now: datetime) -> dict[str, Any]:
         states = card_states([c.id for c in subject.cards], self._log(subject).read())
         return readiness(
             states,
@@ -466,7 +467,9 @@ class StudyService:
         session.last_activity = self.clock()
         return session
 
-    def _finish(self, session: Session, subject: Subject, automatic: bool = False) -> dict:
+    def _finish(
+        self, session: Session, subject: Subject, automatic: bool = False
+    ) -> dict[str, Any]:
         with self._lock:
             if session.ended:
                 return self._summary(session, subject)
@@ -480,7 +483,7 @@ class StudyService:
             )
         return summary
 
-    def _next(self, session: Session, subject: Subject) -> dict:
+    def _next(self, session: Session, subject: Subject) -> dict[str, Any]:
         with self._lock:
             if session.current is None:
                 session.current = self._pick(session, subject)
@@ -548,7 +551,7 @@ class StudyService:
         extra = sorted(cards, key=lambda c: (states[c.id].box, states[c.id].last_at or far))
         return extra[0].id
 
-    def _summary(self, session: Session, subject: Subject) -> dict:
+    def _summary(self, session: Session, subject: Subject) -> dict[str, Any]:
         answers = session.answers
         missed = []
         for a in answers:

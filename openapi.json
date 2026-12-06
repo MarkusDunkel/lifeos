@@ -32,6 +32,111 @@
         "title": "BacklinkOut",
         "type": "object"
       },
+      "BankOut": {
+        "description": "A question bank on the subject page: every card.",
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/StudyCardOut"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examFormat": {
+            "title": "Examformat",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "ownExam": {
+            "title": "Ownexam",
+            "type": "boolean"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "file",
+          "code",
+          "exam",
+          "ownExam",
+          "examFormat",
+          "cards"
+        ],
+        "title": "BankOut",
+        "type": "object"
+      },
+      "BankSummaryOut": {
+        "description": "A question bank in the overview: only the number of its cards.",
+        "properties": {
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examFormat": {
+            "title": "Examformat",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "ownExam": {
+            "title": "Ownexam",
+            "type": "boolean"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "file",
+          "code",
+          "exam",
+          "ownExam",
+          "examFormat",
+          "cards"
+        ],
+        "title": "BankSummaryOut",
+        "type": "object"
+      },
       "BillingChange": {
         "properties": {
           "billing": {
@@ -313,6 +418,38 @@
         "title": "DocumentSaved",
         "type": "object"
       },
+      "ExamOut": {
+        "description": "One exam date of a subject with the topics (question banks) it covers.",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "past": {
+            "title": "Past",
+            "type": "boolean"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "format",
+          "topics",
+          "past"
+        ],
+        "title": "ExamOut",
+        "type": "object"
+      },
       "FieldOut": {
         "description": "One column of the notes grid (built from the schema's `Field`).",
         "properties": {
@@ -547,6 +684,64 @@
         "title": "GradeBody",
         "type": "object"
       },
+      "GradeResultOut": {
+        "properties": {
+          "box": {
+            "title": "Box",
+            "type": "integer"
+          },
+          "card": {
+            "title": "Card",
+            "type": "string"
+          },
+          "corrected": {
+            "title": "Corrected",
+            "type": "boolean"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "result": {
+            "enum": [
+              "correct",
+              "partial",
+              "wrong",
+              "known"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "wrong",
+              "partial",
+              "learning",
+              "secure"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corrected",
+          "card",
+          "previous",
+          "result",
+          "status",
+          "box"
+        ],
+        "title": "GradeResultOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -727,6 +922,38 @@
           "text"
         ],
         "title": "ManualPosting",
+        "type": "object"
+      },
+      "MaterialOut": {
+        "description": "A learning text; `file` is relative to `ready/knowledge` (the knowledge API edits it).",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "title",
+          "topic",
+          "sections"
+        ],
+        "title": "MaterialOut",
         "type": "object"
       },
       "ModeRequest": {
@@ -1062,6 +1289,102 @@
         "title": "PostingsRequest",
         "type": "object"
       },
+      "ProgressOut": {
+        "description": "Readiness of a subject, overall and per topic.",
+        "properties": {
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "dueNow": {
+            "title": "Duenow",
+            "type": "integer"
+          },
+          "examInDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examindays"
+          },
+          "minutesNeeded": {
+            "title": "Minutesneeded",
+            "type": "integer"
+          },
+          "minutesPerDay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutesperday"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "nextExam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextexam"
+          },
+          "readiness": {
+            "title": "Readiness",
+            "type": "integer"
+          },
+          "secure": {
+            "title": "Secure",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          },
+          "topics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TopicProgressOut"
+            },
+            "title": "Topics",
+            "type": "object"
+          },
+          "weak": {
+            "items": {
+              "$ref": "#/components/schemas/WeakCardOut"
+            },
+            "title": "Weak",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cards",
+          "seen",
+          "secure",
+          "new",
+          "readiness",
+          "dueNow",
+          "nextExam",
+          "examInDays",
+          "minutesNeeded",
+          "minutesPerDay",
+          "weak",
+          "topics"
+        ],
+        "title": "ProgressOut",
+        "type": "object"
+      },
       "PublishRequest": {
         "properties": {
           "note": {
@@ -1307,6 +1630,479 @@
         "title": "StatusIn",
         "type": "object"
       },
+      "StudyCardOut": {
+        "description": "A card with the learner's state for it.",
+        "properties": {
+          "box": {
+            "title": "Box",
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "known": {
+            "title": "Known",
+            "type": "integer"
+          },
+          "lastAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastat"
+          },
+          "lastResult": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastresult"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "wrong",
+              "partial",
+              "learning",
+              "secure"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "fields",
+          "status",
+          "box",
+          "seen",
+          "wrong",
+          "partial",
+          "known",
+          "lastAt",
+          "lastResult"
+        ],
+        "title": "StudyCardOut",
+        "type": "object"
+      },
+      "SubjectDetailOut": {
+        "properties": {
+          "banks": {
+            "items": {
+              "$ref": "#/components/schemas/BankOut"
+            },
+            "title": "Banks",
+            "type": "array"
+          },
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examFormat": {
+            "title": "Examformat",
+            "type": "string"
+          },
+          "exams": {
+            "items": {
+              "$ref": "#/components/schemas/ExamOut"
+            },
+            "title": "Exams",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "material": {
+            "items": {
+              "$ref": "#/components/schemas/MaterialOut"
+            },
+            "title": "Material",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressOut"
+          },
+          "script": {
+            "items": {
+              "$ref": "#/components/schemas/MaterialOut"
+            },
+            "title": "Script",
+            "type": "array"
+          },
+          "subjectFile": {
+            "title": "Subjectfile",
+            "type": "string"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "exam",
+          "examFormat",
+          "language",
+          "cards",
+          "topics",
+          "exams",
+          "code",
+          "subjectFile",
+          "banks",
+          "material",
+          "script",
+          "progress"
+        ],
+        "title": "SubjectDetailOut",
+        "type": "object"
+      },
+      "SubjectProgressOut": {
+        "description": "The subject's summary and its readiness in one flat object. Where both have a field\n(`cards`, `topics`) the readiness wins, so `topics` is the progress per topic.",
+        "properties": {
+          "banks": {
+            "items": {
+              "$ref": "#/components/schemas/BankSummaryOut"
+            },
+            "title": "Banks",
+            "type": "array"
+          },
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "dueNow": {
+            "title": "Duenow",
+            "type": "integer"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examFormat": {
+            "title": "Examformat",
+            "type": "string"
+          },
+          "examInDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examindays"
+          },
+          "exams": {
+            "items": {
+              "$ref": "#/components/schemas/ExamOut"
+            },
+            "title": "Exams",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "minutesNeeded": {
+            "title": "Minutesneeded",
+            "type": "integer"
+          },
+          "minutesPerDay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutesperday"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "nextExam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextexam"
+          },
+          "readiness": {
+            "title": "Readiness",
+            "type": "integer"
+          },
+          "secure": {
+            "title": "Secure",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          },
+          "topics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TopicProgressOut"
+            },
+            "title": "Topics",
+            "type": "object"
+          },
+          "weak": {
+            "items": {
+              "$ref": "#/components/schemas/WeakCardOut"
+            },
+            "title": "Weak",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cards",
+          "seen",
+          "secure",
+          "new",
+          "readiness",
+          "dueNow",
+          "nextExam",
+          "examInDays",
+          "minutesNeeded",
+          "minutesPerDay",
+          "weak",
+          "topics",
+          "key",
+          "name",
+          "exam",
+          "examFormat",
+          "language",
+          "exams",
+          "banks"
+        ],
+        "title": "SubjectProgressOut",
+        "type": "object"
+      },
+      "SubjectSummaryOut": {
+        "properties": {
+          "banks": {
+            "items": {
+              "$ref": "#/components/schemas/BankSummaryOut"
+            },
+            "title": "Banks",
+            "type": "array"
+          },
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examFormat": {
+            "title": "Examformat",
+            "type": "string"
+          },
+          "exams": {
+            "items": {
+              "$ref": "#/components/schemas/ExamOut"
+            },
+            "title": "Exams",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/ProgressOut"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "exam",
+          "examFormat",
+          "language",
+          "cards",
+          "topics",
+          "exams",
+          "banks",
+          "progress"
+        ],
+        "title": "SubjectSummaryOut",
+        "type": "object"
+      },
+      "TopicProgressOut": {
+        "properties": {
+          "cards": {
+            "title": "Cards",
+            "type": "integer"
+          },
+          "dueNow": {
+            "title": "Duenow",
+            "type": "integer"
+          },
+          "exam": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exam"
+          },
+          "examInDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examindays"
+          },
+          "minutesNeeded": {
+            "title": "Minutesneeded",
+            "type": "integer"
+          },
+          "minutesPerDay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutesperday"
+          },
+          "secure": {
+            "title": "Secure",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cards",
+          "secure",
+          "seen",
+          "dueNow",
+          "exam",
+          "examInDays",
+          "minutesNeeded",
+          "minutesPerDay"
+        ],
+        "title": "TopicProgressOut",
+        "type": "object"
+      },
       "TreeNodeOut": {
         "description": "A folder or file of the knowledge tree; folders carry their children.",
         "properties": {
@@ -1457,6 +2253,34 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WeakCardOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "wrong",
+          "partial"
+        ],
+        "title": "WeakCardOut",
         "type": "object"
       },
       "WishIn": {
@@ -5881,8 +6705,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/SubjectSummaryOut"
                   },
                   "title": "Response Subjects Api Study Subjects Get",
                   "type": "array"
@@ -5917,9 +6740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Detail Api Study Subjects  Subject  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SubjectDetailOut"
                 }
               }
             },
@@ -5981,9 +6802,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Grade Api Study  Subject  Cards  Card Id  Grade Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GradeResultOut"
                 }
               }
             },
@@ -6025,9 +6844,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Progress Api Study  Subject  Progress Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SubjectProgressOut"
                 }
               }
             },

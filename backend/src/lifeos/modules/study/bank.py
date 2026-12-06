@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.core.extract.text import front_matter
@@ -50,7 +51,7 @@ class Card:
     fields: dict[str, str] = field(default_factory=dict)
     exam: datetime | None = None  # exam of the card's bank (or of the subject)
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "topic": self.topic, **self.fields}
 
 
@@ -66,7 +67,7 @@ class Bank:
     exam_format: str
     cards: list[Card]
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, Any]:
         return {
             "topic": self.topic,
             "file": self.file,
@@ -101,7 +102,7 @@ class Subject:
     def card(self, card_id: str) -> Card | None:
         return next((c for c in self.cards if c.id.lower() == card_id.strip().lower()), None)
 
-    def exams(self, now: datetime) -> list[dict]:
+    def exams(self, now: datetime) -> list[dict[str, Any]]:
         """Exam dates of the subject, each with the topics (banks) it covers, by date."""
         groups: dict[datetime, list[Bank]] = {}
         for bank in self.banks:
@@ -131,7 +132,7 @@ class Subject:
             return ahead[0]
         return dates[-1] if dates else None
 
-    def summary(self, now: datetime) -> dict:
+    def summary(self, now: datetime) -> dict[str, Any]:
         return {
             "key": self.key,
             "name": self.name,

@@ -1941,6 +1941,46 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * BankOut
+         * @description A question bank on the subject page: every card.
+         */
+        BankOut: {
+            /** Cards */
+            cards: components["schemas"]["StudyCardOut"][];
+            /** Code */
+            code: string;
+            /** Exam */
+            exam: string | null;
+            /** Examformat */
+            examFormat: string;
+            /** File */
+            file: string;
+            /** Ownexam */
+            ownExam: boolean;
+            /** Topic */
+            topic: string;
+        };
+        /**
+         * BankSummaryOut
+         * @description A question bank in the overview: only the number of its cards.
+         */
+        BankSummaryOut: {
+            /** Cards */
+            cards: number;
+            /** Code */
+            code: string;
+            /** Exam */
+            exam: string | null;
+            /** Examformat */
+            examFormat: string;
+            /** File */
+            file: string;
+            /** Ownexam */
+            ownExam: boolean;
+            /** Topic */
+            topic: string;
+        };
         /** BillingChange */
         BillingChange: {
             /** Billing */
@@ -2031,6 +2071,20 @@ export interface components {
             path: string;
             /** Revision */
             revision: string;
+        };
+        /**
+         * ExamOut
+         * @description One exam date of a subject with the topics (question banks) it covers.
+         */
+        ExamOut: {
+            /** Date */
+            date: string;
+            /** Format */
+            format: string;
+            /** Past */
+            past: boolean;
+            /** Topics */
+            topics: string[];
         };
         /**
          * FieldOut
@@ -2150,6 +2204,27 @@ export interface components {
              */
             result: "correct" | "partial" | "wrong" | "known";
         };
+        /** GradeResultOut */
+        GradeResultOut: {
+            /** Box */
+            box: number;
+            /** Card */
+            card: string;
+            /** Corrected */
+            corrected: boolean;
+            /** Previous */
+            previous: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "correct" | "partial" | "wrong" | "known";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "wrong" | "partial" | "learning" | "secure";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2232,6 +2307,20 @@ export interface components {
              * @default
              */
             url: string;
+        };
+        /**
+         * MaterialOut
+         * @description A learning text; `file` is relative to `ready/knowledge` (the knowledge API edits it).
+         */
+        MaterialOut: {
+            /** File */
+            file: string;
+            /** Sections */
+            sections: string[];
+            /** Title */
+            title: string;
+            /** Topic */
+            topic: string;
         };
         /** ModeRequest */
         ModeRequest: {
@@ -2348,6 +2437,38 @@ export interface components {
             /** Postings */
             postings: components["schemas"]["Posting"][];
         };
+        /**
+         * ProgressOut
+         * @description Readiness of a subject, overall and per topic.
+         */
+        ProgressOut: {
+            /** Cards */
+            cards: number;
+            /** Duenow */
+            dueNow: number;
+            /** Examindays */
+            examInDays: number | null;
+            /** Minutesneeded */
+            minutesNeeded: number;
+            /** Minutesperday */
+            minutesPerDay: number | null;
+            /** New */
+            new: number;
+            /** Nextexam */
+            nextExam: string | null;
+            /** Readiness */
+            readiness: number;
+            /** Secure */
+            secure: number;
+            /** Seen */
+            seen: number;
+            /** Topics */
+            topics: {
+                [key: string]: components["schemas"]["TopicProgressOut"];
+            };
+            /** Weak */
+            weak: components["schemas"]["WeakCardOut"][];
+        };
         /** PublishRequest */
         PublishRequest: {
             /**
@@ -2449,6 +2570,157 @@ export interface components {
             status: "planned" | "done" | "partial" | "skipped";
         };
         /**
+         * StudyCardOut
+         * @description A card with the learner's state for it.
+         */
+        StudyCardOut: {
+            /** Box */
+            box: number;
+            /** Fields */
+            fields: {
+                [key: string]: string;
+            };
+            /** Id */
+            id: string;
+            /** Known */
+            known: number;
+            /** Lastat */
+            lastAt: string | null;
+            /** Lastresult */
+            lastResult: string | null;
+            /** Partial */
+            partial: number;
+            /** Seen */
+            seen: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "wrong" | "partial" | "learning" | "secure";
+            /** Title */
+            title: string;
+            /** Wrong */
+            wrong: number;
+        };
+        /** SubjectDetailOut */
+        SubjectDetailOut: {
+            /** Banks */
+            banks: components["schemas"]["BankOut"][];
+            /** Cards */
+            cards: number;
+            /** Code */
+            code: string;
+            /** Exam */
+            exam: string | null;
+            /** Examformat */
+            examFormat: string;
+            /** Exams */
+            exams: components["schemas"]["ExamOut"][];
+            /** Key */
+            key: string;
+            /** Language */
+            language: string;
+            /** Material */
+            material: components["schemas"]["MaterialOut"][];
+            /** Name */
+            name: string;
+            progress: components["schemas"]["ProgressOut"];
+            /** Script */
+            script: components["schemas"]["MaterialOut"][];
+            /** Subjectfile */
+            subjectFile: string;
+            /** Topics */
+            topics: string[];
+        };
+        /**
+         * SubjectProgressOut
+         * @description The subject's summary and its readiness in one flat object. Where both have a field
+         *     (`cards`, `topics`) the readiness wins, so `topics` is the progress per topic.
+         */
+        SubjectProgressOut: {
+            /** Banks */
+            banks: components["schemas"]["BankSummaryOut"][];
+            /** Cards */
+            cards: number;
+            /** Duenow */
+            dueNow: number;
+            /** Exam */
+            exam: string | null;
+            /** Examformat */
+            examFormat: string;
+            /** Examindays */
+            examInDays: number | null;
+            /** Exams */
+            exams: components["schemas"]["ExamOut"][];
+            /** Key */
+            key: string;
+            /** Language */
+            language: string;
+            /** Minutesneeded */
+            minutesNeeded: number;
+            /** Minutesperday */
+            minutesPerDay: number | null;
+            /** Name */
+            name: string;
+            /** New */
+            new: number;
+            /** Nextexam */
+            nextExam: string | null;
+            /** Readiness */
+            readiness: number;
+            /** Secure */
+            secure: number;
+            /** Seen */
+            seen: number;
+            /** Topics */
+            topics: {
+                [key: string]: components["schemas"]["TopicProgressOut"];
+            };
+            /** Weak */
+            weak: components["schemas"]["WeakCardOut"][];
+        };
+        /** SubjectSummaryOut */
+        SubjectSummaryOut: {
+            /** Banks */
+            banks: components["schemas"]["BankSummaryOut"][];
+            /** Cards */
+            cards: number;
+            /** Exam */
+            exam: string | null;
+            /** Examformat */
+            examFormat: string;
+            /** Exams */
+            exams: components["schemas"]["ExamOut"][];
+            /** Key */
+            key: string;
+            /** Language */
+            language: string;
+            /** Name */
+            name: string;
+            progress: components["schemas"]["ProgressOut"];
+            /** Topics */
+            topics: string[];
+        };
+        /** TopicProgressOut */
+        TopicProgressOut: {
+            /** Cards */
+            cards: number;
+            /** Duenow */
+            dueNow: number;
+            /** Exam */
+            exam: string | null;
+            /** Examindays */
+            examInDays: number | null;
+            /** Minutesneeded */
+            minutesNeeded: number;
+            /** Minutesperday */
+            minutesPerDay: number | null;
+            /** Secure */
+            secure: number;
+            /** Seen */
+            seen: number;
+        };
+        /**
          * TreeNodeOut
          * @description A folder or file of the knowledge tree; folders carry their children.
          */
@@ -2510,6 +2782,17 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WeakCardOut */
+        WeakCardOut: {
+            /** Id */
+            id: string;
+            /** Partial */
+            partial: number;
+            /** Title */
+            title: string;
+            /** Wrong */
+            wrong: number;
         };
         /** WishIn */
         WishIn: {
@@ -5690,9 +5973,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["SubjectSummaryOut"][];
                 };
             };
         };
@@ -5714,9 +5995,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SubjectDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -5752,9 +6031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GradeResultOut"];
                 };
             };
             /** @description Validation Error */
@@ -5785,9 +6062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SubjectProgressOut"];
                 };
             };
             /** @description Validation Error */
