@@ -149,11 +149,13 @@ def teams_mail_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
 
 def whatsapp_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """Turn new WhatsApp messages into notes, read their media, commit as ``whatsapp: …``."""
+    from lifeos.agents.media import build_reader
     from lifeos.connectors.whatsapp.setup import build_whatsapp
     from lifeos.connectors.whatsapp.sync import Busy
 
     def run() -> JobResult:
-        importer = build_whatsapp(settings, Vault.open(settings.vault_root))
+        vault = Vault.open(settings.vault_root)
+        importer = build_whatsapp(settings, vault, *build_reader(settings, vault))
         if importer.events_dir is None or not importer.events_dir.is_dir():
             return JobResult("skipped", "no listener events yet (is the listener linked?)")
         try:

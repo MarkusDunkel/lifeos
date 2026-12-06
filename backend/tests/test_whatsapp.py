@@ -221,8 +221,8 @@ def test_subscription_limit_is_not_a_failure(wa: Setup) -> None:
 
 
 def test_the_built_reader_treats_a_blocked_model_as_later(settings, vault_root: Path) -> None:
+    from lifeos.agents.media import build_reader
     from lifeos.agents.team import AgentBlocked
-    from lifeos.connectors.whatsapp.setup import build_reader
 
     reader, _ = build_reader(settings, Vault.open(vault_root))
     assert reader.later == (AgentBlocked,)

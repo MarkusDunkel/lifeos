@@ -34,6 +34,10 @@ Rules that hold today:
 - `core` is the lowest layer: it imports nothing from `agents`, `modules` or `connectors`.
   What the core needs from above is passed in (example: `MediaReader(later=...)`).
 
+- `connectors` only talk to the outside world: they import nothing from `modules` or `agents`.
+  Shared data types live in `core` (example: `lifeos.core.postings`); what a connector needs
+  from the agents is built by the caller and passed in (example:
+  `build_whatsapp(settings, vault, *build_reader(settings, vault))`).
+
 Target rules that do not hold yet (each one is a ticket; the pull request that makes it hold
-turns it on):
-- `connectors` import nothing from `modules` or `agents` (ticket #32).
+turns it on): none at the moment.

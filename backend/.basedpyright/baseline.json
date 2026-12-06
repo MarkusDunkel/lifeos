@@ -2064,16 +2064,6 @@
                 }
             }
         ],
-        "./src/lifeos/connectors/folder/autostart.py": [
-            {
-                "code": "reportPrivateUsage",
-                "range": {
-                    "startColumn": 4,
-                    "endColumn": 13,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/lifeos/connectors/folder/sync.py": [
             {
                 "code": "reportUnknownVariableType",
@@ -4400,32 +4390,6 @@
                 "range": {
                     "startColumn": 43,
                     "endColumn": 51,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./src/lifeos/connectors/whatsapp/setup.py": [
-            {
-                "code": "reportUnknownVariableType",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 18,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportUnknownMemberType",
-                "range": {
-                    "startColumn": 21,
-                    "endColumn": 31,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportUnknownArgumentType",
-                "range": {
-                    "startColumn": 16,
-                    "endColumn": 22,
                     "lineCount": 1
                 }
             }
@@ -11739,14 +11703,6 @@
             }
         ],
         "./src/lifeos/modules/control/claude_usage.py": [
-            {
-                "code": "reportPrivateUsage",
-                "range": {
-                    "startColumn": 4,
-                    "endColumn": 13,
-                    "lineCount": 1
-                }
-            },
             {
                 "code": "reportUnknownParameterType",
                 "range": {

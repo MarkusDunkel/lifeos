@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from lifeos.core.extract import html_to_markdown
-from lifeos.modules.jobsearch.model import Location, Posting, Salary
+from lifeos.core.postings import Location, Posting, Salary
 
 SOURCE = "devjobs"
 BASE_URL = "https://devjobs.at"

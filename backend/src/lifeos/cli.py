@@ -507,6 +507,7 @@ def _jobsearch(args) -> int:
 
 
 def _whatsapp(args: argparse.Namespace) -> int:
+    from lifeos.agents.media import build_reader
     from lifeos.connectors.whatsapp.setup import build_whatsapp
     from lifeos.connectors.whatsapp.sync import report_dict
     from lifeos.core.config import get_settings
@@ -514,7 +515,8 @@ def _whatsapp(args: argparse.Namespace) -> int:
     from lifeos.core.vault import Vault
 
     settings = get_settings()
-    importer = build_whatsapp(settings, Vault.open(settings.vault_root))
+    vault = Vault.open(settings.vault_root)
+    importer = build_whatsapp(settings, vault, *build_reader(settings, vault))
     if args.no_limit:
         importer.look_limit = None
     budget = None if args.all else float(settings.whatsapp_media_seconds)
