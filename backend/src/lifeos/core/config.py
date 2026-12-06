@@ -6,10 +6,11 @@ password hash all come from the deployment's ``.env`` file.
 
 from __future__ import annotations
 
+import secrets
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,12 +18,23 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LIFEOS_", extra="ignore")
 
     vault_root: Path = Field(description="Absolute path to the vault directory.")
-    session_secret: str = Field(min_length=32, description="Secret used to sign session cookies.")
+    session_secret: str = Field(
+        default="",
+        description="Secret used to sign session cookies (at least 32 characters). May be "
+        "empty only when login is disabled (previews, local development): then a random one "
+        "is used.",
+    )
     password_hash: str | None = Field(
         default=None, description="Argon2 hash of the login password (see `lifeos hash-password`)."
     )
     auth_disabled: bool = Field(
         default=False, description="Disable login entirely. Only for local development."
+    )
+    preview: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("FACTORY_PREVIEW", "LIFEOS_PREVIEW"),
+        description="A preview of a pull request (set by the software factory): invented "
+        "vault from seed/vault, no outside services. The app shows a banner saying so.",
     )
     session_max_age_days: int = 30
     cookie_secure: bool = Field(
@@ -341,6 +353,15 @@ class Settings(BaseSettings):
         "the coming days (agents/calendar-planner.md). Wishes and 'plan again' are handled "
         "within a minute whenever the calendar sync is on. Unset = no daily run.",
     )
+
+    @model_validator(mode="after")
+    def _session_secret(self) -> Settings:
+        if not self.session_secret and self.auth_disabled:
+            # previews start with a clean env: no cookie is signed, any secret will do
+            self.session_secret = secrets.token_urlsafe(32)
+        if len(self.session_secret) < 32:
+            raise ValueError("LIFEOS_SESSION_SECRET must have at least 32 characters")
+        return self
 
     @property
     def github_project_list(self) -> list[str]:
