@@ -310,3 +310,30 @@ def test_api(client: TestClient, vault: Vault, settings) -> None:
     assert changed.json()["sheet"] == "none"
     assert client.get("/api/sent/download", params={"folder": APP}).status_code == 404
     assert client.get("/api/applications/sheet", params={"folder": "ready"}).status_code == 404
+
+
+def test_api_sheet_with_hand_edited_metadata(client: TestClient, vault: Vault) -> None:
+    """``sheet.yaml`` and ``sent.yaml`` are edited by hand too: the answers keep their shape."""
+    meta = vault.resolve(f"{SHEET}/sheet.yaml")
+    data = yaml.safe_load(meta.read_text(encoding="utf-8")) or {}
+    data.update({"forked_from": "somewhere", "versions": [{"n": 1, "sha": "abc", "extra": [1]}]})
+    # an unquoted date: YAML reads it as a date, not as text
+    text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    meta.write_text(text.replace("- n: 1\n", "- n: 1\n  date: 2026-01-02\n"), encoding="utf-8")
+    record = {"company": "Beispiel AG", "sent": "2026-01-03", "documents": {
+        "sheet": {"slug": "ai", "version": 1},
+    }}  # fmt: skip
+    vault.resolve(f"{APP}/{SENT_FILE}").write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    sheet = client.get("/api/sheets/ai").json()
+    assert sheet["forked_from"] is None and sheet["latest"] == 1 and sheet["changed"] is True
+    assert sheet["versions"] == [{
+        "n": 1, "date": "2026-01-02", "note": None, "sha": "abc",
+        "used_by": [{"name": APP.rsplit("/", 1)[-1], "company": "Beispiel AG",
+                     "sent": "2026-01-03"}],
+    }]  # fmt: skip
+    chosen = client.get("/api/applications/sheet", params={"folder": APP}).json()
+    assert chosen["sent"] == {"sheet": {"slug": "ai", "version": 1}}
+    assert client.get("/api/sheets/ai/pdf", params={"version": 9}).status_code == 404
+    address = client.get("/api/applications/address", params={"folder": APP}).json()
+    assert address == {"folder": APP, "address": "", "options": [], "sent": True}
