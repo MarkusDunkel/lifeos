@@ -14,6 +14,24 @@
         "title": "AddressRequest",
         "type": "object"
       },
+      "BacklinkOut": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title"
+        ],
+        "title": "BacklinkOut",
+        "type": "object"
+      },
       "BillingChange": {
         "properties": {
           "billing": {
@@ -239,6 +257,60 @@
           "doc"
         ],
         "title": "DocRef",
+        "type": "object"
+      },
+      "DocumentDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DocumentDeleted",
+        "type": "object"
+      },
+      "DocumentOut": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content",
+          "revision"
+        ],
+        "title": "DocumentOut",
+        "type": "object"
+      },
+      "DocumentSaved": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "revision"
+        ],
+        "title": "DocumentSaved",
         "type": "object"
       },
       "FieldOut": {
@@ -1088,6 +1160,29 @@
         "title": "SaveRequest",
         "type": "object"
       },
+      "SearchHitOut": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "snippet"
+        ],
+        "title": "SearchHitOut",
+        "type": "object"
+      },
       "SelectRequest": {
         "properties": {
           "ids": {
@@ -1210,6 +1305,42 @@
           "status"
         ],
         "title": "StatusIn",
+        "type": "object"
+      },
+      "TreeNodeOut": {
+        "description": "A folder or file of the knowledge tree; folders carry their children.",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/TreeNodeOut"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "dir",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "kind",
+          "children"
+        ],
+        "title": "TreeNodeOut",
         "type": "object"
       },
       "UpdateRequest": {
@@ -3527,11 +3658,6 @@
         ],
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
             "description": "Successful Response"
           },
           "422": {
@@ -3571,8 +3697,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/BacklinkOut"
                   },
                   "title": "Response Backlinks Api Knowledge Backlinks Get",
                   "type": "array"
@@ -3616,9 +3741,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Api Knowledge Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DocumentDeleted"
                 }
               }
             },
@@ -3660,9 +3783,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Api Knowledge File Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DocumentOut"
                 }
               }
             },
@@ -3701,9 +3822,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Save Api Knowledge File Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DocumentSaved"
                 }
               }
             },
@@ -3747,8 +3866,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/SearchHitOut"
                   },
                   "title": "Response Search Api Knowledge Search Get",
                   "type": "array"
@@ -3782,9 +3900,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Tree Api Knowledge Tree Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/TreeNodeOut"
                 }
               }
             },

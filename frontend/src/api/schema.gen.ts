@@ -1934,6 +1934,13 @@ export interface components {
             /** Address */
             address: string;
         };
+        /** BacklinkOut */
+        BacklinkOut: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+        };
         /** BillingChange */
         BillingChange: {
             /** Billing */
@@ -2003,6 +2010,27 @@ export interface components {
             doc: number;
             /** Path */
             path: string;
+        };
+        /** DocumentDeleted */
+        DocumentDeleted: {
+            /** Deleted */
+            deleted: string;
+        };
+        /** DocumentOut */
+        DocumentOut: {
+            /** Content */
+            content: string;
+            /** Path */
+            path: string;
+            /** Revision */
+            revision: string;
+        };
+        /** DocumentSaved */
+        DocumentSaved: {
+            /** Path */
+            path: string;
+            /** Revision */
+            revision: string;
         };
         /**
          * FieldOut
@@ -2368,6 +2396,15 @@ export interface components {
             /** Revision */
             revision?: string | null;
         };
+        /** SearchHitOut */
+        SearchHitOut: {
+            /** Path */
+            path: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+        };
         /** SelectRequest */
         SelectRequest: {
             /** Ids */
@@ -2410,6 +2447,23 @@ export interface components {
              * @enum {string}
              */
             status: "planned" | "done" | "partial" | "skipped";
+        };
+        /**
+         * TreeNodeOut
+         * @description A folder or file of the knowledge tree; folders carry their children.
+         */
+        TreeNodeOut: {
+            /** Children */
+            children: components["schemas"]["TreeNodeOut"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dir" | "file";
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
         };
         /** UpdateRequest */
         UpdateRequest: {
@@ -3928,9 +3982,7 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3960,9 +4012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["BacklinkOut"][];
                 };
             };
             /** @description Validation Error */
@@ -3995,9 +4045,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DocumentDeleted"];
                 };
             };
             /** @description Validation Error */
@@ -4028,9 +4076,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DocumentOut"];
                 };
             };
             /** @description Validation Error */
@@ -4063,9 +4109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DocumentSaved"];
                 };
             };
             /** @description Validation Error */
@@ -4096,9 +4140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["SearchHitOut"][];
                 };
             };
             /** @description Validation Error */
@@ -4127,9 +4169,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["TreeNodeOut"];
                 };
             };
         };
