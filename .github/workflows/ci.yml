@@ -45,6 +45,13 @@ jobs:
       - uses: actions/checkout@v5
       - run: docker build -f docker/Dockerfile -t lifeos:ci .
 
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Trace (every example of a built node in spec/ has an acceptance test)
+        run: python3 scripts/spec_trace.py
+
   secrets:
     runs-on: ubuntu-latest
     steps:

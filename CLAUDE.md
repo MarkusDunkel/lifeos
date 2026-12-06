@@ -13,3 +13,22 @@
 - Every request path goes through `lifeos.core.vault.Vault.resolve(..., zone=...)`;
   writes use `write_checked` (revision check) or `write_atomic`.
 - Vault layout and workspace rules: `docs/vault.md`. Architecture: `docs/architecture.md`.
+
+## Software Factory
+Since 2026-12-06 app code is built by the Software Factory: its agent works tickets of the board
+"LifeOS Code" through pull requests (rules: `/opt/factory/PROTOCOL.md`). Interactive sessions and the
+LifeOS manager do not change app code any more; they open an issue with the label `factory-todo`.
+- Trunk and deploy branch: `main`. The factory's merge gate merges and hands the commit to the host
+  deployer (`ops/deployer.py`), which builds, checks `/api/health` and rolls back on failure.
+- The repository is public: the merge gate refuses pull requests that add lines from the host's
+  private pattern list. Never put personal data in code, tests, fixtures, commits or tickets.
+- Previews (`lifeos-code-pr<N>.markusdunkel.at`) run only the `web` service with a clean env: no
+  production keys, login disabled (`LIFEOS_AUTH_DISABLED=true`), a synthetic vault copied from
+  `seed/vault/` (keep it small and invented), empty state. Outside services are unreachable there –
+  every connector must cope with missing credentials.
+- Checks before ready: `uv run ruff check src tests && uv run ruff format --check src tests &&
+  uv run pytest -q` in `backend/`, `npm run build && npm test` in `frontend/`, and
+  `python3 scripts/spec_trace.py`.
+- Changes to the vault layout (`core/vault`) and to `lifeos.db` are treated like migrations
+  (class lesen); anything that writes to outside services (mail, calendar, messages) is stopp.
+- Requirement tree in `spec/` (format `spec/README.md`), recovered area by area when an area is touched.
