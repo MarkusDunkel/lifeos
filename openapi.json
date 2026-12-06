@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "AddressOptionOut": {
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "street": {
+            "title": "Street",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "street",
+          "city"
+        ],
+        "title": "AddressOptionOut",
+        "type": "object"
+      },
       "AddressRequest": {
         "properties": {
           "address": {
@@ -12,6 +40,76 @@
           "address"
         ],
         "title": "AddressRequest",
+        "type": "object"
+      },
+      "ApplicationAddressOut": {
+        "description": "Which sender address the documents of an application carry.",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/AddressOptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "address",
+          "options",
+          "sent"
+        ],
+        "title": "ApplicationAddressOut",
+        "type": "object"
+      },
+      "ApplicationSheetOut": {
+        "description": "Which project sheet goes out with an application.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentDocumentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sheet": {
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "sheet",
+          "options",
+          "sent"
+        ],
+        "title": "ApplicationSheetOut",
         "type": "object"
       },
       "BacklinkOut": {
@@ -1522,6 +1620,44 @@
         "title": "SelectRequest",
         "type": "object"
       },
+      "SentDocumentsOut": {
+        "description": "What went out with a sent application, as far as the sheet is concerned.",
+        "properties": {
+          "sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentSheetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sheet"
+        ],
+        "title": "SentDocumentsOut",
+        "type": "object"
+      },
+      "SentSheetOut": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "version"
+        ],
+        "title": "SentSheetOut",
+        "type": "object"
+      },
       "SessionInfo": {
         "properties": {
           "auth_disabled": {
@@ -1540,6 +1676,106 @@
         "title": "SessionInfo",
         "type": "object"
       },
+      "SheetOriginOut": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "slug",
+          "version"
+        ],
+        "title": "SheetOriginOut",
+        "type": "object"
+      },
+      "SheetOut": {
+        "description": "A project sheet as the API returns it (built from the service's dict).",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "focus": {
+            "title": "Focus",
+            "type": "string"
+          },
+          "forked_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SheetOriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "review": {
+            "title": "Review",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source_sha": {
+            "title": "Source Sha",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/SheetVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "focus",
+          "default",
+          "forked_from",
+          "versions",
+          "latest",
+          "changed",
+          "source_sha",
+          "review"
+        ],
+        "title": "SheetOut",
+        "type": "object"
+      },
       "SheetRequest": {
         "properties": {
           "sheet": {
@@ -1551,6 +1787,73 @@
           "sheet"
         ],
         "title": "SheetRequest",
+        "type": "object"
+      },
+      "SheetUseOut": {
+        "description": "A sent application that went out with a version of a sheet.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "company",
+          "sent"
+        ],
+        "title": "SheetUseOut",
+        "type": "object"
+      },
+      "SheetVersionOut": {
+        "description": "A published version of a sheet (an entry of ``versions`` in ``sheet.yaml``).",
+        "properties": {
+          "date": {
+            "default": "",
+            "title": "Date",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "sha": {
+            "default": "",
+            "title": "Sha",
+            "type": "string"
+          },
+          "used_by": {
+            "items": {
+              "$ref": "#/components/schemas/SheetUseOut"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "n",
+          "used_by"
+        ],
+        "title": "SheetVersionOut",
         "type": "object"
       },
       "StartRequest": {
@@ -2810,9 +3113,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Address Api Applications Address Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApplicationAddressOut"
                 }
               }
             },
@@ -2862,9 +3163,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Address Api Applications Address Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApplicationAddressOut"
                 }
               }
             },
@@ -2906,9 +3205,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Sheet Api Applications Sheet Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApplicationSheetOut"
                 }
               }
             },
@@ -2958,9 +3255,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Sheet Api Applications Sheet Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApplicationSheetOut"
                 }
               }
             },
@@ -6416,8 +6711,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/SheetOut"
                   },
                   "title": "Response Sheets Api Sheets Get",
                   "type": "array"
@@ -6452,9 +6746,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Sheet Api Sheets  Slug  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SheetOut"
                 }
               }
             },
@@ -6496,9 +6788,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Default Api Sheets  Slug  Default Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SheetOut"
                 }
               }
             },
@@ -6550,9 +6840,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Fork Api Sheets  Slug  Fork Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SheetOut"
                 }
               }
             },
@@ -6619,9 +6907,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/pdf": {}
             },
             "description": "Successful Response"
           },
@@ -6671,9 +6957,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Publish Api Sheets  Slug  Versions Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SheetOut"
                 }
               }
             },

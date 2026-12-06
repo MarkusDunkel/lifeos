@@ -1929,10 +1929,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddressOptionOut */
+        AddressOptionOut: {
+            /** City */
+            city: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Street */
+            street: string;
+        };
         /** AddressRequest */
         AddressRequest: {
             /** Address */
             address: string;
+        };
+        /**
+         * ApplicationAddressOut
+         * @description Which sender address the documents of an application carry.
+         */
+        ApplicationAddressOut: {
+            /** Address */
+            address: string;
+            /** Folder */
+            folder: string;
+            /** Options */
+            options: components["schemas"]["AddressOptionOut"][];
+            /** Sent */
+            sent: boolean;
+        };
+        /**
+         * ApplicationSheetOut
+         * @description Which project sheet goes out with an application.
+         */
+        ApplicationSheetOut: {
+            /** Folder */
+            folder: string;
+            /** Options */
+            options: string[];
+            sent: components["schemas"]["SentDocumentsOut"] | null;
+            /** Sheet */
+            sheet: string;
         };
         /** BacklinkOut */
         BacklinkOut: {
@@ -2531,6 +2569,20 @@ export interface components {
             /** Ids */
             ids: number[];
         };
+        /**
+         * SentDocumentsOut
+         * @description What went out with a sent application, as far as the sheet is concerned.
+         */
+        SentDocumentsOut: {
+            sheet: components["schemas"]["SentSheetOut"] | null;
+        };
+        /** SentSheetOut */
+        SentSheetOut: {
+            /** Slug */
+            slug: string;
+            /** Version */
+            version: number;
+        };
         /** SessionInfo */
         SessionInfo: {
             /** Auth Disabled */
@@ -2538,10 +2590,76 @@ export interface components {
             /** Authenticated */
             authenticated: boolean;
         };
+        /** SheetOriginOut */
+        SheetOriginOut: {
+            /** Slug */
+            slug: string;
+            /** Version */
+            version: number | null;
+        };
+        /**
+         * SheetOut
+         * @description A project sheet as the API returns it (built from the service's dict).
+         */
+        SheetOut: {
+            /** Changed */
+            changed: boolean;
+            /** Default */
+            default: boolean;
+            /** Focus */
+            focus: string;
+            forked_from: components["schemas"]["SheetOriginOut"] | null;
+            /** Latest */
+            latest: number | null;
+            /** Review */
+            review: string;
+            /** Slug */
+            slug: string;
+            /** Source Sha */
+            source_sha: string;
+            /** Title */
+            title: string;
+            /** Versions */
+            versions: components["schemas"]["SheetVersionOut"][];
+        };
         /** SheetRequest */
         SheetRequest: {
             /** Sheet */
             sheet: string;
+        };
+        /**
+         * SheetUseOut
+         * @description A sent application that went out with a version of a sheet.
+         */
+        SheetUseOut: {
+            /** Company */
+            company: string;
+            /** Name */
+            name: string;
+            /** Sent */
+            sent: string;
+        };
+        /**
+         * SheetVersionOut
+         * @description A published version of a sheet (an entry of ``versions`` in ``sheet.yaml``).
+         */
+        SheetVersionOut: {
+            /**
+             * Date
+             * @default
+             */
+            date: string;
+            /** N */
+            n: number;
+            /** Note */
+            note?: string | null;
+            /**
+             * Sha
+             * @default
+             */
+            sha: string;
+            /** Used By */
+            used_by: components["schemas"]["SheetUseOut"][];
         };
         /** StartRequest */
         StartRequest: {
@@ -3076,9 +3194,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApplicationAddressOut"];
                 };
             };
             /** @description Validation Error */
@@ -3113,9 +3229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApplicationAddressOut"];
                 };
             };
             /** @description Validation Error */
@@ -3146,9 +3260,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApplicationSheetOut"];
                 };
             };
             /** @description Validation Error */
@@ -3183,9 +3295,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApplicationSheetOut"];
                 };
             };
             /** @description Validation Error */
@@ -5777,9 +5887,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["SheetOut"][];
                 };
             };
         };
@@ -5801,9 +5909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SheetOut"];
                 };
             };
             /** @description Validation Error */
@@ -5834,9 +5940,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SheetOut"];
                 };
             };
             /** @description Validation Error */
@@ -5871,9 +5975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SheetOut"];
                 };
             };
             /** @description Validation Error */
@@ -5907,7 +6009,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/pdf": unknown;
                 };
             };
             /** @description Validation Error */
@@ -5942,9 +6044,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SheetOut"];
                 };
             };
             /** @description Validation Error */
