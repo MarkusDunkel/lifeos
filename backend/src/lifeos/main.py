@@ -148,7 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok", "version": __version__}
+        raise RuntimeError("factory rollback test: deliberately unhealthy")
 
     app.include_router(auth.build_router(settings))
 
