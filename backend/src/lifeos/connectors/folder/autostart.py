@@ -13,12 +13,7 @@ from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from lifeos.modules.jobsearch.autostart import (
-    AutostartError,
-    _schtasks,
-    current_user,
-    windowless_python,
-)
+from lifeos.core.wintasks import AutostartError, current_user, schtasks, windowless_python
 
 TASK_NAME = r"LifeOS\Teams files sync"
 
@@ -86,12 +81,12 @@ def install(env_file: Path) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "task.xml"
         path.write_text(xml, encoding="utf-16")
-        _schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
+        schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
     return TASK_NAME
 
 
 def uninstall() -> str:
     if os.name != "nt":
         raise AutostartError("the autostart is only available on Windows")
-    _schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    schtasks("/Delete", "/TN", TASK_NAME, "/F")
     return TASK_NAME

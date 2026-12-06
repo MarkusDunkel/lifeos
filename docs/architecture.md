@@ -788,13 +788,15 @@ last changed it; a sync older than that is not applied to it.
 | `core/git_sync.py` | Vault sync with its private remote: commit, rebase, push; conflict-safe |
 | `worker/` | `lifeos worker`: scheduler (`scheduler.py`) and jobs (`jobs.py`) |
 | `core/locks.py` | File locks shared by the web and worker processes |
+| `core/postings.py` | The job posting as a data type (`Posting`, `Location`, `Salary`): shared by the connectors that fetch postings and the modules that keep them |
+| `core/wintasks.py` | Windows scheduled tasks for the PC commands (`install-autostart`): current user, windowless Python, `schtasks` |
 | `modules/study` | Question banks in `Studium/` (exam date per bank), append-only progress log, exam-aware repetition, readiness, detail API for the study page |
 | `mcp_server/` | MCP server (study tools) for ChatGPT and other assistants. The learner steers a voice session with control words (`fertig`, `bewerten`, `weiter`, `kenn ich`, `zählt als richtig`, `Schluss`, `Hilfe`) named in the instructions and repeated in every `coach_rule`; after grading, a free follow-up talk runs until `weiter`. The study page shows the same words (`features/study/controls.ts`, a test keeps both in sync) |
 | `modules/vault_sync` | Sync status and "sync now" endpoints |
 | `modules/knowledge` | Tree, read/write, FTS5 search, wikilink backlinks |
 | `modules/notes` | JSON Lines store with per-note revisions, column schema (inferred or `schema.json`) |
 | `modules/workspaces` | Read-only reports, archive, change logs; md4h feedback rounds (draft → sealed) |
-| `agents/` | AI teammates: board contracts and agent definitions (`config.py`), mirror to GitHub (`mirror.py`), taking tickets by state (`team.py`), work orders from `KI:` comments (`assistant.py`), inbox tickets (`inbox.py`), model access API or subscription (`llm.py`, `claude_code.py`), comments and run logs, workflows, one round (`service.py`), agents page API (`admin.py`, `router.py`) |
+| `agents/` | AI teammates: board contracts and agent definitions (`config.py`), mirror to GitHub (`mirror.py`), taking tickets by state (`team.py`), work orders from `KI:` comments (`assistant.py`), inbox tickets (`inbox.py`), model access API or subscription (`llm.py`, `claude_code.py`), comments and run logs, workflows, one round (`service.py`), the reader for pictures and voice messages (`media.py`), agents page API (`admin.py`, `router.py`) |
 | `connectors/github` | GraphQL client for issues, comments and Projects v2 boards |
 | `connectors/onedrive` | Microsoft device-code sign-in, read-only Graph client, `.pptx` text extraction, one-way mirror into the knowledge hub |
 | `connectors/moodle` | Moodle web service client (read-only), token sign-in, incremental mirror of course materials and overviews |
@@ -807,7 +809,7 @@ last changed it; a sync older than that is not applied to it.
 | `modules/career` | Job profiles and overview (Markdown tables), target curriculum, profile designer workflow, posting statistics, profile loop, posting prefilter (fit, homes, cache), AI job matcher |
 | `modules/sheets` | Project sheets: Typst source in the vault, published versions (PDF) in the file store, fork, default |
 | `modules/sent` | Sent applications: `sent.yaml` records, certificates file, ZIP download in three modes, one-off migration |
-| `modules/jobsearch` | Posting model, sources, the pool in `lifeos.db` with duplicate detection, collector, decisions, import API, PC importer, autorun and Windows autostart |
+| `modules/jobsearch` | Sources, the pool in `lifeos.db` with duplicate detection, collector, decisions, import API, PC importer, autorun and Windows autostart |
 
 ## Editing safety
 

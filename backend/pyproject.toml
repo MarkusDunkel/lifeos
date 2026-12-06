@@ -115,3 +115,9 @@ name = "The core is the lowest layer: it imports no agents, modules or connector
 type = "forbidden"
 source_modules = ["lifeos.core"]
 forbidden_modules = ["lifeos.agents", "lifeos.modules", "lifeos.connectors"]
+
+[[tool.importlinter.contracts]]
+name = "Connectors only talk to the outside world: they import no modules or agents"
+type = "forbidden"
+source_modules = ["lifeos.connectors"]
+forbidden_modules = ["lifeos.modules", "lifeos.agents"]

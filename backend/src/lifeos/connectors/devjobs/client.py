@@ -21,7 +21,7 @@ import httpx
 from lifeos.connectors.devjobs import browser
 from lifeos.connectors.devjobs.curl import CurlTransport
 from lifeos.connectors.devjobs.parse import BASE_URL, parse_posting, posting_url, sitemap_ids
-from lifeos.modules.jobsearch.model import Posting
+from lifeos.core.postings import Posting
 
 USER_AGENT = "LifeOS-jobsearch/0.1 (personal job search)"
 SITEMAP = f"{BASE_URL}/sitemap-job.xml"

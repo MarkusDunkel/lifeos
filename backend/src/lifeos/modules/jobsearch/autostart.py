@@ -8,14 +8,16 @@ runs as the current user, without admin rights and without a console window.
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 import tempfile
 from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from lifeos.core.wintasks import AutostartError, current_user, schtasks, windowless_python
+
 TASK_NAME = r"LifeOS\Job search import"
+
+__all__ = ["TASK_NAME", "AutostartError", "install", "task_xml", "uninstall"]
 
 # Event "the system has resumed from sleep".
 _WAKE_QUERY = (
@@ -23,24 +25,6 @@ _WAKE_QUERY = (
     "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]"
     "</Select></Query></QueryList>"
 )
-
-
-class AutostartError(RuntimeError):
-    pass
-
-
-def current_user() -> str:
-    domain, user = os.environ.get("USERDOMAIN", ""), os.environ.get("USERNAME", "")
-    if not user:
-        raise AutostartError("cannot determine the Windows user (USERNAME is not set)")
-    return f"{domain}\\{user}" if domain else user
-
-
-def windowless_python() -> Path:
-    """``pythonw.exe`` of the running environment, so no console window pops up."""
-    exe = Path(sys.executable)
-    pythonw = exe.with_name("pythonw.exe")
-    return pythonw if pythonw.exists() else exe
 
 
 def task_xml(python: Path, env_file: Path, workdir: Path, user: str, start: date) -> str:
@@ -103,13 +87,6 @@ def task_xml(python: Path, env_file: Path, workdir: Path, user: str, start: date
 """
 
 
-def _schtasks(*args: str) -> str:
-    proc = subprocess.run(["schtasks", *args], capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise AutostartError((proc.stderr or proc.stdout).strip() or f"schtasks {args[0]} failed")
-    return proc.stdout.strip()
-
-
 def install(env_file: Path) -> str:
     if os.name != "nt":
         raise AutostartError("the autostart is only available on Windows")
@@ -121,12 +98,12 @@ def install(env_file: Path) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "task.xml"
         path.write_text(xml, encoding="utf-16")
-        _schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
+        schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
     return TASK_NAME
 
 
 def uninstall() -> str:
     if os.name != "nt":
         raise AutostartError("the autostart is only available on Windows")
-    _schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    schtasks("/Delete", "/TN", TASK_NAME, "/F")
     return TASK_NAME
