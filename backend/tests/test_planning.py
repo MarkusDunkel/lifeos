@@ -33,6 +33,7 @@ from lifeos.modules.planning.planner import (
     PlannedBlock,
     Planner,
     PlanResult,
+    RuleProposal,
     WishAnswer,
     task_list,
 )
@@ -949,3 +950,18 @@ def test_a_board_that_cannot_be_read_does_not_stop_the_plan(planner, vault):
     plan = [block("2026-11-24", "10:00", "11:00", "Uni")]
     out = planner.run(lambda agent: FakeLlm([PlanResult(blocks=plan, summary="1")]), LlmSettings())
     assert out.status == "ok" and planner.plans.blocks()[0].reason == ""
+
+
+def test_a_rule_is_proposed_once_and_shown_to_the_planner_afterwards(planner):
+    rule = RuleProposal(rule="Keine eigenen Pause-Blöcke einplanen.", why="sechsmal gelöscht")
+    same = RuleProposal(rule="keine eigenen Pause-Blöcke einplanen", why="wieder gelöscht")
+    new = RuleProposal(rule="Höchstens ein Uni-Block pro Tag.", why="dreimal gelöscht")
+    first = planner.run(
+        lambda agent: FakeLlm([PlanResult(blocks=[], summary="", rule_proposals=[rule])]),
+        LlmSettings(),
+    )
+    assert [p["rule"] for p in first.proposals] == [rule.rule]
+    llm = FakeLlm([PlanResult(blocks=[], summary="", rule_proposals=[same, new])])
+    second = planner.run(lambda agent: llm, LlmSettings(), "wish")
+    assert "Keine eigenen Pause-Blöcke einplanen." in llm.prompts[0].split("<proposed_rules>")[1]
+    assert [p["rule"] for p in second.proposals] == [new.rule]
