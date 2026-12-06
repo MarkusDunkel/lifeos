@@ -241,6 +241,55 @@
         "title": "DocRef",
         "type": "object"
       },
+      "FieldOut": {
+        "description": "One column of the notes grid (built from the schema's `Field`).",
+        "properties": {
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "select",
+              "string",
+              "date",
+              "datetime"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "readonly": {
+            "title": "Readonly",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "options",
+          "readonly",
+          "hidden"
+        ],
+        "title": "FieldOut",
+        "type": "object"
+      },
       "FinishRequest": {
         "properties": {
           "complete": {
@@ -621,6 +670,19 @@
         "title": "ModeRequest",
         "type": "object"
       },
+      "NoteDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "NoteDeleted",
+        "type": "object"
+      },
       "NoteIn": {
         "properties": {
           "base": {
@@ -644,6 +706,90 @@
           "text"
         ],
         "title": "NoteIn",
+        "type": "object"
+      },
+      "NoteOut": {
+        "description": "One note as the API returns it (built from the store's `Note`).",
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file",
+          "order",
+          "cells",
+          "revision"
+        ],
+        "title": "NoteOut",
+        "type": "object"
+      },
+      "NotesList": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "notes"
+        ],
+        "title": "NotesList",
         "type": "object"
       },
       "PackageRef": {
@@ -3838,9 +3984,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Notes Api Notes Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NotesList"
                 }
               }
             },
@@ -3869,9 +4013,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Api Notes Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NoteOut"
                 }
               }
             },
@@ -3924,9 +4066,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Api Notes  Note Id  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NoteOut"
                 }
               }
             },
@@ -3979,9 +4119,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Api Notes  Note Id  Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NoteDeleted"
                 }
               }
             },

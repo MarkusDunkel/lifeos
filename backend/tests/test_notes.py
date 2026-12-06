@@ -153,6 +153,28 @@ def test_unknown_and_invalid_ids(client: TestClient, notes_file: Path) -> None:
     assert bad.status_code == 400
 
 
+def test_response_contract(client: TestClient, notes_file: Path) -> None:
+    data = client.get("/api/notes").json()
+    assert set(data) == {"fields", "notes"}
+    assert set(data["notes"][0]) == {"id", "file", "order", "cells", "revision"}
+    assert set(data["fields"][0]) == {"key", "label", "kind", "options", "readonly", "hidden"}
+    created = client.post("/api/notes", json={"cells": {"body": "x", "count": 3, "done": True}})
+    assert set(created.json()) == set(data["notes"][0])
+    assert created.json()["cells"]["count"] == 3 and created.json()["cells"]["done"] is True
+    note = created.json()
+    gone = client.post(f"/api/notes/{note['id']}/delete", json={"revision": note["revision"]})
+    assert gone.json() == {"deleted": note["id"]}
+
+
+def test_hand_edited_nested_cell_is_listed_as_text(client: TestClient, notes_file: Path) -> None:
+    record = {"cells": {"body": "odd", "tags": ["a", "ä"]}, "id": "44444444-dddd", "order": 9}
+    with notes_file.open("a", encoding="utf-8") as fh:
+        fh.write(line(record) + "\n")
+    r = client.get("/api/notes")
+    assert r.status_code == 200
+    assert r.json()["notes"][-1]["cells"]["tags"] == '["a", "ä"]'
+
+
 def test_empty_vault_has_no_notes(client: TestClient) -> None:
     assert client.get("/api/notes").json() == {"fields": [], "notes": []}
 
