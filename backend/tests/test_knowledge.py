@@ -11,6 +11,21 @@ def test_tree_hides_dotfolders(client: TestClient) -> None:
     assert names == ["Studium", "Kosten.md"]  # dirs first, .obsidian hidden
 
 
+def test_response_contract(client: TestClient) -> None:
+    tree = client.get("/api/knowledge/tree").json()
+    assert set(tree) == {"name", "path", "kind", "children"} and tree["kind"] == "dir"
+    leaf = tree["children"][-1]
+    assert leaf == {"name": "Kosten.md", "path": "Kosten.md", "kind": "file", "children": []}
+    doc = client.get("/api/knowledge/file", params={"path": "Kosten.md"}).json()
+    assert set(doc) == {"path", "content", "revision"}
+    saved = client.put("/api/knowledge/file", json={"path": "Probe.md", "content": "x\n"})
+    assert set(saved.json()) == {"path", "revision"}
+    gone = client.post(
+        "/api/knowledge/delete", json={"path": "Probe.md", "revision": saved.json()["revision"]}
+    )
+    assert gone.json() == {"deleted": "Probe.md"}
+
+
 def test_read_edit_conflict(client: TestClient) -> None:
     doc = client.get("/api/knowledge/file", params={"path": "Kosten.md"}).json()
     r = client.put(

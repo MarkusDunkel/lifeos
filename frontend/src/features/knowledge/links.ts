@@ -1,11 +1,8 @@
 /** Obsidian-style link resolution, shared by the renderer and tests. */
 
-export type TreeNode = {
-  name: string;
-  path: string;
-  kind: "dir" | "file";
-  children: TreeNode[];
-};
+import type { Schemas } from "../../api/client";
+
+export type TreeNode = Schemas["TreeNodeOut"];
 
 export function flattenFiles(node: TreeNode): string[] {
   if (node.kind === "file") return [node.path];
