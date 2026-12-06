@@ -1,104 +1,37 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "../../lib/api";
+import { client, type Schemas, unwrap } from "../../api/client";
 
-export type Exam = { date: string; format: string; topics: string[]; past: boolean };
-
-export type TopicProgress = {
-  cards: number;
-  secure: number;
-  seen: number;
-  dueNow: number;
-  exam: string | null;
-  examInDays: number | null;
-  minutesNeeded: number;
-  minutesPerDay: number | null;
-};
-
-export type Progress = {
-  cards: number;
-  seen: number;
-  secure: number;
-  new: number;
-  readiness: number;
-  dueNow: number;
-  nextExam: string | null;
-  examInDays: number | null;
-  minutesNeeded: number;
-  minutesPerDay: number | null;
-  weak: { id: string; title: string; wrong: number; partial: number }[];
-  topics: Record<string, TopicProgress>;
-};
-
-export type BankSummary = {
-  topic: string;
-  file: string;
-  code: string;
-  exam: string | null;
-  ownExam: boolean;
-  examFormat: string;
-  cards: number;
-};
-
-export type SubjectSummary = {
-  key: string;
-  name: string;
-  exam: string | null;
-  examFormat: string;
-  language: string;
-  cards: number;
-  topics: string[];
-  exams: Exam[];
-  banks: BankSummary[];
-  progress: Progress;
-};
-
-export type CardStatus = "new" | "wrong" | "partial" | "learning" | "secure";
-
-export type StudyCard = {
-  id: string;
-  title: string;
-  fields: Record<string, string>;
-  status: CardStatus;
-  box: number;
-  seen: number;
-  wrong: number;
-  partial: number;
-  known: number;
-  lastAt: string | null;
-  lastResult: string | null;
-};
-
-export type Bank = Omit<BankSummary, "cards"> & { cards: StudyCard[] };
-
-export type Material = { file: string; title: string; topic: string; sections: string[] };
-
-export type SubjectDetail = Omit<SubjectSummary, "banks"> & {
-  code: string;
-  subjectFile: string;
-  banks: Bank[];
-  material: Material[];
-  /** Script chapters ("… - Lesen.md"): the textbook-like text, in reading order. */
-  script: Material[];
-};
+export type Exam = Schemas["ExamOut"];
+export type TopicProgress = Schemas["TopicProgressOut"];
+export type Progress = Schemas["ProgressOut"];
+export type BankSummary = Schemas["BankSummaryOut"];
+export type SubjectSummary = Schemas["SubjectSummaryOut"];
+export type StudyCard = Schemas["StudyCardOut"];
+export type CardStatus = StudyCard["status"];
+export type Bank = Schemas["BankOut"];
+export type Material = Schemas["MaterialOut"];
+/** `script`: the chapters ("… - Lesen.md"), the textbook-like text, in reading order. */
+export type SubjectDetail = Schemas["SubjectDetailOut"];
+export type Grade = Schemas["GradeBody"]["result"];
+export type GradeResult = Schemas["GradeResultOut"];
 
 export const subjectsQuery = queryOptions({
   queryKey: ["study", "subjects"],
-  queryFn: () => api<SubjectSummary[]>("/api/study/subjects"),
+  queryFn: () => unwrap(client.GET("/api/study/subjects")),
 });
 
 export const subjectQuery = (key: string) =>
   queryOptions({
     queryKey: ["study", "subject", key],
-    queryFn: () => api<SubjectDetail>(`/api/study/subjects/${encodeURIComponent(key)}`),
+    queryFn: () =>
+      unwrap(client.GET("/api/study/subjects/{subject}", { params: { path: { subject: key } } })),
   });
-
-export type Grade = "correct" | "partial" | "wrong" | "known";
-
-export type GradeResult = { corrected: boolean; card: string; previous: string | null; result: Grade; status: CardStatus; box: number };
 
 /** Correct the latest grade of a card, or mark it as known (top box). */
 export const gradeCard = (subject: string, cardId: string, result: Grade) =>
-  api<GradeResult>(
-    `/api/study/${encodeURIComponent(subject)}/cards/${encodeURIComponent(cardId)}/grade`,
-    { method: "POST", json: { result } },
+  unwrap(
+    client.POST("/api/study/{subject}/cards/{card_id}/grade", {
+      params: { path: { subject, card_id: cardId } },
+      body: { result },
+    }),
   );

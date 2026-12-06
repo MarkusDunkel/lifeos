@@ -15,6 +15,11 @@ from lifeos.core.vault import Vault
 from lifeos.main import create_app
 from lifeos.modules.study.bank import parse_cards
 from lifeos.modules.study.progress import Attempt, card_states, priority, status
+from lifeos.modules.study.router import (
+    SubjectDetailOut,
+    SubjectProgressOut,
+    SubjectSummaryOut,
+)
 from lifeos.modules.study.service import StudyError, StudyService
 from lifeos.worker.jobs import commit_study_leftovers
 
@@ -198,6 +203,12 @@ def test_readiness_per_topic_uses_the_bank_exam(vault_root: Path) -> None:
     assert p["topics"]["Vocabulary"]["minutesPerDay"] is None  # exam is over
     assert p["topics"]["Phrases"]["examInDays"] == pytest.approx(22.9, abs=0.1)
     assert p["minutesPerDay"] == p["topics"]["Phrases"]["minutesPerDay"] == 1
+    # The response models accept what the service builds (days until the exam are fractional).
+    assert SubjectProgressOut.model_validate(p).topics["Phrases"].examInDays == pytest.approx(
+        22.9, abs=0.1
+    )
+    assert SubjectSummaryOut.model_validate(study.overview()[0]).progress.examInDays
+    assert SubjectDetailOut.model_validate(study.detail("Sample")).progress.examInDays
 
 
 def test_interval_cap_uses_the_bank_exam(vault_root: Path) -> None:
@@ -387,7 +398,11 @@ def test_rest_progress(vault_root: Path) -> None:
     subjects = client.get("/api/study/subjects").json()
     assert subjects[0]["key"] == "Sample"
     assert subjects[0]["progress"]["cards"] == 5
-    assert client.get("/api/study/Sample/progress").json()["new"] == 5
+    progress = client.get("/api/study/Sample/progress").json()
+    assert progress["new"] == 5
+    # summary and readiness in one object: `topics` is the progress per topic
+    assert progress["key"] == "Sample"
+    assert progress["topics"]["Vocabulary"]["cards"] == 3
     assert client.get("/api/study/nothing/progress").status_code == 404
 
 
@@ -452,6 +467,22 @@ def test_script_chapters_are_ordered_and_kept_out_of_the_material(vault_root: Pa
     # The coach reads the compact material, not the script.
     study = service(vault_root, Clock(datetime(2026, 11, 15, tzinfo=UTC)))
     assert not any("Lesen" in s or "Why" in s for s in study.material("Sample")["sections"])
+
+
+def test_rest_responses_are_part_of_the_contract(vault_root: Path) -> None:
+    settings = Settings(vault_root=vault_root, session_secret="x" * 40, auth_disabled=True)
+    spec = create_app(settings).openapi()
+
+    def response(path: str, method: str) -> dict:
+        return spec["paths"][path][method]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]
+
+    assert response("/api/study/subjects", "get")["items"]["$ref"].endswith("/SubjectSummaryOut")
+    assert response("/api/study/subjects/{subject}", "get")["$ref"].endswith("/SubjectDetailOut")
+    assert response("/api/study/{subject}/progress", "get")["$ref"].endswith("/SubjectProgressOut")
+    grade = response("/api/study/{subject}/cards/{card_id}/grade", "post")
+    assert grade["$ref"].endswith("/GradeResultOut")
 
 
 def test_rest_requires_login(anon) -> None:

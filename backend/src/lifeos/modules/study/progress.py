@@ -24,6 +24,7 @@ import math
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from lifeos.core.locks import FileLock
 from lifeos.modules.study.bank import Card
@@ -206,7 +207,7 @@ def _days(exam: datetime | None, now: datetime) -> float | None:
 
 def readiness(
     states: dict[str, CardState], cards: list[Card], now: datetime, next_exam: datetime | None
-) -> dict:
+) -> dict[str, Any]:
     """Readiness of a subject, overall (towards ``next_exam``) and per topic (towards the
     exam of the topic's bank)."""
     by_id = {c.id: c for c in cards}
@@ -222,7 +223,7 @@ def readiness(
     grouped: dict[str, list[CardState]] = {}
     for s in states.values():
         grouped.setdefault(by_id[s.card].topic, []).append(s)
-    by_topic: dict[str, dict] = {}
+    by_topic: dict[str, dict[str, Any]] = {}
     per_day_total: float | None = None
     for topic, group in grouped.items():
         exam = by_id[group[0].card].exam
