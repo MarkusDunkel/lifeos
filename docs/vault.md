@@ -30,6 +30,31 @@ files/
 └── project-sheets/<slug>/v<n>.pdf    published versions of a project sheet
 ```
 
+## Seed vault (`seed/vault/`)
+
+The repository carries one vault of its own: `seed/vault/`, a synthetic one with the layout
+above (a few notes, knowledge pages, one study subject with two question banks, a workspace
+report, a board contract, an example agent). It exists so that the app shows something
+where no real vault may be used:
+
+- **Previews** of pull requests: the factory copies the folder into the preview's data
+  folder on its first start and points `LIFEOS_VAULT_ROOT` at the copy (preview mode:
+  [architecture.md](architecture.md#preview-mode)). The app never writes to `seed/vault/`
+  itself.
+- **Tests and local development:** `backend/tests/test_preview.py` starts the app on a copy
+  and checks that the pages fill; a local run can do the same (work on a copy, not in the
+  repository folder).
+
+Rules, because this repository is public and every preview loads the folder:
+
+- **Invented:** every name, date and text is made up. Never copy anything from a real
+  vault into it, not even shortened or anonymised.
+- **Small:** just enough to fill each page with a few entries. A feature that needs data to
+  be seen in a preview adds a few invented lines here, in the same pull request.
+- **Text only, no state:** no `inbox/`, no `.lifeos/`, no binaries (`seed/vault/.gitignore`
+  keeps runtime state out). The root `.gitignore` ignores every folder named `vault/`;
+  `seed/vault/` is re-included explicitly.
+
 ## Data flow
 
 ```
