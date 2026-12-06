@@ -8,10 +8,11 @@ through: fix the code instead (loosening needs the owner's approval, class `stop
 |---|---|---|
 | Typing (backend) | `basedpyright` in strict mode refuses new code without type annotations or with unknown types; old findings are frozen in `backend/.basedpyright/baseline.json`. | `cd backend && uv run basedpyright` |
 | Architecture (backend) | `import-linter` refuses imports that break the contracts in `backend/pyproject.toml` (`[tool.importlinter]`), e.g. a core module importing a router. | `cd backend && uv run lint-imports` |
+| API contract (backend) | `export_openapi.py --check` refuses a backend change to routes or request/response models when `openapi.json` at the repo root was not regenerated. | `cd backend && uv run python scripts/export_openapi.py --check` (rewrite: without `--check`) |
+| API contract (frontend) | `api:check` refuses an `openapi.json` whose generated types `frontend/src/api/schema.gen.ts` were not regenerated. | `cd frontend && npm run api:setup && npm run api:check` (rewrite: `npm run api:types`) |
 | Typing (frontend) | TypeScript `strict` refuses implicit `any`, unchecked `null` and unused code. | `cd frontend && npm run typecheck` |
 
-Planned (ticket #25, one pull request each): API contract
-(`openapi.json` with `--check`, generated frontend types), `dependency-cruiser` in the frontend.
+Planned (ticket #25): `dependency-cruiser` in the frontend.
 
 ## Typing baseline
 
@@ -36,3 +37,15 @@ Target rules that do not hold yet (each one is a ticket; the pull request that m
 turns it on):
 - `core` imports nothing from `agents`, `modules` or `connectors` (ticket #31).
 - `connectors` import nothing from `modules` or `agents` (ticket #32).
+
+## API contract
+
+- The backend is the source: FastAPI builds `openapi.json` from the routes and their Pydantic
+  models. The frontend types are generated from that file, never written by hand.
+- After an API change: `cd backend && uv run python scripts/export_openapi.py`, then
+  `cd frontend && npm run api:types`, and commit `openapi.json` and `schema.gen.ts` with the change.
+- New and touched API calls in the frontend use `client` from `frontend/src/api/client.ts`
+  (`openapi-fetch`): path, parameters and body are checked against the contract. Older calls
+  still use `lib/api.ts`; they move over area by area (ticket #34).
+- The generator lives in `frontend/tools/openapi-typescript/` with its own lock file, because it
+  needs the TypeScript 5 compiler API and the app uses TypeScript 7.

@@ -1,15 +1,15 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "./api";
+import { client, type Schemas, unwrap } from "../api/client";
 
-export type Session = { authenticated: boolean; auth_disabled: boolean };
+export type Session = Schemas["SessionInfo"];
 
 export const sessionQuery = queryOptions({
   queryKey: ["session"],
-  queryFn: () => api<Session>("/api/auth/session"),
+  queryFn: () => unwrap(client.GET("/api/auth/session")),
   staleTime: 60_000,
 });
 
 export const login = (password: string) =>
-  api<Session>("/api/auth/login", { method: "POST", json: { password } });
+  unwrap(client.POST("/api/auth/login", { body: { password } }));
 
-export const logout = () => api<Session>("/api/auth/logout", { method: "POST" });
+export const logout = () => unwrap(client.POST("/api/auth/logout"));

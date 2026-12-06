@@ -1,0 +1,9 @@
+{
+  "name": "lifeos-openapi-typescript",
+  "private": true,
+  "description": "Generator for src/api/schema.gen.ts. Kept apart because openapi-typescript needs the TypeScript 5 compiler API, which TypeScript 7 (used by the app) no longer ships.",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
