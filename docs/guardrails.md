@@ -10,9 +10,9 @@ through: fix the code instead (loosening needs the owner's approval, class `stop
 | Architecture (backend) | `import-linter` refuses imports that break the contracts in `backend/pyproject.toml` (`[tool.importlinter]`), e.g. a core module importing a router. | `cd backend && uv run lint-imports` |
 | API contract (backend) | `export_openapi.py --check` refuses a backend change to routes or request/response models when `openapi.json` at the repo root was not regenerated. | `cd backend && uv run python scripts/export_openapi.py --check` (rewrite: without `--check`) |
 | API contract (frontend) | `api:check` refuses an `openapi.json` whose generated types `frontend/src/api/schema.gen.ts` were not regenerated. | `cd frontend && npm run api:setup && npm run api:check` (rewrite: `npm run api:types`) |
+| Architecture (frontend) | `dependency-cruiser` refuses import cycles, unresolvable imports, imports of pages (`src/routes`), building blocks in `components/ui` that import app code, and building blocks imported past `components/ui/index.ts`. | `cd frontend && npm run depcruise:setup && npm run depcruise` |
 | Typing (frontend) | TypeScript `strict` refuses implicit `any`, unchecked `null` and unused code. | `cd frontend && npm run typecheck` |
 
-Planned (ticket #25): `dependency-cruiser` in the frontend.
 
 ## Typing baseline
 
@@ -49,3 +49,15 @@ turns it on):
   still use `lib/api.ts`; they move over area by area (ticket #34).
 - The generator lives in `frontend/tools/openapi-typescript/` with its own lock file, because it
   needs the TypeScript 5 compiler API and the app uses TypeScript 7.
+
+## Frontend import rules
+
+Rules in `frontend/.dependency-cruiser.cjs`, all holding today:
+- No import cycles; every import resolves.
+- Pages (`src/routes`) are imported only by the generated route tree, never by other code.
+- `components/ui` is a leaf: it imports no pages, features or other components.
+- Outside `components/ui`, building blocks come from `components/ui` (its `index.ts`).
+
+Not a rule: features (`src/features/*`) may import each other (32 such imports today, e.g.
+`reviews` uses `knowledge/MarkdownView`). dependency-cruiser lives in
+`frontend/tools/dependency-cruiser/` for the same TypeScript 5 reason as the API generator.

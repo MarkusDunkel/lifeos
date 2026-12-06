@@ -42,10 +42,14 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             frontend/tools/openapi-typescript/package-lock.json
+            frontend/tools/dependency-cruiser/package-lock.json
       - run: npm ci
       - run: npm run api:setup
       - name: API contract (src/api/schema.gen.ts matches openapi.json)
         run: npm run api:check
+      - run: npm run depcruise:setup
+      - name: Architecture (dependency-cruiser rules in .dependency-cruiser.cjs)
+        run: npm run depcruise
       - run: npm run build
       - run: npm test
 
