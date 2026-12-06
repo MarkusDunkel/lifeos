@@ -1,18 +1,22 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api } from "../../lib/api";
-import type { Cells, Field, Note } from "./grid";
+import { client, type Schemas, unwrap } from "../../api/client";
+import type { Cells } from "./grid";
 
-export type NotesData = { fields: Field[]; notes: Note[] };
+export type NotesData = Schemas["NotesList"];
 
 export const notesQuery = queryOptions({
   queryKey: ["notes"],
-  queryFn: () => api<NotesData>("/api/notes"),
+  queryFn: () => unwrap(client.GET("/api/notes")),
 });
 
-export const createNote = (cells: Cells) => api<Note>("/api/notes", { method: "POST", json: { cells } });
+export const createNote = (cells: Cells) => unwrap(client.POST("/api/notes", { body: { cells } }));
 
 export const updateNote = (id: string, cells: Cells, revision: string) =>
-  api<Note>(`/api/notes/${encodeURIComponent(id)}`, { method: "PUT", json: { cells, revision } });
+  unwrap(
+    client.PUT("/api/notes/{note_id}", { params: { path: { note_id: id } }, body: { cells, revision } }),
+  );
 
 export const deleteNote = (id: string, revision: string) =>
-  api(`/api/notes/${encodeURIComponent(id)}/delete`, { method: "POST", json: { revision } });
+  unwrap(
+    client.POST("/api/notes/{note_id}/delete", { params: { path: { note_id: id } }, body: { revision } }),
+  );

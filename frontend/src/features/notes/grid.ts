@@ -1,25 +1,13 @@
 // Pure helpers for the notes grid: filtering, sorting and display. No React here.
 
-export type FieldKind = "text" | "select" | "string" | "date" | "datetime";
-export type Cell = string | number | boolean | null;
-export type Cells = Record<string, Cell>;
+import type { Schemas } from "../../api/client";
 
-export type Field = {
-  key: string;
-  label: string;
-  kind: FieldKind;
-  options: string[];
-  readonly: boolean;
-  hidden: boolean;
-};
-
-export type Note = {
-  id: string;
-  file: string;
-  order: number | null;
-  cells: Cells;
-  revision: string;
-};
+// Shapes of the notes API, taken from the backend contract (`openapi.json`).
+export type Note = Schemas["NoteOut"];
+export type Field = Schemas["FieldOut"];
+export type FieldKind = Field["kind"];
+export type Cells = Note["cells"];
+export type Cell = Cells[string];
 
 /** Grid state; it lives in the URL so views can be bookmarked. */
 export type View = {

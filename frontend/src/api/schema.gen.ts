@@ -2004,6 +2004,27 @@ export interface components {
             /** Path */
             path: string;
         };
+        /**
+         * FieldOut
+         * @description One column of the notes grid (built from the schema's `Field`).
+         */
+        FieldOut: {
+            /** Hidden */
+            hidden: boolean;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "select" | "string" | "date" | "datetime";
+            /** Label */
+            label: string;
+            /** Options */
+            options: string[];
+            /** Readonly */
+            readonly: boolean;
+        };
         /** FinishRequest */
         FinishRequest: {
             /**
@@ -2189,12 +2210,42 @@ export interface components {
             /** Mode */
             mode: string;
         };
+        /** NoteDeleted */
+        NoteDeleted: {
+            /** Deleted */
+            deleted: string;
+        };
         /** NoteIn */
         NoteIn: {
             /** Base */
             base?: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * NoteOut
+         * @description One note as the API returns it (built from the store's `Note`).
+         */
+        NoteOut: {
+            /** Cells */
+            cells: {
+                [key: string]: string | number | boolean | null;
+            };
+            /** File */
+            file: string;
+            /** Id */
+            id: string;
+            /** Order */
+            order: number | null;
+            /** Revision */
+            revision: string;
+        };
+        /** NotesList */
+        NotesList: {
+            /** Fields */
+            fields: components["schemas"]["FieldOut"][];
+            /** Notes */
+            notes: components["schemas"]["NoteOut"][];
         };
         /** PackageRef */
         PackageRef: {
@@ -4256,9 +4307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NotesList"];
                 };
             };
         };
@@ -4282,9 +4331,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NoteOut"];
                 };
             };
             /** @description Validation Error */
@@ -4319,9 +4366,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NoteOut"];
                 };
             };
             /** @description Validation Error */
@@ -4356,9 +4401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NoteDeleted"];
                 };
             };
             /** @description Validation Error */
