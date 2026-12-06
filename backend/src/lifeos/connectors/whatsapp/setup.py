@@ -16,6 +16,7 @@ def build_reader(settings: Settings, vault: Vault) -> tuple[MediaReader, int | N
     """The reader for pictures (model of the agent file) and voice messages (Whisper), and
     the agent's daily limit of pictures."""
     from lifeos.agents.config import load_config
+    from lifeos.agents.team import AgentBlocked
     from lifeos.agents.workflows import build_llm_factory
 
     looker, limit = None, None
@@ -39,6 +40,7 @@ def build_reader(settings: Settings, vault: Vault) -> tuple[MediaReader, int | N
         transcribe,
         no_looker=f"pictures wait for agents/{AGENT}.md in the vault",
         no_transcriber="voice messages wait: speech recognition is not installed or switched off",
+        later=(AgentBlocked,),  # the model's subscription limit: the picture is tried again
     )
     return reader, limit
 

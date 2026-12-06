@@ -214,10 +214,18 @@ def test_subscription_limit_is_not_a_failure(wa: Setup) -> None:
 
     wa.store_file("whatsapp/123456/2026-03/P1.png", PNG)
     wa.emit(picture("P1", "2026-03-01T09:00:00Z"))
-    report = wa.importer(MediaReader(Limited(), None)).run()
+    report = wa.importer(MediaReader(Limited(), None, later=(AgentBlocked,))).run()
     assert report.media_waiting == 1 and report.media_failed == 0
     assert "subscription limit" in report.summary()
     assert json.loads((wa.vault_root / MEDIA).read_text(encoding="utf-8")) == {}
+
+
+def test_the_built_reader_treats_a_blocked_model_as_later(settings, vault_root: Path) -> None:
+    from lifeos.agents.team import AgentBlocked
+    from lifeos.connectors.whatsapp.setup import build_reader
+
+    reader, _ = build_reader(settings, Vault.open(vault_root))
+    assert reader.later == (AgentBlocked,)
 
 
 def test_edit_revoke_and_late_media(wa: Setup) -> None:
