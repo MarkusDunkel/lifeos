@@ -462,6 +462,8 @@ def test_planning_api(client, settings):
     wish = client.post("/api/planning/wishes", json={"day": "2026-11-24", "text": "frei"}).json()
     status = client.get("/api/planning/status").json()
     assert [q["reason"] for q in status["queue"]] == ["goals changed", "wish"]
+    # no agents/calendar-planner.md in this vault: said in its own field, not only by limit 0
+    assert status["configured"] is False and status["dailyLimit"] == 0
     view = client.get("/api/planning/day/2026-11-24").json()
     assert view["wishes"][0]["id"] == wish["id"] and view["blocks"] == []
     assert len(client.get("/api/planning/week").json()["days"]) == 7
@@ -512,13 +514,30 @@ def test_saving_twice_does_not_add_blank_lines():
 
 
 def test_status_reports_the_daily_limit(planner):
-    assert planner.limits() == {"runsToday": 0, "dailyLimit": 3, "limitReached": False}
+    assert planner.limits() == {
+        "configured": True,
+        "runsToday": 0,
+        "dailyLimit": 3,
+        "limitReached": False,
+    }
     for _ in range(3):
         planner.run(lambda agent: FakeLlm([PlanResult(blocks=[], summary="")]), LlmSettings())
     planner.enqueue("wish")
     assert planner.limits()["limitReached"] is True
     assert planner.run(lambda agent: FakeLlm([]), LlmSettings()).status == "skipped"
     assert [q["reason"] for q in planner.queue()] == ["wish"]  # waits for tomorrow
+
+
+def test_status_tells_a_missing_agent_file_from_a_paused_planner(planner, vault):
+    path = vault.root / "agents" / f"{AGENT}.md"
+    text = path.read_text(encoding="utf-8").replace("daily_limit: 3", "daily_limit: 0")
+    path.write_text(text, encoding="utf-8")
+    paused = planner.limits()  # the owner paused the planner: the file is there
+    assert paused["configured"] is True and paused["dailyLimit"] == 0
+    assert paused["limitReached"] is True
+    path.unlink()
+    missing = planner.limits()
+    assert missing["configured"] is False and missing["dailyLimit"] == 0
 
 
 def test_running_marker_exists_only_during_a_run(planner):

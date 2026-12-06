@@ -1,4 +1,4 @@
-import type { Appointment, DayView, Goal, GoalInput, PlanBlock } from "./api";
+import type { Appointment, DayView, Goal, GoalInput, PlanBlock, PlannerStatus } from "./api";
 
 /** Local calendar day as YYYY-MM-DD. */
 export function isoDay(d: Date): string {
@@ -186,4 +186,10 @@ export function categoryHue(category: string): number {
   let h = 0;
   for (const ch of category) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return h;
+}
+
+/** The planner is off when the vault has no agents/calendar-planner.md. The backend says so in
+ * `configured`; `dailyLimit === 0` alone also means "paused on purpose" and must not be read as off. */
+export function plannerOff(status: Pick<PlannerStatus, "configured"> | undefined): boolean {
+  return status?.configured === false;
 }
