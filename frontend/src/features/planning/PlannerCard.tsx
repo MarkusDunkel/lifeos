@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { plannerStatusQuery, replan } from "./api";
+import { calendarStatusQuery, plannerStatusQuery, replan } from "./api";
 import { Button, Card, Notice, SectionTitle } from "../../components/ui";
 
 /** What the planner last did and why, whether it is running, and the "Plan again" button. */
@@ -17,6 +17,9 @@ export function PlannerCard() {
     },
   });
   const s = status.data;
+  const calendar = useQuery(calendarStatusQuery).data;
+  // no agents/calendar-planner.md: the planner is off, there is no limit to reach
+  const off = s?.dailyLimit === 0;
   const waiting = !!s?.queue.length;
   const blocked = waiting && !!s?.limitReached && !s?.running;
   const busy = !!s?.running || (waiting && !blocked);
@@ -37,7 +40,7 @@ export function PlannerCard() {
             loading={busy}
             onClick={() => again.mutate()}
             disabled={again.isPending || !!s?.limitReached}
-            title={s?.limitReached ? "Daily limit reached – runs again tomorrow" : undefined}
+            title={off ? "The planner is off" : s?.limitReached ? "Daily limit reached – runs again tomorrow" : undefined}
           >
             {busy ? "Planning…" : "Plan again"}
           </Button>
@@ -62,7 +65,17 @@ export function PlannerCard() {
           {s.pendingNotes.join(", ")}) – press “Plan again”.
         </Notice>
       )}
-      {s?.limitReached && (
+      {calendar && !calendar.connected && (
+        <Notice tone="warn">
+          Not connected: the planner works on your Google calendar. Connect it on the Calendars tab.
+        </Notice>
+      )}
+      {off && (
+        <Notice>
+          The planner is off: there is no <code>agents/calendar-planner.md</code> in the vault.
+        </Notice>
+      )}
+      {s?.limitReached && !off && (
         <Notice tone="warn">
           Daily limit reached ({s.runsToday}/{s.dailyLimit} runs).{" "}
           {blocked

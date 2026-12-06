@@ -20,6 +20,8 @@ import {
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { controlQuery, type Level } from "../features/control/api";
 import { LEVEL_STYLE } from "../features/control/layout";
+import { healthQuery } from "../lib/health";
+import { Notice } from "./ui";
 
 type Entry = { to: string; label: string; icon: LucideIcon; hint: string };
 
@@ -106,6 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* The page scrolls in here, so the navigation stays in place on long pages. */}
       <main id={MAIN_ID} data-scroll-restoration-id={MAIN_ID} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <PreviewBanner />
         {children}
       </main>
 
@@ -132,6 +135,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
     </div>
+  );
+}
+
+/** In a pull request preview: say that the data is invented and nothing outside is connected. */
+function PreviewBanner() {
+  const preview = useQuery(healthQuery).data?.preview;
+  if (!preview) return null;
+  return (
+    <Notice tone="warn" className="m-2 md:mx-4">
+      <strong>Preview</strong> – invented data from <code>seed/vault</code>. Outside services (calendar, GitHub,
+      Moodle, mail, AI) are not connected.
+    </Notice>
   );
 }
 
