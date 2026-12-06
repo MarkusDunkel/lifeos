@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "api:setup": "npm ci --prefix tools/openapi-typescript",
     "api:types": "tools/openapi-typescript/node_modules/.bin/openapi-typescript ../openapi.json -o src/api/schema.gen.ts",
-    "api:check": "tools/openapi-typescript/node_modules/.bin/openapi-typescript ../openapi.json -o src/api/schema.gen.ts --check"
+    "api:check": "tools/openapi-typescript/node_modules/.bin/openapi-typescript ../openapi.json -o src/api/schema.gen.ts --check",
+    "depcruise:setup": "npm ci --prefix tools/dependency-cruiser",
+    "depcruise": "tools/dependency-cruiser/node_modules/.bin/depcruise src --config .dependency-cruiser.cjs"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.2",
