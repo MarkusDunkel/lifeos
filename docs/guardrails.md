@@ -7,9 +7,10 @@ through: fix the code instead (loosening needs the owner's approval, class `stop
 | Check | What it refuses | Run locally |
 |---|---|---|
 | Typing (backend) | `basedpyright` in strict mode refuses new code without type annotations or with unknown types; old findings are frozen in `backend/.basedpyright/baseline.json`. | `cd backend && uv run basedpyright` |
+| Architecture (backend) | `import-linter` refuses imports that break the contracts in `backend/pyproject.toml` (`[tool.importlinter]`), e.g. a core module importing a router. | `cd backend && uv run lint-imports` |
 | Typing (frontend) | TypeScript `strict` refuses implicit `any`, unchecked `null` and unused code. | `cd frontend && npm run typecheck` |
 
-Planned (ticket #25, one pull request each): import contracts (`import-linter`), API contract
+Planned (ticket #25, one pull request each): API contract
 (`openapi.json` with `--check`, generated frontend types), `dependency-cruiser` in the frontend.
 
 ## Typing baseline
@@ -22,3 +23,16 @@ Planned (ticket #25, one pull request each): import contracts (`import-linter`),
   in a small typed function instead of silencing the check.
 - `# type: ignore` / `# pyright: ignore[rule]` only with a comment that says why.
 - Scope: `backend/src`. Tests are not type-checked yet.
+
+## Import contracts
+
+Rules that hold today:
+- Nothing imports the app entry point `lifeos.main`.
+- Routers are entry points: no package imports a `router` module; only `lifeos.main` mounts them.
+- Domain code (`core`, `connectors`, `modules`, `agents`) does not import `worker`, `mcp_server`
+  or `cli`.
+
+Target rules that do not hold yet (each one is a ticket; the pull request that makes it hold
+turns it on):
+- `core` imports nothing from `agents`, `modules` or `connectors` (ticket #31).
+- `connectors` import nothing from `modules` or `agents` (ticket #32).

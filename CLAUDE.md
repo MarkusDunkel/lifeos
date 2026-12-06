@@ -4,7 +4,7 @@
   tokens or vault content — including in tests, fixtures, docs and commit messages.
   Anything specific comes from `deploy/.env` (`LIFEOS_*` variables).
 - Code, comments, docs and UI text are in English.
-- Backend: `cd backend && uv run pytest && uv run ruff check src tests && uv run ruff format src tests && uv run basedpyright`.
+- Backend: `cd backend && uv run pytest && uv run ruff check src tests && uv run ruff format src tests && uv run basedpyright && uv run lint-imports`.
 - Frontend pages are built from `frontend/src/components/ui` (Button, Card, Page, PageHeader,
   Tabs, Notice, QueryState, Drawer, Dialog) and the `accent-*` colour token; do not copy
   button, card or field classes into a page.
@@ -27,7 +27,7 @@ LifeOS manager do not change app code any more; they open an issue with the labe
   production keys, login disabled (`LIFEOS_AUTH_DISABLED=true`), a synthetic vault copied from
   `seed/vault/` (keep it small and invented), empty state. Outside services are unreachable there –
   every connector must cope with missing credentials.
-- Checks before ready: `uv run ruff check src tests && uv run ruff format --check src tests && uv run basedpyright &&
+- Checks before ready: `uv run ruff check src tests && uv run ruff format --check src tests && uv run basedpyright && uv run lint-imports &&
   uv run pytest -q` in `backend/`, `npm run build && npm test` in `frontend/`, and
   `python3 scripts/spec_trace.py`.
 - Changes to the vault layout (`core/vault`) and to `lifeos.db` are treated like migrations
