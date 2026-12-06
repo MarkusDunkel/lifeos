@@ -1,0 +1,9 @@
+{
+  "name": "lifeos-dependency-cruiser",
+  "private": true,
+  "description": "Import rules for the frontend (.dependency-cruiser.cjs). Kept apart because dependency-cruiser parses TypeScript with the TypeScript 5 compiler API, which TypeScript 7 (used by the app) no longer ships.",
+  "devDependencies": {
+    "dependency-cruiser": "18.9.0",
+    "typescript": "5.9.3"
+  }
+}
