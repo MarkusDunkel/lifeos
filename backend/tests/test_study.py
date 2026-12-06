@@ -15,6 +15,11 @@ from lifeos.core.vault import Vault
 from lifeos.main import create_app
 from lifeos.modules.study.bank import parse_cards
 from lifeos.modules.study.progress import Attempt, card_states, priority, status
+from lifeos.modules.study.router import (
+    SubjectDetailOut,
+    SubjectProgressOut,
+    SubjectSummaryOut,
+)
 from lifeos.modules.study.service import StudyError, StudyService
 from lifeos.worker.jobs import commit_study_leftovers
 
@@ -198,6 +203,12 @@ def test_readiness_per_topic_uses_the_bank_exam(vault_root: Path) -> None:
     assert p["topics"]["Vocabulary"]["minutesPerDay"] is None  # exam is over
     assert p["topics"]["Phrases"]["examInDays"] == pytest.approx(22.9, abs=0.1)
     assert p["minutesPerDay"] == p["topics"]["Phrases"]["minutesPerDay"] == 1
+    # The response models accept what the service builds (days until the exam are fractional).
+    assert SubjectProgressOut.model_validate(p).topics["Phrases"].examInDays == pytest.approx(
+        22.9, abs=0.1
+    )
+    assert SubjectSummaryOut.model_validate(study.overview()[0]).progress.examInDays
+    assert SubjectDetailOut.model_validate(study.detail("Sample")).progress.examInDays
 
 
 def test_interval_cap_uses_the_bank_exam(vault_root: Path) -> None:

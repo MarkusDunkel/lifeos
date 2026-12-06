@@ -34,7 +34,7 @@ class TopicProgressOut(BaseModel):
     seen: int
     dueNow: int
     exam: str | None
-    examInDays: int | None
+    examInDays: float | None
     minutesNeeded: int
     minutesPerDay: int | None
 
@@ -56,7 +56,7 @@ class ProgressOut(BaseModel):
     readiness: int
     dueNow: int
     nextExam: str | None
-    examInDays: int | None
+    examInDays: float | None
     minutesNeeded: int
     minutesPerDay: int | None
     weak: list[WeakCardOut]
