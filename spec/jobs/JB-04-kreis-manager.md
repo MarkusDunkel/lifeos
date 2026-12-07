@@ -25,8 +25,9 @@ schwachen Brief mit allen Prüfpunkten bestehen lassen, weil er Regeln prüfte u
 - Ein rot beendeter Kreis geht trotzdem nach *In Review*, mit dem besten vorliegenden Stand und einem
   Kommentar am Ticket, der Stoppgrund und Lauf nennt; C3 ist dann rot (JB-02).
 - Er verfolgt ein Ziel, keine Liste: „Würde diese Bewerbung zu einem Gespräch führen, und kann der
-  Bewerber jede Aussage darin verteidigen?“ Diese Gesamtsicht bewertet er mit 1 bis 5; bestanden ist
-  ab 4.
+  Bewerber jede Aussage darin verteidigen?“ Er nimmt an, wenn jeder Agent mindestens 4 von 5 erreicht
+  und jede Aussage verteidigbar ist. Die Chance auf ein Gespräch nennt er mit 1 bis 5; sie ist keine
+  Bedingung, weil Lücken im Profil sich durch Umschreiben nicht schließen lassen.
 - Je Lauf bleiben gespeichert: die Bewertungen je Agent, die Gesamtsicht, die Zahl der Runden, die
   Zahl der Kommentare des Betreibers nach dem Review und ob die Bewerbung abgeschickt wurde.
 - Bewertung in drei Schichten: (1) feste Prüfungen im Code (Wortzahl, Seitenzahl, Pflichtfelder);
