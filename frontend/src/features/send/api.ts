@@ -1,15 +1,19 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api, ApiError, qs } from "../../lib/api";
+import { client, type Schemas, unwrap } from "../../api/client";
+import { ApiError, qs } from "../../lib/api";
 
 /** How the download splits the documents into PDF files. */
-export type Mode = "bundle" | "single" | "separate";
+export type Mode = Schemas["SentModeOut"]["mode"];
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "bundle", label: "Application + certificates", hint: "Cover letter, CV and project sheet in one PDF; the certificates in a second one" },
   { id: "single", label: "One PDF", hint: "Everything in a single PDF, the certificates at the end" },
   { id: "separate", label: "Separate PDFs", hint: "Cover letter, CV, project sheet and certificates as one PDF each" },
 ];
 
-export type Part = "letter" | "cv" | "sheet" | "certificates";
+export type SentItem = Schemas["SentItemOut"];
+export type SentOverview = Schemas["SentOverviewOut"];
+export type Certificates = Schemas["CertificatesOut"];
+export type Part = SentItem["parts"][number];
 const PART_LABEL: Record<Part, string> = { letter: "cover letter", cv: "CV", sheet: "project sheet", certificates: "certificates" };
 const FILES: Record<Mode, Part[][]> = {
   bundle: [["letter", "cv", "sheet"], ["certificates"]],
@@ -25,35 +29,14 @@ export function contents(mode: Mode, parts: Part[]): string[] {
     .map((file) => file.map((p) => PART_LABEL[p]).join(" + "));
 }
 
-export type Certificates = { present: boolean; pages?: number; bytes?: number; modified?: number };
-
-export type SentItem = {
-  folder: string;
-  name: string;
-  sent: string;
-  company: string;
-  position: string;
-  place: string;
-  contact: string;
-  salutation: string;
-  language: string;
-  ticket: string;
-  posting_url: string;
-  sheet: { slug: string; version: number } | null;
-  parts: Part[];
-  mode: Mode; // how this application's download is split
-  certificates_current: boolean; // none were kept when it was sent: today's file is added
-};
-
-export type SentOverview = { items: SentItem[]; certificates: Certificates };
-
 export const sentQuery = queryOptions({
   queryKey: ["sent"],
-  queryFn: () => api<SentOverview>("/api/sent"),
+  queryFn: () => unwrap(client.GET("/api/sent")),
 });
 
 export const CERTIFICATES_URL = "/api/sent/certificates";
 
+/** The body is the PDF itself, not JSON: sent with a plain `fetch`, the answer typed by the contract. */
 export async function uploadCertificates(file: File): Promise<Certificates> {
   const res = await fetch(CERTIFICATES_URL, {
     method: "PUT",
@@ -98,4 +81,5 @@ export async function download(url: string, fallback: string): Promise<void> {
 /** Download the application in its own mode. */
 export const downloadApplication = (item: SentItem) => download(`/api/sent/download?${qs({ folder: item.folder })}`, `${item.name}.zip`);
 
-export const setMode = (folder: string, mode: Mode) => api<{ folder: string; mode: Mode }>(`/api/sent/mode?${qs({ folder })}`, { method: "PUT", json: { mode } });
+export const setMode = (folder: string, mode: Mode) =>
+  unwrap(client.PUT("/api/sent/mode", { params: { query: { folder } }, body: { mode } }));

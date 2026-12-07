@@ -296,7 +296,9 @@ def test_migration_moves_pdfs_out_of_the_vault(
 def test_api(client: TestClient, vault: Vault, settings) -> None:
     assert client.get("/api/sheets").json()[0]["slug"] == "ai"
     assert client.get("/api/sent").json() == {
-        "items": [], "certificates": {"present": False}, "modes": ["bundle", "single", "separate"],
+        "items": [], "modes": ["bundle", "single", "separate"],
+        "certificates": {"present": False, "pages": None, "bytes": None, "sha": None,
+                         "modified": None},
     }  # fmt: skip
     bad = client.put("/api/sent/certificates", content=b"hello")
     assert bad.status_code == 422
@@ -337,3 +339,21 @@ def test_api_sheet_with_hand_edited_metadata(client: TestClient, vault: Vault) -
     assert client.get("/api/sheets/ai/pdf", params={"version": 9}).status_code == 404
     address = client.get("/api/applications/address", params={"folder": APP}).json()
     assert address == {"folder": APP, "address": "", "options": [], "sent": True}
+    # the list of sent applications: the unquoted date is text, missing facts are empty
+    item = client.get("/api/sent").json()["items"][0]
+    assert item == {
+        "folder": APP, "name": APP.rsplit("/", 1)[-1], "sent": "2026-01-03",
+        "company": "Beispiel AG", "position": "", "place": "", "contact": "", "salutation": "",
+        "language": "de", "ticket": "", "posting_url": "",
+        "sheet": {"slug": "ai", "version": 1}, "parts": [], "mode": "bundle",
+        "certificates_current": False,
+    }  # fmt: skip
+    mode = client.put("/api/sent/mode", params={"folder": APP}, json={"mode": "single"})
+    assert mode.json() == {"folder": APP, "mode": "single"}
+    assert client.get("/api/sent").json()["items"][0]["mode"] == "single"
+    # a sheet entry without a version names no sheet
+    record["documents"] = {"sheet": {"slug": "ai"}}
+    record["sent"] = 20260103
+    vault.resolve(f"{APP}/{SENT_FILE}").write_text(yaml.safe_dump(record), encoding="utf-8")
+    item = client.get("/api/sent").json()["items"][0]
+    assert item["sheet"] is None and item["sent"] == "20260103"

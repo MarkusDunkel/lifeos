@@ -240,8 +240,7 @@ class SentService:
         items = []
         for record in read_records(self.vault):
             parts = self._parts(record)
-            documents = record.get("documents") or {}
-            sheet = documents.get("sheet") if isinstance(documents.get("sheet"), dict) else None
+            documents: dict[str, Any] = record.get("documents") or {}
             items.append({
                 "folder": record["folder"],
                 "name": record["name"],
@@ -254,7 +253,7 @@ class SentService:
                 "language": record.get("language", "de"),
                 "ticket": record.get("ticket", ""),
                 "posting_url": record.get("posting_url", ""),
-                "sheet": {"slug": sheet["slug"], "version": sheet["version"]} if sheet else None,
+                "sheet": documents.get("sheet"),  # the router keeps only slug and version
                 "parts": sorted(parts),
                 "mode": mode_of(record),
                 # no certificates were kept when it was sent: the download adds today's
