@@ -343,6 +343,25 @@
         "title": "CalendarInput",
         "type": "object"
       },
+      "ConnectPollOut": {
+        "properties": {
+          "status": {
+            "enum": [
+              "pending",
+              "connected",
+              "expired",
+              "denied"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ConnectPollOut",
+        "type": "object"
+      },
       "ConnectRequest": {
         "properties": {
           "password": {
@@ -420,6 +439,35 @@
           "decision"
         ],
         "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DeviceCodeOut": {
+        "description": "A started sign-in: the user enters ``user_code`` at ``verification_uri``.",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "verification_uri",
+          "interval",
+          "expires_in"
+        ],
+        "title": "DeviceCodeOut",
         "type": "object"
       },
       "DiffRequest": {
@@ -1067,6 +1115,316 @@
         "title": "ModeRequest",
         "type": "object"
       },
+      "MoodleAccountOut": {
+        "description": "The connected Moodle account. The access token never leaves the server.",
+        "properties": {
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          },
+          "userid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userid"
+          }
+        },
+        "required": [
+          "url",
+          "site",
+          "user",
+          "userid"
+        ],
+        "title": "MoodleAccountOut",
+        "type": "object"
+      },
+      "MoodleCourseOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_progress": {
+            "title": "In Progress",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "shortname": {
+            "title": "Shortname",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "shortname",
+          "url",
+          "in_progress",
+          "selected"
+        ],
+        "title": "MoodleCourseOut",
+        "type": "object"
+      },
+      "MoodleDisconnectOut": {
+        "properties": {
+          "status": {
+            "const": "disconnected",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MoodleDisconnectOut",
+        "type": "object"
+      },
+      "MoodleSelectionOut": {
+        "properties": {
+          "selected": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Selected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "selected"
+        ],
+        "title": "MoodleSelectionOut",
+        "type": "object"
+      },
+      "MoodleStatusOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoodleSyncReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          },
+          "userid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userid"
+          }
+        },
+        "required": [
+          "url",
+          "site",
+          "user",
+          "userid",
+          "configured",
+          "missing",
+          "connected",
+          "folder",
+          "files",
+          "selected",
+          "last"
+        ],
+        "title": "MoodleStatusOut",
+        "type": "object"
+      },
+      "MoodleSyncReportOut": {
+        "description": "What a sync did. Reports stored by older versions miss newer fields, hence the defaults.",
+        "properties": {
+          "courses": {
+            "default": 0,
+            "title": "Courses",
+            "type": "integer"
+          },
+          "created": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "deleted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "renamed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Renamed",
+            "type": "array"
+          },
+          "skipped": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "synced_at": {
+            "default": "",
+            "title": "Synced At",
+            "type": "string"
+          },
+          "tasks": {
+            "default": 0,
+            "title": "Tasks",
+            "type": "integer"
+          },
+          "unchanged": {
+            "default": 0,
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "updated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "title": "MoodleSyncReportOut",
+        "type": "object"
+      },
       "NoteDeleted": {
         "properties": {
           "deleted": {
@@ -1385,6 +1743,148 @@
           "postings"
         ],
         "title": "PostingsRequest",
+        "type": "object"
+      },
+      "PresentationsDisconnectOut": {
+        "properties": {
+          "status": {
+            "const": "disconnected",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "PresentationsDisconnectOut",
+        "type": "object"
+      },
+      "PresentationsStatusOut": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresentationsSyncReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "presentations": {
+            "title": "Presentations",
+            "type": "integer"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "missing",
+          "connected",
+          "folder",
+          "target",
+          "presentations",
+          "account",
+          "last"
+        ],
+        "title": "PresentationsStatusOut",
+        "type": "object"
+      },
+      "PresentationsSyncReportOut": {
+        "description": "What a sync did. Reports stored by older versions may miss fields, hence the defaults.",
+        "properties": {
+          "created": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "deleted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "renamed": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Renamed",
+            "type": "array"
+          },
+          "synced_at": {
+            "default": "",
+            "title": "Synced At",
+            "type": "string"
+          },
+          "unchanged": {
+            "default": 0,
+            "title": "Unchanged",
+            "type": "integer"
+          },
+          "updated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "title": "PresentationsSyncReportOut",
         "type": "object"
       },
       "ProgressOut": {
@@ -5050,9 +5550,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Connect Api Moodle Connect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MoodleAccountOut"
                 }
               }
             },
@@ -5084,8 +5582,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/MoodleCourseOut"
                   },
                   "title": "Response Courses Api Moodle Courses Get",
                   "type": "array"
@@ -5117,9 +5614,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Select Api Moodle Courses Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MoodleSelectionOut"
                 }
               }
             },
@@ -5150,9 +5645,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Disconnect Api Moodle Disconnect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MoodleDisconnectOut"
                 }
               }
             },
@@ -5173,9 +5666,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Moodle Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MoodleStatusOut"
                 }
               }
             },
@@ -5196,9 +5687,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Sync Api Moodle Sync Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MoodleSyncReportOut"
                 }
               }
             },
@@ -5941,9 +6430,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Connect Api Presentations Connect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeviceCodeOut"
                 }
               }
             },
@@ -5964,9 +6451,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Poll Api Presentations Connect Poll Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ConnectPollOut"
                 }
               }
             },
@@ -5987,9 +6472,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Disconnect Api Presentations Disconnect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PresentationsDisconnectOut"
                 }
               }
             },
@@ -6010,9 +6493,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Presentations Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PresentationsStatusOut"
                 }
               }
             },
@@ -6033,9 +6514,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Sync Api Presentations Sync Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PresentationsSyncReportOut"
                 }
               }
             },

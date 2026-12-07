@@ -2049,6 +2049,14 @@ export interface components {
              */
             label: string;
         };
+        /** ConnectPollOut */
+        ConnectPollOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "connected" | "expired" | "denied";
+        };
         /** ConnectRequest */
         ConnectRequest: {
             /** Password */
@@ -2074,6 +2082,20 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /**
+         * DeviceCodeOut
+         * @description A started sign-in: the user enters ``user_code`` at ``verification_uri``.
+         */
+        DeviceCodeOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Interval */
+            interval: number;
+            /** User Code */
+            user_code: string;
+            /** Verification Uri */
+            verification_uri: string;
         };
         /** DiffRequest */
         DiffRequest: {
@@ -2365,6 +2387,128 @@ export interface components {
             /** Mode */
             mode: string;
         };
+        /**
+         * MoodleAccountOut
+         * @description The connected Moodle account. The access token never leaves the server.
+         */
+        MoodleAccountOut: {
+            /** Site */
+            site: string | null;
+            /** Url */
+            url: string | null;
+            /** User */
+            user: string | null;
+            /** Userid */
+            userid: number | null;
+        };
+        /** MoodleCourseOut */
+        MoodleCourseOut: {
+            /** Id */
+            id: number;
+            /** In Progress */
+            in_progress: boolean;
+            /** Name */
+            name: string;
+            /** Selected */
+            selected: boolean;
+            /** Shortname */
+            shortname: string;
+            /** Url */
+            url: string;
+        };
+        /** MoodleDisconnectOut */
+        MoodleDisconnectOut: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "disconnected";
+        };
+        /** MoodleSelectionOut */
+        MoodleSelectionOut: {
+            /** Selected */
+            selected: number[];
+        };
+        /** MoodleStatusOut */
+        MoodleStatusOut: {
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Files */
+            files: number;
+            /** Folder */
+            folder: string;
+            last: components["schemas"]["MoodleSyncReportOut"] | null;
+            /** Missing */
+            missing: string[];
+            /** Selected */
+            selected: number[] | null;
+            /** Site */
+            site: string | null;
+            /** Url */
+            url: string | null;
+            /** User */
+            user: string | null;
+            /** Userid */
+            userid: number | null;
+        };
+        /**
+         * MoodleSyncReportOut
+         * @description What a sync did. Reports stored by older versions miss newer fields, hence the defaults.
+         */
+        MoodleSyncReportOut: {
+            /**
+             * Courses
+             * @default 0
+             */
+            courses: number;
+            /**
+             * Created
+             * @default []
+             */
+            created: string[];
+            /**
+             * Deleted
+             * @default []
+             */
+            deleted: string[];
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
+            /**
+             * Renamed
+             * @default []
+             */
+            renamed: string[];
+            /**
+             * Skipped
+             * @default []
+             */
+            skipped: string[];
+            /**
+             * Synced At
+             * @default
+             */
+            synced_at: string;
+            /**
+             * Tasks
+             * @default 0
+             */
+            tasks: number;
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged: number;
+            /**
+             * Updated
+             * @default []
+             */
+            updated: string[];
+        };
         /** NoteDeleted */
         NoteDeleted: {
             /** Deleted */
@@ -2474,6 +2618,73 @@ export interface components {
         PostingsRequest: {
             /** Postings */
             postings: components["schemas"]["Posting"][];
+        };
+        /** PresentationsDisconnectOut */
+        PresentationsDisconnectOut: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "disconnected";
+        };
+        /** PresentationsStatusOut */
+        PresentationsStatusOut: {
+            /** Account */
+            account: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Folder */
+            folder: string | null;
+            last: components["schemas"]["PresentationsSyncReportOut"] | null;
+            /** Missing */
+            missing: string[];
+            /** Presentations */
+            presentations: number;
+            /** Target */
+            target: string;
+        };
+        /**
+         * PresentationsSyncReportOut
+         * @description What a sync did. Reports stored by older versions may miss fields, hence the defaults.
+         */
+        PresentationsSyncReportOut: {
+            /**
+             * Created
+             * @default []
+             */
+            created: string[];
+            /**
+             * Deleted
+             * @default []
+             */
+            deleted: string[];
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
+            /**
+             * Renamed
+             * @default []
+             */
+            renamed: string[];
+            /**
+             * Synced At
+             * @default
+             */
+            synced_at: string;
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged: number;
+            /**
+             * Updated
+             * @default []
+             */
+            updated: string[];
         };
         /**
          * ProgressOut
@@ -4586,9 +4797,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MoodleAccountOut"];
                 };
             };
             /** @description Validation Error */
@@ -4617,9 +4826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["MoodleCourseOut"][];
                 };
             };
         };
@@ -4643,9 +4850,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MoodleSelectionOut"];
                 };
             };
             /** @description Validation Error */
@@ -4674,9 +4879,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MoodleDisconnectOut"];
                 };
             };
         };
@@ -4696,9 +4899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MoodleStatusOut"];
                 };
             };
         };
@@ -4718,9 +4919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MoodleSyncReportOut"];
                 };
             };
         };
@@ -5277,9 +5476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DeviceCodeOut"];
                 };
             };
         };
@@ -5299,9 +5496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ConnectPollOut"];
                 };
             };
         };
@@ -5321,9 +5516,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PresentationsDisconnectOut"];
                 };
             };
         };
@@ -5343,9 +5536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PresentationsStatusOut"];
                 };
             };
         };
@@ -5365,9 +5556,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PresentationsSyncReportOut"];
                 };
             };
         };

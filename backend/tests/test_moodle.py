@@ -520,9 +520,22 @@ def test_api_connect_select_and_sync(api: TestClient, tmp_path: Path) -> None:
             assert "secret" not in text and "TOKEN" not in text
 
 
+def test_api_status_reads_a_report_of_an_older_version(api: TestClient, tmp_path: Path) -> None:
+    # A report stored before `tasks` and `skipped` existed must not break the status.
+    state = tmp_path / "vault" / ".lifeos" / "moodle" / "state.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    old = {"created": ["a.md"], "unchanged": 2, "errors": [], "synced_at": "2026-01-01T00:00:00Z"}
+    state.write_text(json.dumps({"last": old}), encoding="utf-8")
+    r = api.get("/api/moodle/status")
+    assert r.status_code == 200
+    last = r.json()["last"]
+    assert last["created"] == ["a.md"] and last["tasks"] == 0 and last["skipped"] == []
+
+
 def test_api_without_configuration(client: TestClient) -> None:
     status = client.get("/api/moodle/status").json()
     assert not status["configured"] and "LIFEOS_MOODLE_URL" in status["missing"]
+    assert status["url"] is None and status["site"] is None and status["last"] is None
     r = client.post("/api/moodle/connect", json={"token": "x"})
     assert r.status_code == 400 and "LIFEOS_MOODLE_URL" in r.json()["detail"]
 

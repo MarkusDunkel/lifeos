@@ -10,7 +10,7 @@ export type MirrorMeta = {
   /** Short facts shown under the title. */
   details: string[];
   openLabel: string;
-  syncPath: string;
+  syncPath: "/api/presentations/sync" | "/api/moodle/sync";
   deleted: boolean;
 };
 
