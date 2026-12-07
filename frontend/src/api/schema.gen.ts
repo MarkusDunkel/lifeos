@@ -2700,6 +2700,11 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** DiscardedOut */
+        DiscardedOut: {
+            /** Discarded */
+            discarded: string;
+        };
         /** DocRef */
         DocRef: {
             /** Doc */
@@ -2741,6 +2746,27 @@ export interface components {
             past: boolean;
             /** Topics */
             topics: string[];
+        };
+        /** FeedbackItemOut */
+        FeedbackItemOut: {
+            /** End Line */
+            end_line: number;
+            /** Feedback */
+            feedback: string;
+            /** Id */
+            id: string;
+            /** Quote */
+            quote: string;
+            region: components["schemas"]["RegionOut"] | null;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "blocks" | "rendered-text" | "rendered-region";
+            /** Start Line */
+            start_line: number;
+            /** Target */
+            target: string;
         };
         /**
          * FieldOut
@@ -4243,6 +4269,61 @@ export interface components {
             /** Y */
             y: number;
         };
+        /**
+         * RegionOut
+         * @description An area of the rendered view: page (1-based) and a rectangle in percent of the page.
+         */
+        RegionOut: {
+            /** H */
+            h: number;
+            /** Page */
+            page: number;
+            /** W */
+            w: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** ReportDocOut */
+        ReportDocOut: {
+            /** Archived */
+            archived: boolean;
+            /** Changelog */
+            changelog: string | null;
+            /** Content */
+            content: string;
+            /** Path */
+            path: string;
+            /** Rounds */
+            rounds: components["schemas"]["RoundInfoOut"][];
+            /** Sha256 */
+            sha256: string;
+        };
+        /** ReportInfoOut */
+        ReportInfoOut: {
+            /** Archived */
+            archived: boolean;
+            /** Changelog */
+            changelog: string | null;
+            /** Modified */
+            modified: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Rounds */
+            rounds: components["schemas"]["RoundInfoOut"][];
+            /** Title */
+            title: string;
+        };
+        /** ReportListOut */
+        ReportListOut: {
+            /** Archived */
+            archived: components["schemas"]["ReportInfoOut"][];
+            /** Open */
+            open: components["schemas"]["ReportInfoOut"][];
+        };
         /** RequirementOut */
         RequirementOut: {
             /**
@@ -4260,6 +4341,56 @@ export interface components {
              * @default
              */
             skill: string;
+        };
+        /**
+         * RoundInfoOut
+         * @description One feedback round in the list of a document.
+         */
+        RoundInfoOut: {
+            /** Created At */
+            created_at: string;
+            /** Editable */
+            editable: boolean;
+            /** Items */
+            items: number;
+            /** Round */
+            round: string;
+            /** Sealed At */
+            sealed_at: string | null;
+            /** Stale */
+            stale: boolean;
+            /** State */
+            state: string;
+        };
+        /**
+         * RoundOut
+         * @description A feedback round with its items (workspace reports and review packages share it).
+         */
+        RoundOut: {
+            /** Created At */
+            created_at: string;
+            /** Editable */
+            editable: boolean;
+            /** Extra */
+            extra: {
+                [key: string]: unknown;
+            };
+            /** Items */
+            items: components["schemas"]["FeedbackItemOut"][];
+            /** Next Id */
+            next_id: string;
+            /** Round */
+            round: string;
+            /** Sealed At */
+            sealed_at: string | null;
+            /** Source */
+            source: string;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Stale */
+            stale: boolean;
+            /** State */
+            state: string;
         };
         /**
          * Salary
@@ -4375,6 +4506,37 @@ export interface components {
             note: string;
             /** Score */
             score: number;
+        };
+        /** SealedOut */
+        SealedOut: {
+            /** Created At */
+            created_at: string;
+            /** Editable */
+            editable: boolean;
+            /** Extra */
+            extra: {
+                [key: string]: unknown;
+            };
+            /** Feedbackfile */
+            feedbackFile: string;
+            /** Items */
+            items: components["schemas"]["FeedbackItemOut"][];
+            /** Next Id */
+            next_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Round */
+            round: string;
+            /** Sealed At */
+            sealed_at: string | null;
+            /** Source */
+            source: string;
+            /** Source Sha256 */
+            source_sha256: string;
+            /** Stale */
+            stale: boolean;
+            /** State */
+            state: string;
         };
         /** SearchHitOut */
         SearchHitOut: {
@@ -8237,9 +8399,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReportListOut"];
                 };
             };
         };
@@ -8261,9 +8421,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReportDocOut"];
                 };
             };
             /** @description Validation Error */
@@ -8295,9 +8453,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -8330,9 +8486,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -8365,9 +8519,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DiscardedOut"];
                 };
             };
             /** @description Validation Error */
@@ -8400,9 +8552,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -8435,9 +8585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -8470,9 +8618,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -8505,9 +8651,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SealedOut"];
                 };
             };
             /** @description Validation Error */

@@ -1897,6 +1897,19 @@
         "title": "DiffRequest",
         "type": "object"
       },
+      "DiscardedOut": {
+        "properties": {
+          "discarded": {
+            "title": "Discarded",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discarded"
+        ],
+        "title": "DiscardedOut",
+        "type": "object"
+      },
       "DocRef": {
         "properties": {
           "doc": {
@@ -1999,6 +2012,65 @@
           "past"
         ],
         "title": "ExamOut",
+        "type": "object"
+      },
+      "FeedbackItemOut": {
+        "properties": {
+          "end_line": {
+            "title": "End Line",
+            "type": "integer"
+          },
+          "feedback": {
+            "title": "Feedback",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "enum": [
+              "blocks",
+              "rendered-text",
+              "rendered-region"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "start_line": {
+            "title": "Start Line",
+            "type": "integer"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "start_line",
+          "end_line",
+          "scope",
+          "quote",
+          "feedback",
+          "target",
+          "region"
+        ],
+        "title": "FeedbackItemOut",
         "type": "object"
       },
       "FieldOut": {
@@ -5912,6 +5984,165 @@
         "title": "RegionIn",
         "type": "object"
       },
+      "RegionOut": {
+        "description": "An area of the rendered view: page (1-based) and a rectangle in percent of the page.",
+        "properties": {
+          "h": {
+            "title": "H",
+            "type": "number"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "w": {
+            "title": "W",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "page",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "RegionOut",
+        "type": "object"
+      },
+      "ReportDocOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "changelog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changelog"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundInfoOut"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content",
+          "sha256",
+          "archived",
+          "changelog",
+          "rounds"
+        ],
+        "title": "ReportDocOut",
+        "type": "object"
+      },
+      "ReportInfoOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "changelog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changelog"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundInfoOut"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "title",
+          "modified",
+          "archived",
+          "changelog",
+          "rounds"
+        ],
+        "title": "ReportInfoOut",
+        "type": "object"
+      },
+      "ReportListOut": {
+        "properties": {
+          "archived": {
+            "items": {
+              "$ref": "#/components/schemas/ReportInfoOut"
+            },
+            "title": "Archived",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/ReportInfoOut"
+            },
+            "title": "Open",
+            "type": "array"
+          }
+        },
+        "required": [
+          "open",
+          "archived"
+        ],
+        "title": "ReportListOut",
+        "type": "object"
+      },
       "RequirementOut": {
         "properties": {
           "group": {
@@ -5936,6 +6167,132 @@
           "group"
         ],
         "title": "RequirementOut",
+        "type": "object"
+      },
+      "RoundInfoOut": {
+        "description": "One feedback round in the list of a document.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "round": {
+            "title": "Round",
+            "type": "string"
+          },
+          "sealed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed At"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "round",
+          "state",
+          "items",
+          "created_at",
+          "sealed_at",
+          "stale",
+          "editable"
+        ],
+        "title": "RoundInfoOut",
+        "type": "object"
+      },
+      "RoundOut": {
+        "description": "A feedback round with its items (workspace reports and review packages share it).",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_id": {
+            "title": "Next Id",
+            "type": "string"
+          },
+          "round": {
+            "title": "Round",
+            "type": "string"
+          },
+          "sealed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed At"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "round",
+          "source",
+          "source_sha256",
+          "state",
+          "created_at",
+          "next_id",
+          "sealed_at",
+          "items",
+          "extra",
+          "stale",
+          "editable"
+        ],
+        "title": "RoundOut",
         "type": "object"
       },
       "Salary": {
@@ -6187,6 +6544,90 @@
           "at"
         ],
         "title": "ScreenOut",
+        "type": "object"
+      },
+      "SealedOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "feedbackFile": {
+            "title": "Feedbackfile",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_id": {
+            "title": "Next Id",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "round": {
+            "title": "Round",
+            "type": "string"
+          },
+          "sealed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed At"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_sha256": {
+            "title": "Source Sha256",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "round",
+          "source",
+          "source_sha256",
+          "state",
+          "created_at",
+          "next_id",
+          "sealed_at",
+          "items",
+          "extra",
+          "stale",
+          "editable",
+          "feedbackFile",
+          "prompt"
+        ],
+        "title": "SealedOut",
         "type": "object"
       },
       "SearchHitOut": {
@@ -12251,9 +12692,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Reports Api Workspaces Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReportListOut"
                 }
               }
             },
@@ -12285,9 +12724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Api Workspaces File Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReportDocOut"
                 }
               }
             },
@@ -12338,9 +12775,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Round Api Workspaces Round Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -12381,9 +12816,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Api Workspaces Rounds Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -12424,9 +12857,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Discard Api Workspaces Rounds Discard Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DiscardedOut"
                 }
               }
             },
@@ -12467,9 +12898,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add Item Api Workspaces Rounds Items Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -12508,9 +12937,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Item Api Workspaces Rounds Items Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -12551,9 +12978,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Item Api Workspaces Rounds Items Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -12594,9 +13019,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Seal Api Workspaces Rounds Seal Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SealedOut"
                 }
               }
             },

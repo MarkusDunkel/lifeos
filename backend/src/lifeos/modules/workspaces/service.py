@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from lifeos.core.vault import WORKSPACES, Vault, VaultPathError
 from lifeos.modules.knowledge.index import title_of
@@ -90,8 +91,8 @@ class WorkspaceService:
             rounds=self._rounds(path.name, sha),
         )
 
-    def list(self) -> dict[str, list[dict]]:
-        def scan(directory: Path, prefix: str, archived: bool) -> list[dict]:
+    def list(self) -> dict[str, list[dict[str, Any]]]:
+        def scan(directory: Path, prefix: str, archived: bool) -> list[dict[str, Any]]:
             if not directory.is_dir():
                 return []
             files = [
@@ -133,11 +134,11 @@ class WorkspaceService:
         self._report(name)
         return f"{WORKSPACES}/{name}"
 
-    def round(self, name: str, round_id: str) -> dict:
+    def round(self, name: str, round_id: str) -> dict[str, Any]:
         self._report(name)
         return self.feedback.round(f"{WORKSPACES}/{name}", round_id)
 
-    def start(self, name: str) -> dict:
+    def start(self, name: str) -> dict[str, Any]:
         """Resume the open LifeOS draft for ``name`` or start a new round."""
         return self.feedback.start(self._source_for_feedback(name))
 
@@ -151,20 +152,20 @@ class WorkspaceService:
         scope: Scope,
         feedback: str,
         quote: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         return self.feedback.add_item(
             self._source_for_feedback(name), round_id, start_line=start_line,
             end_line=end_line, scope=scope, feedback=feedback, quote=quote,
         )  # fmt: skip
 
-    def update_item(self, name: str, round_id: str, item_id: str, feedback: str) -> dict:
+    def update_item(self, name: str, round_id: str, item_id: str, feedback: str) -> dict[str, Any]:
         return self.feedback.update_item(self._source_for_feedback(name), round_id, item_id,
                                          feedback)  # fmt: skip
 
-    def delete_item(self, name: str, round_id: str, item_id: str) -> dict:
+    def delete_item(self, name: str, round_id: str, item_id: str) -> dict[str, Any]:
         return self.feedback.delete_item(self._source_for_feedback(name), round_id, item_id)
 
-    def seal(self, name: str, round_id: str) -> dict:
+    def seal(self, name: str, round_id: str) -> dict[str, Any]:
         return self.feedback.seal(self._source_for_feedback(name), round_id)
 
     def discard(self, name: str, round_id: str) -> None:

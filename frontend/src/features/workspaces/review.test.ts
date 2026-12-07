@@ -11,6 +11,7 @@ const item = (id: string, start: number, end: number): FeedbackItem => ({
   quote: "",
   feedback: "",
   target: "",
+  region: null,
 });
 
 describe("line ranges", () => {
