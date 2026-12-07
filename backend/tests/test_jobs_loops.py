@@ -279,6 +279,23 @@ def test_picked_from_the_catalogue_is_assessed_and_diagnosed(vault, store) -> No
     assert detail["decision"]["diagnosis"]["stage"] == "reach" and detail["trace"]
 
 
+def test_a_decision_outlives_its_posting(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    client = api(vault, store, m)
+    Decisions(vault).add({
+        "key": "devjobs:gone1", "source": "devjobs", "title": "Data Engineer",
+        "company": "Example GmbH", "url": "https://devjobs.at/job/gone1", "decision": "no",
+        "reason": "too far", "origin": "recommended", "verdict": "apply",
+    })  # fmt: skip
+    card = client.get("/api/jobsearch/recommendations").json()["no"][0]
+    assert card["missing"] is True and card["key"] == "devjobs:gone1"
+    assert card["source"] == "devjobs" and card["id"] == "gone1"
+    assert card["title"] == "Data Engineer" and card["goneAt"] == card["decision"]["at"]
+    # nothing else is known any more: the fields are there, empty
+    assert card["place"] == "" and card["skills"] == [] and card["salary"] is None
+    assert card["fit"] is None and card["assessment"] is None and card["queued"] is False
+
+
 def test_diagnosis_names_the_stage(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
     m.fit.refresh(5)

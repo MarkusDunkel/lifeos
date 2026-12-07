@@ -190,7 +190,7 @@ export function DecisionBar({
 }: {
   postingKey: string;
   recommendation?: Recommendation | null;
-  decision?: Decision;
+  decision?: Decision | null;
   diagnosis?: Diagnosis | null;
 }) {
   const queryClient = useQueryClient();
@@ -281,7 +281,7 @@ export function DecisionBar({
   );
 }
 
-function AssessmentPanel({ postingKey, a, queued }: { postingKey: string; a?: AssessmentDetail; queued?: boolean }) {
+function AssessmentPanel({ postingKey, a, queued }: { postingKey: string; a?: AssessmentDetail | null; queued?: boolean }) {
   const queryClient = useQueryClient();
   const ask = useMutation({
     mutationFn: () => requestAssessment(postingKey),
@@ -448,7 +448,7 @@ export function PostingDetails({ postingKey }: { postingKey: string }) {
         <div className="text-xs text-slate-500">
           <div className="font-medium">Same job, other postings:</div>
           <ul className="list-disc pl-5">
-            {d.related.map((r: PostingRow) => (
+            {d.related.map((r) => (
               <li key={r.key}>
                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="hover:text-accent-600 hover:underline">
                   {r.title}

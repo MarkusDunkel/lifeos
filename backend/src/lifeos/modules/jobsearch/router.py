@@ -16,11 +16,11 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from lifeos.core.vault import write_atomic
 from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, Stage, stage_of
@@ -272,6 +272,264 @@ class FitOptionsOut(BaseModel):
     sources: list[SourceRefOut]
 
 
+class _Filled(BaseModel):
+    """A response whose fields are always in the answer: one the service left out is null (or
+    its default) there, so the contract can name every field as present."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class LocationOut(_Filled):
+    city: str = ""
+    region: str = ""
+    country: str = ""
+    lat: float | None = None
+    lon: float | None = None
+
+
+class SalaryOut(BaseModel):
+    """Minimum salary as published; ``unit`` is YEAR, MONTH or HOUR."""
+
+    amount: float
+    unit: str
+    currency: str
+
+
+class NearOut(_Filled):
+    """A home in reach of a posting; ``minutes`` by car, one way (null: not fetched yet)."""
+
+    label: str
+    km: float
+    lat: float | None = None
+    lon: float | None = None
+    minutes: float | None = None
+    estimated: bool = False
+
+
+class ProfileFitOut(_Filled):
+    slug: str
+    title: str
+    fit: int
+    skills: int
+    title_match: int
+    matched: list[str] = []
+
+
+class FitOut(_Filled):
+    """The prefilter's result for a posting (``lifeos.modules.career.prefilter.Fit``)."""
+
+    fit: int
+    profile: str | None
+    profile_title: str | None
+    profiles: list[ProfileFitOut] = []
+    homes: list[NearOut] = []
+    nearest: NearOut | None = None
+    remote: bool = False
+    passed: bool = False
+    scenario: str | None = None
+    scenario_label: str = ""
+    homeoffice_days: int = 0
+    minutes: float | None = None
+    at: list[float] | None = None
+    reach: bool = False
+    penalty: float = 1.0
+    pending: bool = False
+
+
+class CommuteHomeOut(BaseModel):
+    car: float | None
+    estimated: bool
+
+
+class CommuteOut(BaseModel):
+    """Driving minutes per home in reach, those that count, and the factor on the ranking."""
+
+    homes: dict[str, CommuteHomeOut]
+    minutes: float | None
+    factor: float
+
+
+class AssessmentSummaryOut(_Filled):
+    """What the AI said about a posting, in short (``stale``: the profiles changed since)."""
+
+    recommendation: Verdict | None = None
+    fit: int | None = None
+    bestProfile: str | None = None
+    summary: str = ""
+    at: str | None = None
+    kind: str | None = None  # auto | manual | sample
+    stale: bool = False
+
+
+class CardAssessmentOut(AssessmentSummaryOut):
+    strengths: list[str] = []
+    gaps: list[str] = []
+    redFlags: list[str] = []
+    homeOffice: str = ""
+    error: str | None = None
+
+
+class ProfileRatingOut(_Filled):
+    slug: str = ""
+    fit: int = 0
+    reason: str = ""
+
+
+class RequirementOut(_Filled):
+    skill: str = ""
+    importance: str = "should"  # must | should | nice
+    group: str = ""
+
+
+class AssessmentRecordOut(_Filled):
+    """The stored assessment as the AI wrote it; older ones miss the later fields."""
+
+    recommendation: Verdict
+    fit: int
+    best_profile: str = ""
+    summary: str = ""
+    profiles: list[ProfileRatingOut] = []
+    strengths: list[str] = []
+    gaps: list[str] = []
+    red_flags: list[str] = []
+    questions: list[str] = []
+    company: str = ""
+    missing_skills: list[str] = []
+    requirements: list[RequirementOut] = []
+    home_office: str = ""
+
+
+class UsageOut(_Filled):
+    eur: float = 0
+    tokens: int = 0
+    searches: int = 0
+    listEur: float = 0
+
+
+class AssessmentDetailOut(AssessmentSummaryOut):
+    detail: AssessmentRecordOut | None = None
+    research: str = ""
+    error: str | None = None
+    usage: UsageOut | None = None
+
+
+class PostingRefOut(_Filled):
+    """A posting as every list shows it. Dates are null until known; ``application`` is the
+    ticket of the application once one was started."""
+
+    key: str
+    source: str
+    sourceLabel: str
+    id: str
+    url: str
+    title: str
+    company: str = ""
+    place: str = ""
+    locations: list[LocationOut] = []
+    salary: SalaryOut | None = None
+    employment_type: list[str] = []
+    skills: list[str] = []
+    industry: str = ""
+    date_posted: str | None = None
+    valid_through: str | None = None
+    firstSeen: str | None = None
+    lastSeen: str | None = None
+    goneAt: str | None = None
+    duplicateOf: str | None = None
+    repostOf: str | None = None
+    application: str | None = None
+
+
+class PostingRowOut(PostingRefOut):
+    """A row of the catalogue: with the prefilter fit, the AI's verdict and the decision."""
+
+    duplicateCount: int = 0
+    fit: FitOut | None = None
+    commute: CommuteOut | None = None
+    assessment: AssessmentSummaryOut | None = None
+    decision: DecisionOut | None = None
+
+
+class PostingsPageOut(BaseModel):
+    total: int
+    offset: int
+    items: list[PostingRowOut]
+
+
+class CardOut(PostingRefOut):
+    """A posting as the recommendations show it. ``missing``: the posting is gone for good and
+    only what the decision remembers is left."""
+
+    missing: bool = False
+    queued: bool = False
+    fit: FitOut | None = None
+    commute: CommuteOut | None = None
+    assessment: CardAssessmentOut | None = None
+    decision: DecisionOut | None = None
+
+
+class WishFindingOut(_Filled):
+    """A wish the decisions suggest, waiting for the owner's answer."""
+
+    id: str
+    kind: str
+    status: str
+    at: str
+    text: str = ""
+    because: str = ""
+    keys: list[str] = []
+
+
+class RecommendationsOut(BaseModel):
+    open: list[CardOut]
+    yes: list[CardOut]
+    picked: list[CardOut]
+    no: list[CardOut]
+    findings: list[WishFindingOut]
+    wishesFile: str
+
+
+def _text(value: object) -> object:
+    """The trace columns ``detail`` and ``version`` may be NULL."""
+    return "" if value is None else value
+
+
+class ScreenOut(BaseModel):
+    """The prescreen's score for a posting."""
+
+    score: float
+    note: str
+    at: str | None
+
+
+class TraceOut(BaseModel):
+    """One step a posting took through the AI stages or the owner's review."""
+
+    stage: str
+    outcome: str
+    score: float | None
+    detail: Annotated[str, BeforeValidator(_text)]
+    version: Annotated[str, BeforeValidator(_text)]
+    at: str
+
+
+class PostingDetailOut(PostingRefOut):
+    """One posting in full, with everything the stages recorded about it."""
+
+    description: str
+    benefits: list[str]
+    related: list[PostingRefOut]
+    trace: list[TraceOut]
+    facts: dict[str, Any]
+    fit: FitOut | None = None
+    commute: CommuteOut | None = None
+    assessment: AssessmentDetailOut | None = None
+    queued: bool = False
+    diagnosis: DiagnosisOut | None = None
+    screen: ScreenOut | None = None
+    decision: DecisionOut | None = None
+
+
 def build_router(
     store: JobStore,
     timezone: str,
@@ -407,7 +665,7 @@ def build_router(
         recommended: bool = False,
         assessed: bool = False,
         verdict: str | None = Query(default=None, pattern="^(apply|maybe|no|none)$"),
-    ) -> dict:
+    ) -> PostingsPageOut:
         """The catalogue: every posting of every source, newest first. ``q`` matches title,
         company, place and skills (all words must match). ``source`` keeps one source;
         ``profile`` the postings whose best profile it is; ``scenario`` those of that living
@@ -515,7 +773,9 @@ def build_router(
             if key in decided:
                 row["decision"] = _decision(decided[key])
             items.append(row)
-        return {"total": len(rows), "offset": offset, "items": items}
+        return PostingsPageOut.model_validate(
+            {"total": len(rows), "offset": offset, "items": items}
+        )
 
     def _duplicate_counts(keys: list[str]) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -538,10 +798,11 @@ def build_router(
         if posting is None or entry is None:
             if decided is None:
                 return None
+            source, posting_id = split_key(key)
             return {  # the posting is gone for good: what the decision remembers
-                "key": key, "source": decided.get("source"), "title": decided.get("title", ""),
-                "company": decided.get("company", ""), "url": decided.get("url", ""),
-                "sourceLabel": label_of(sources, str(decided.get("source", ""))),
+                "key": key, "source": source, "id": posting_id,
+                "title": decided.get("title") or "", "company": decided.get("company") or "",
+                "url": decided.get("url") or "", "sourceLabel": label_of(sources, source),
                 "goneAt": decided.get("at"), "decision": _decision(decided), "missing": True,
             }  # fmt: skip
         row = _row(key, entry, posting) | {"sourceLabel": label_of(sources, posting.source)}
@@ -568,7 +829,7 @@ def build_router(
         return row
 
     @router.get("/recommendations")
-    def recommendations() -> dict:
+    def recommendations() -> RecommendationsOut:
         """What the owner reviews: the open recommendations of the AI (apply, not decided
         yet), the watch list (yes, not applied yet), what was picked from the catalogue,
         and the latest no."""
@@ -599,14 +860,14 @@ def build_router(
         by_source = lambda c: (priority(c["key"]), c.get("source") or "")  # noqa: E731
         open_cards.sort(key=lambda c: (by_source(c), -(c["assessment"]["fit"] or 0)))
         newest = lambda c: c["decision"]["at"]  # noqa: E731
-        return {
+        return RecommendationsOut.model_validate({
             "open": open_cards,
             "yes": sorted(watch, key=newest, reverse=True),
             "picked": sorted(picked, key=newest, reverse=True),
             "no": sorted(declined, key=newest, reverse=True)[:30],
             "findings": _wish_findings(),
             "wishesFile": WISHES_FILE,
-        }
+        })  # fmt: skip
 
     @router.post("/postings/{source}/{posting_id}/decision")
     def decide(source: str, posting_id: str, body: DecisionRequest) -> DecisionSavedOut:
@@ -782,7 +1043,7 @@ def build_router(
         })  # fmt: skip
 
     @router.get("/postings/{source}/{posting_id}")
-    def posting(source: str, posting_id: str) -> dict:
+    def posting(source: str, posting_id: str) -> PostingDetailOut:
         key = _key(source, posting_id)
         entry = store.entry(key)
         found = store.posting(key) if entry else None
@@ -820,7 +1081,7 @@ def build_router(
         decided = decisions.latest().get(key)
         if decided:
             extra["decision"] = _decision(decided)
-        return (
+        return PostingDetailOut.model_validate(
             _row(key, entry, found)
             | extra
             | {

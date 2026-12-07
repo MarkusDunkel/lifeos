@@ -1,8 +1,8 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { client, type Schemas, unwrap } from "../../api/client";
-import { api, qs } from "../../lib/api";
+import { api } from "../../lib/api";
 
-export type Salary = { amount: number; unit: string; currency: string };
+export type Salary = Schemas["SalaryOut"];
 
 export type ImportRun = Schemas["ImportRunOut"];
 export type JobsearchStatus = Schemas["JobsearchStatusOut"];
@@ -10,44 +10,11 @@ export type JobsearchStatus = Schemas["JobsearchStatusOut"];
 export type SourceStatus = Schemas["SourceStatusOut"];
 
 /** A home in reach of a posting; ``minutes`` by car, one way (null = not fetched yet). */
-export type Near = { label: string; km: number; minutes: number | null; estimated: boolean };
-
-export type ProfileFit = {
-  slug: string;
-  title: string;
-  fit: number;
-  skills: number;
-  title_match: number;
-  matched: string[];
-};
-
-export type Fit = {
-  fit: number;
-  profile: string | null;
-  profile_title: string | null;
-  profiles: ProfileFit[];
-  homes: Near[];
-  nearest: Near | null;
-  remote: boolean;
-  passed: boolean;
-  /** The living scenario that counts, its label and the home office it wants negotiated. */
-  scenario: string | null;
-  scenario_label: string;
-  homeoffice_days: number;
-  /** By car from the home of the scenario (null: an area or remote). */
-  minutes: number | null;
-  reach: boolean;
-  /** The rank of the scenario: the factor on the ranking. */
-  penalty: number;
-  /** Driving minutes that could change the scenario are still missing. */
-  pending: boolean;
-};
-
-export type Commute = {
-  homes: Record<string, { car: number | null; estimated: boolean }>;
-  minutes: number | null;
-  factor: number;
-};
+export type Near = Schemas["NearOut"];
+export type ProfileFit = Schemas["ProfileFitOut"];
+/** The prefilter's result: best profile, the living scenario that counts and its rank. */
+export type Fit = Schemas["FitOut"];
+export type Commute = Schemas["CommuteOut"];
 
 /** A living scenario: where it holds, what to negotiate, and how the owner ranks it. */
 export type ScenarioInfo = Omit<Schemas["ScenarioReachOut"], "reach" | "passed">;
@@ -56,17 +23,9 @@ export type FitOptions = Schemas["FitOptionsOut"];
 
 export type Recommendation = "apply" | "maybe" | "no";
 
-export type AssessmentSummary = {
-  recommendation: Recommendation | null;
-  fit: number | null;
-  bestProfile: string | null;
-  summary: string;
-  at: string | null;
-  kind?: "auto" | "manual" | "sample" | null;
-  stale: boolean;
-};
+export type AssessmentSummary = Schemas["AssessmentSummaryOut"];
 
-export type Requirement = { skill: string; importance: "must" | "should" | "nice"; group: string };
+export type Requirement = Schemas["RequirementOut"];
 
 /** The owner's answer to a posting. */
 export type Decision = Schemas["DecisionOut"];
@@ -74,96 +33,21 @@ export type Decision = Schemas["DecisionOut"];
 /** At which stage of the pipeline a posting got stuck. */
 export type Diagnosis = Schemas["DiagnosisOut"];
 
-export type TraceEntry = { stage: string; outcome: string; score: number | null; detail: string; version: string; at: string };
+export type TraceEntry = Schemas["TraceOut"];
 
-export type AssessmentDetail = AssessmentSummary & {
-  detail: {
-    recommendation: Recommendation;
-    fit: number;
-    best_profile: string;
-    summary: string;
-    profiles: { slug: string; fit: number; reason: string }[];
-    strengths: string[];
-    gaps: string[];
-    red_flags: string[];
-    questions: string[];
-    company: string;
-    missing_skills: string[];
-    requirements?: Requirement[];
-    home_office?: string;
-  } | null;
-  research: string;
-  error: string | null;
-  usage: { eur: number; tokens: number; searches: number; listEur: number } | null;
-};
+export type AssessmentDetail = Schemas["AssessmentDetailOut"];
 
 export type MatcherStatus = Schemas["MatcherStatusOut"];
 
-export type PostingRow = {
-  key: string;
-  source: string;
-  sourceLabel?: string;
-  decision?: Decision;
-  id: string;
-  url: string;
-  title: string;
-  company: string;
-  place: string;
-  salary: Salary | null;
-  employment_type: string[];
-  skills: string[];
-  industry: string;
-  date_posted: string | null;
-  valid_through: string | null;
-  firstSeen: string | null;
-  lastSeen: string | null;
-  goneAt: string | null;
-  duplicateOf: string | null;
-  repostOf: string | null;
-  application: string | null;
-  duplicateCount?: number;
-  fit?: Fit;
-  commute?: Commute;
-  assessment?: AssessmentSummary;
-};
-
-export type PostingDetail = Omit<PostingRow, "assessment"> & {
-  description: string;
-  benefits: string[];
-  related: PostingRow[];
-  assessment?: AssessmentDetail;
-  queued?: boolean;
-  facts?: Record<string, unknown>;
-  diagnosis?: Diagnosis;
-  screen?: { score: number; note: string; at: string | null };
-  trace?: TraceEntry[];
-};
-
+/** A posting as every list shows it. */
+export type PostingRef = Schemas["PostingRefOut"];
+/** A row of the catalogue. */
+export type PostingRow = Schemas["PostingRowOut"];
+export type PostingDetail = Schemas["PostingDetailOut"];
 /** A posting as the recommendations show it: with what the AI said about it. */
-export type Card = Omit<PostingRow, "assessment"> & {
-  missing?: boolean;
-  queued?: boolean;
-  assessment?: AssessmentSummary & {
-    strengths: string[];
-    gaps: string[];
-    redFlags: string[];
-    homeOffice: string;
-    error: string | null;
-  };
-};
-
-export type WishFinding = { id: string; text: string; because: string; keys: string[]; at: string };
-
-export type Recommendations = {
-  open: Card[];
-  yes: Card[];
-  picked: Card[];
-  no: Card[];
-  findings: WishFinding[];
-  wishesFile: string;
-};
-
-export type PostingsPage = { total: number; offset: number; items: PostingRow[] };
+export type Card = Schemas["CardOut"];
+export type WishFinding = Schemas["WishFindingOut"];
+export type Recommendations = Schemas["RecommendationsOut"];
 
 export type PostingsFilter = {
   q: string;
@@ -197,23 +81,30 @@ export const jobsearchStatusQuery = queryOptions({
 export const postingsQuery = (filter: PostingsFilter, offset: number) =>
   queryOptions({
     queryKey: ["jobsearch", "postings", filter, offset],
-    queryFn: () => {
-      const params: Record<string, string> = { offset: String(offset), limit: String(PAGE_SIZE) };
-      if (filter.q.trim()) params.q = filter.q.trim();
-      if (filter.source) params.source = filter.source;
-      if (filter.verdict) params.verdict = filter.verdict;
-      if (filter.duplicates) params.duplicates = "true";
-      if (filter.gone) params.gone = "true";
-      if (filter.applied) params.applied = "true";
-      if (filter.days) params.days = String(filter.days);
-      if (filter.sort !== "new") params.sort = filter.sort;
-      if (filter.profile) params.profile = filter.profile;
-      if (filter.scenario) params.scenario = filter.scenario;
-      if (filter.reach) params.reach = "true";
-      if (filter.passed) params.passed = "true";
-      if (filter.recommended) params.recommended = "true";
-      return api<PostingsPage>(`/api/jobsearch/postings?${qs(params)}`);
-    },
+    queryFn: () =>
+      unwrap(
+        client.GET("/api/jobsearch/postings", {
+          params: {
+            query: {
+              offset,
+              limit: PAGE_SIZE,
+              q: filter.q.trim() || undefined,
+              source: filter.source || undefined,
+              verdict: filter.verdict || undefined,
+              duplicates: filter.duplicates || undefined,
+              gone: filter.gone || undefined,
+              applied: filter.applied || undefined,
+              days: filter.days || undefined,
+              sort: filter.sort === "new" ? undefined : filter.sort,
+              profile: filter.profile || undefined,
+              scenario: filter.scenario || undefined,
+              reach: filter.reach || undefined,
+              passed: filter.passed || undefined,
+              recommended: filter.recommended || undefined,
+            },
+          },
+        }),
+      ),
     placeholderData: keepPreviousData,
   });
 
@@ -233,7 +124,7 @@ export const requestAssessment = (key: string) => {
 
 export const recommendationsQuery = queryOptions({
   queryKey: ["jobsearch", "recommendations"],
-  queryFn: () => api<Recommendations>("/api/jobsearch/recommendations"),
+  queryFn: () => unwrap(client.GET("/api/jobsearch/recommendations")),
 });
 
 export const decide = (key: string, decision: "yes" | "no" | null, reason = "") => {
@@ -354,15 +245,12 @@ export const mapQuery = (below: boolean) =>
     placeholderData: keepPreviousData,
   });
 
-export type ApplicationStarted = { issue: number; url: string; folder: string };
-
 export const startApplication = (posting: string) =>
-  api<ApplicationStarted>("/api/applications", { method: "POST", json: { posting } });
+  unwrap(client.POST("/api/applications", { body: { posting } }));
 
-export const postingQuery = (key: string) => {
-  const [source, id] = key.split(":");
-  return queryOptions({
+export const postingQuery = (key: string) =>
+  queryOptions({
     queryKey: ["jobsearch", "posting", key],
-    queryFn: () => api<PostingDetail>(`/api/jobsearch/postings/${source}/${id}`),
+    queryFn: () =>
+      unwrap(client.GET("/api/jobsearch/postings/{source}/{posting_id}", { params: { path: postingPath(key) } })),
   });
-};
