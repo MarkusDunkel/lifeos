@@ -1,40 +1,13 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { client, type Schemas, unwrap } from "../../api/client";
 import { api, qs } from "../../lib/api";
 
 export type Salary = { amount: number; unit: string; currency: string };
 
-export type ImportRun = {
-  at: string;
-  source: string;
-  started?: string | null;
-  listed: number;
-  new: number;
-  duplicates?: number;
-  reposts?: number;
-  failed: number;
-  complete: boolean;
-  pruned?: number;
-  errors: string[];
-};
-
-export type JobsearchStatus = {
-  lastImport: ImportRun | null;
-  doneToday: boolean;
-  counts: { active: number; duplicates: number; reposts: number; gone: number };
-  runs: ImportRun[];
-  sources: SourceStatus[];
-};
-
+export type ImportRun = Schemas["ImportRunOut"];
+export type JobsearchStatus = Schemas["JobsearchStatusOut"];
 /** A job board: how its postings are collected and how far along they are. */
-export type SourceStatus = {
-  name: string;
-  label: string;
-  collect: "server" | "pc" | null;
-  steps: string[];
-  installed: boolean;
-  counts: Partial<Record<"listed" | "fetched" | "pending" | "failed" | "unscored" | "gone" | "total", number>>;
-  lastRun: { at: string } | null;
-};
+export type SourceStatus = Schemas["SourceStatusOut"];
 
 /** A home in reach of a posting; ``minutes`` by car, one way (null = not fetched yet). */
 export type Near = { label: string; km: number; minutes: number | null; estimated: boolean };
@@ -77,24 +50,9 @@ export type Commute = {
 };
 
 /** A living scenario: where it holds, what to negotiate, and how the owner ranks it. */
-export type ScenarioInfo = {
-  key: string;
-  label: string;
-  kind: "drive" | "area" | "remote";
-  rank: number;
-  area: string;
-  condition: string;
-  homeofficeDays: number;
-  how: string;
-};
-
-export type FitOptions = {
-  profiles: { slug: string; title: string }[];
-  homes: { label: string; lat: number; lon: number }[];
-  /** With the online postings each holds and how many of them pass the prefilter. */
-  scenarios: (ScenarioInfo & { reach: number; passed: number })[];
-  sources: { name: string; label: string }[];
-};
+export type ScenarioInfo = Omit<Schemas["ScenarioReachOut"], "reach" | "passed">;
+/** Profiles, homes, sources and the scenarios with the online postings each holds. */
+export type FitOptions = Schemas["FitOptionsOut"];
 
 export type Recommendation = "apply" | "maybe" | "no";
 
@@ -111,17 +69,10 @@ export type AssessmentSummary = {
 export type Requirement = { skill: string; importance: "must" | "should" | "nice"; group: string };
 
 /** The owner's answer to a posting. */
-export type Decision = {
-  decision: "yes" | "no" | null;
-  reason: string;
-  origin: "recommended" | "missed";
-  at: string;
-  diagnosis?: Diagnosis | null;
-  verdict?: Recommendation | null;
-};
+export type Decision = Schemas["DecisionOut"];
 
 /** At which stage of the pipeline a posting got stuck. */
-export type Diagnosis = { stage: string; detail: string };
+export type Diagnosis = Schemas["DiagnosisOut"];
 
 export type TraceEntry = { stage: string; outcome: string; score: number | null; detail: string; version: string; at: string };
 
@@ -146,18 +97,7 @@ export type AssessmentDetail = AssessmentSummary & {
   usage: { eur: number; tokens: number; searches: number; listEur: number } | null;
 };
 
-export type MatcherStatus = {
-  configured: boolean;
-  dailyLimits?: Record<string, number>;
-  autoBySource?: Record<string, number>;
-  samplesBySource?: Record<string, number>;
-  screenedBySource?: Record<string, number>;
-  dailyLimit?: number;
-  manualLimit?: number;
-  autoToday?: number;
-  manualToday?: number;
-  queued?: number;
-};
+export type MatcherStatus = Schemas["MatcherStatusOut"];
 
 export type PostingRow = {
   key: string;
@@ -243,9 +183,15 @@ export type PostingsFilter = {
 
 export const PAGE_SIZE = 50;
 
+/** ``source:id`` as the path parameters of a posting. */
+const postingPath = (key: string) => {
+  const [source = "", posting_id = ""] = key.split(":");
+  return { source, posting_id };
+};
+
 export const jobsearchStatusQuery = queryOptions({
   queryKey: ["jobsearch", "status"],
-  queryFn: () => api<JobsearchStatus>("/api/jobsearch/status"),
+  queryFn: () => unwrap(client.GET("/api/jobsearch/status")),
 });
 
 export const postingsQuery = (filter: PostingsFilter, offset: number) =>
@@ -273,17 +219,16 @@ export const postingsQuery = (filter: PostingsFilter, offset: number) =>
 
 export const fitOptionsQuery = queryOptions({
   queryKey: ["jobsearch", "fit-options"],
-  queryFn: () => api<FitOptions>("/api/jobsearch/fit/options"),
+  queryFn: () => unwrap(client.GET("/api/jobsearch/fit/options")),
 });
 
 export const matcherQuery = queryOptions({
   queryKey: ["jobsearch", "matcher"],
-  queryFn: () => api<MatcherStatus>("/api/jobsearch/matcher"),
+  queryFn: () => unwrap(client.GET("/api/jobsearch/matcher")),
 });
 
 export const requestAssessment = (key: string) => {
-  const [source, id] = key.split(":");
-  return api<{ queued: boolean; position: number }>(`/api/jobsearch/postings/${source}/${id}/assess`, { method: "POST" });
+  return unwrap(client.POST("/api/jobsearch/postings/{source}/{posting_id}/assess", { params: { path: postingPath(key) } }));
 };
 
 export const recommendationsQuery = queryOptions({
@@ -292,15 +237,16 @@ export const recommendationsQuery = queryOptions({
 });
 
 export const decide = (key: string, decision: "yes" | "no" | null, reason = "") => {
-  const [source, id] = key.split(":");
-  return api<{ decision: Decision; queued: boolean }>(`/api/jobsearch/postings/${source}/${id}/decision`, {
-    method: "POST",
-    json: { decision, reason },
-  });
+  return unwrap(
+    client.POST("/api/jobsearch/postings/{source}/{posting_id}/decision", {
+      params: { path: postingPath(key) },
+      body: { decision, reason },
+    }),
+  );
 };
 
 export const answerFinding = (id: string, status: "accepted" | "dismissed") =>
-  api<{ id: string; status: string }>(`/api/jobsearch/findings/${encodeURIComponent(id)}`, { method: "POST", json: { status } });
+  unwrap(client.POST("/api/jobsearch/findings/{finding_id}", { params: { path: { finding_id: id } }, body: { status } }));
 
 export type Verdicts = { apply: number; maybe: number; no: number };
 
@@ -396,31 +342,15 @@ export const dashboardQuery = (refresh: boolean) =>
     staleTime: refresh ? 0 : 60_000,
   });
 
-/** How far a posting is in the process (``lifeos.modules.jobsearch.decisions.stage_of``). */
-export type MapStage = "application" | "yes" | "apply" | "maybe" | "prefiltered" | "no";
-
 /** A reachable posting for the map; ``lat``/``lon`` are null for remote ones. */
-export type MapPosting = {
-  key: string;
-  title: string;
-  company: string;
-  source: string;
-  firstSeen: string | null;
-  lat: number | null;
-  lon: number | null;
-  scenario: string | null;
-  rank: number;
-  minutes: number | null;
-  fit: number;
-  profile: string | null;
-  stage: MapStage;
-  passed: boolean;
-};
+export type MapPosting = Schemas["MapPostingOut"];
+/** How far a posting is in the process (``lifeos.modules.jobsearch.decisions.stage_of``). */
+export type MapStage = MapPosting["stage"];
 
 export const mapQuery = (below: boolean) =>
   queryOptions({
     queryKey: ["jobsearch", "map", below],
-    queryFn: () => api<{ items: MapPosting[] }>(`/api/jobsearch/map${below ? "?below=true" : ""}`),
+    queryFn: () => unwrap(client.GET("/api/jobsearch/map", { params: { query: { below } } })),
     placeholderData: keepPreviousData,
   });
 

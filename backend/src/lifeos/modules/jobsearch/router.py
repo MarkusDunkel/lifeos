@@ -16,14 +16,14 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from lifeos.core.vault import write_atomic
-from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, stage_of
+from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, Stage, stage_of
 from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import ENTRY_COLUMNS, JobStore, _entry, priority, split_key
@@ -62,6 +62,214 @@ class DecisionRequest(BaseModel):
 
 class FindingRequest(BaseModel):
     status: str  # "accepted" | "dismissed" | "open"
+
+
+# -- response models -----------------------------------------------------------------------
+# Runs, decisions and matcher state are stored JSON. Records written by older versions may miss
+# fields, hence the defaults on those models.
+
+Verdict = Literal["apply", "maybe", "no"]
+
+
+class ImportRunOut(BaseModel):
+    """One pushed import as recorded by ``/import/finish``."""
+
+    at: str = ""
+    source: str = ""
+    started: str | None = None
+    listed: int = 0
+    new: int = 0
+    duplicates: int = 0
+    reposts: int = 0
+    failed: int = 0
+    complete: bool = False
+    pruned: int = 0
+    errors: list[str] = []
+
+
+class ImportStatusOut(BaseModel):
+    lastImport: ImportRunOut | None
+    doneToday: bool
+
+
+class ImportDiffOut(BaseModel):
+    """``unknown``: the ids whose posting the pool does not have yet."""
+
+    unknown: list[str]
+    known: int
+    gone: int
+    back: int
+
+
+class ImportStoredOut(BaseModel):
+    stored: int
+    added: int
+    duplicates: int
+    reposts: int
+
+
+class ImportFinishOut(BaseModel):
+    run: ImportRunOut
+    doneToday: bool
+
+
+class PoolCountsOut(BaseModel):
+    active: int
+    duplicates: int
+    reposts: int
+    gone: int
+
+
+class SourceCountsOut(BaseModel):
+    """How far the postings of one source are; all zero for a source without postings."""
+
+    listed: int = 0
+    fetched: int = 0
+    pending: int = 0
+    failed: int = 0
+    unscored: int = 0
+    gone: int = 0
+    total: int = 0
+
+
+class SourceRunOut(BaseModel):
+    at: str
+
+
+class SourceStatusOut(BaseModel):
+    """A job board: how its postings are collected and how far along they are."""
+
+    name: str
+    label: str
+    collect: Literal["server", "pc"] | None
+    steps: list[str]
+    installed: bool
+    counts: SourceCountsOut
+    lastRun: SourceRunOut | None
+
+
+class JobsearchStatusOut(BaseModel):
+    lastImport: ImportRunOut | None
+    doneToday: bool
+    counts: PoolCountsOut
+    runs: list[ImportRunOut]
+    sources: list[SourceStatusOut]
+
+
+class MatcherStatusOut(BaseModel):
+    """Today's assessments against the daily quotas; all zero while the matcher is not set up."""
+
+    configured: bool
+    dailyLimit: int = 0
+    dailyLimits: dict[str, int] = {}
+    manualLimit: int = 0
+    autoToday: int = 0
+    autoBySource: dict[str, int] = {}
+    samplesBySource: dict[str, int] = {}
+    screenedBySource: dict[str, int] = {}
+    screenLimits: dict[str, int] = {}
+    sampleSlots: int = 0
+    manualToday: int = 0
+    queued: int = 0
+
+
+class AssessQueuedOut(BaseModel):
+    queued: bool
+    position: int
+
+
+class DiagnosisOut(BaseModel):
+    """At which stage of the pipeline a posting got stuck."""
+
+    stage: str = ""
+    detail: str = ""
+
+
+class DecisionOut(BaseModel):
+    """The owner's answer to a posting (``decision`` null: withdrawn)."""
+
+    decision: Literal["yes", "no"] | None
+    reason: str = ""
+    origin: Literal["recommended", "missed"]
+    at: str
+    diagnosis: DiagnosisOut | None
+    verdict: Verdict | None
+
+
+class DecisionSavedOut(BaseModel):
+    decision: DecisionOut
+    queued: bool
+
+
+class FindingAnsweredOut(BaseModel):
+    id: str
+    status: Literal["accepted", "dismissed"]
+
+
+class MapPostingOut(BaseModel):
+    """A reachable posting for the map; ``lat``/``lon`` are null for remote ones."""
+
+    key: str
+    title: str
+    company: str
+    source: str
+    firstSeen: str | None
+    lat: float | None
+    lon: float | None
+    scenario: str | None
+    rank: float
+    minutes: float | None
+    fit: int
+    profile: str | None
+    stage: Stage
+    passed: bool
+
+
+class MapOut(BaseModel):
+    items: list[MapPostingOut]
+
+
+class ProfileRefOut(BaseModel):
+    slug: str
+    title: str
+
+
+class HomeOut(BaseModel):
+    label: str
+    lat: float
+    lon: float
+
+
+class ScenarioOut(BaseModel):
+    """A living scenario: where it holds, what to negotiate, and how the owner ranks it."""
+
+    key: str
+    label: str
+    kind: Literal["drive", "area", "remote"]
+    rank: float
+    area: str
+    condition: str
+    homeofficeDays: int
+    how: str
+
+
+class ScenarioReachOut(ScenarioOut):
+    """With the online postings the scenario holds and how many of them pass the prefilter."""
+
+    reach: int
+    passed: int
+
+
+class SourceRefOut(BaseModel):
+    name: str
+    label: str
+
+
+class FitOptionsOut(BaseModel):
+    profiles: list[ProfileRefOut]
+    homes: list[HomeOut]
+    scenarios: list[ScenarioReachOut]
+    sources: list[SourceRefOut]
 
 
 def build_router(
@@ -127,27 +335,29 @@ def build_router(
     # -- importer (PC) ------------------------------------------------------------
 
     @router.get("/import/status")
-    def import_status() -> dict:
-        return {"lastImport": _last_import(), "doneToday": _today_done()}
+    def import_status() -> ImportStatusOut:
+        return ImportStatusOut.model_validate(
+            {"lastImport": _last_import(), "doneToday": _today_done()}
+        )
 
     @router.post("/import/diff")
-    def import_diff(body: DiffRequest) -> dict:
+    def import_diff(body: DiffRequest) -> ImportDiffOut:
         source = _source(body.source)
         if any(not ID_PATTERN.match(i) for i in body.ids):
             raise HTTPException(400, "invalid posting id")
-        return store.diff(source, body.ids)
+        return ImportDiffOut.model_validate(store.diff(source, body.ids))
 
     @router.post("/import/postings")
-    def import_postings(body: PostingsRequest) -> dict:
-        return store.add(body.postings)
+    def import_postings(body: PostingsRequest) -> ImportStoredOut:
+        return ImportStoredOut.model_validate(store.add(body.postings))
 
     @router.post("/import/finish")
-    def import_finish(body: FinishRequest) -> dict:
+    def import_finish(body: FinishRequest) -> ImportFinishOut:
         _source(body.source)
         record = store.finish(body.model_dump())
         if fit is not None:
             fit.warm()
-        return {"run": record, "doneToday": _today_done()}
+        return ImportFinishOut.model_validate({"run": record, "doneToday": _today_done()})
 
     # -- web app ------------------------------------------------------------------
 
@@ -170,14 +380,14 @@ def build_router(
         return out
 
     @router.get("/status")
-    def status() -> dict:
-        return {
+    def status() -> JobsearchStatusOut:
+        return JobsearchStatusOut.model_validate({
             "lastImport": _last_import(),
             "doneToday": _today_done(),
             "counts": store.counts(),
             "runs": store.runs()[:10],
             "sources": _sources_status(),
-        }
+        })  # fmt: skip
 
     @router.get("/postings")
     def postings(
@@ -399,7 +609,7 @@ def build_router(
         }
 
     @router.post("/postings/{source}/{posting_id}/decision")
-    def decide(source: str, posting_id: str, body: DecisionRequest) -> dict:
+    def decide(source: str, posting_id: str, body: DecisionRequest) -> DecisionSavedOut:
         """The owner's answer. On a posting the AI recommended: yes or no. On any other
         posting only yes – "this would have fitted" –, which also asks the AI for an
         assessment and records at which stage the posting got stuck."""
@@ -436,7 +646,7 @@ def build_router(
         version = matcher.version() if matcher is not None else ""
         store.trace(key, "review", body.decision or "withdrawn", a.get("fit"),
                     f"{origin}: {body.reason}", version, at=saved["at"])  # fmt: skip
-        return {"decision": _decision(saved), "queued": queued}
+        return DecisionSavedOut.model_validate({"decision": _decision(saved), "queued": queued})
 
     # -- wishes the decisions suggest -----------------------------------------------
 
@@ -448,7 +658,7 @@ def build_router(
         ]
 
     @router.post("/findings/{finding_id}")
-    def finding(finding_id: str, body: FindingRequest) -> dict:
+    def finding(finding_id: str, body: FindingRequest) -> FindingAnsweredOut:
         """Accept a proposed wish (it is written into the wishes document) or dismiss it."""
         found = store.findings("wish").get(finding_id)
         if found is None:
@@ -466,7 +676,7 @@ def build_router(
             if decisions.committer:
                 decisions.committer([WISHES_FILE], f"jobs: wish – {found['text']}"[:120])
         store.save_finding(finding_id, "wish", body.status)
-        return {"id": finding_id, "status": body.status}
+        return FindingAnsweredOut(id=finding_id, status=body.status)
 
     # -- dashboard, matcher, options ----------------------------------------------------
 
@@ -490,24 +700,24 @@ def build_router(
         return cached
 
     @router.get("/matcher")
-    def matcher_status() -> dict:
+    def matcher_status() -> MatcherStatusOut:
         """Today's assessments against the daily quotas, and the queue."""
         if matcher is None:
-            return {"configured": False}
-        return matcher.status()
+            return MatcherStatusOut(configured=False)
+        return MatcherStatusOut.model_validate(matcher.status())
 
     @router.post("/postings/{source}/{posting_id}/assess")
-    def assess(source: str, posting_id: str) -> dict:
+    def assess(source: str, posting_id: str) -> AssessQueuedOut:
         """Queue a posting for the AI matcher (the worker assesses it within minutes)."""
         if matcher is None:
             raise HTTPException(503, "the AI matcher is not set up")
         key = _key(source, posting_id)
         if store.entry(key) is None:
             raise HTTPException(404, "posting not found")
-        return matcher.enqueue(key)
+        return AssessQueuedOut.model_validate(matcher.enqueue(key))
 
     @router.get("/map")
-    def postings_map(below: bool = False) -> dict:
+    def postings_map(below: bool = False) -> MapOut:
         """The reachable online postings for the map, one slim row each: where the posting
         is (the location its living scenario holds for; none for remote ones), its scenario
         and how far it is in the process (``stage``). Without ``below`` only postings that
@@ -542,15 +752,17 @@ def build_router(
                 "minutes": detail.get("minutes"), "fit": r["fit"] or 0,
                 "profile": r["fit_profile"], "stage": stage, "passed": passed,
             })  # fmt: skip
-        return {"items": items}
+        return MapOut.model_validate({"items": items})
 
     @router.get("/fit/options")
-    def fit_options() -> dict:
+    def fit_options() -> FitOptionsOut:
         """The active profiles, the homes, the living scenarios (with how many online
         postings each holds and how many of them pass the prefilter) and the sources."""
         names = [{"name": s["name"], "label": s["label"]} for s in _sources_status()]
         if fit is None:
-            return {"profiles": [], "homes": [], "scenarios": [], "sources": names}
+            return FitOptionsOut.model_validate(
+                {"profiles": [], "homes": [], "scenarios": [], "sources": names}
+            )
         counts: dict[str, dict[str, int]] = {}
         mark_of = _pass_marks()
         for r in store.rows(
@@ -561,13 +773,13 @@ def build_router(
                 c = counts.setdefault(key, {"reach": 0, "passed": 0})
                 c["reach"] += 1
                 c["passed"] += (r["fit"] or 0) >= mark
-        return {
+        return FitOptionsOut.model_validate({
             "profiles": fit.profiles(),
             "homes": [asdict(h) for h in fit.homes()],
             "scenarios": [s.public() | counts.get(s.key, {"reach": 0, "passed": 0})
                           for s in fit.scenarios()],
             "sources": names,
-        }  # fmt: skip
+        })  # fmt: skip
 
     @router.get("/postings/{source}/{posting_id}")
     def posting(source: str, posting_id: str) -> dict:

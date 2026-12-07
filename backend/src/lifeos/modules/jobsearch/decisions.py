@@ -23,7 +23,7 @@ import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from lifeos.core.locks import FileLock
 from lifeos.core.vault import KNOWLEDGE, STATE, Vault
@@ -39,7 +39,10 @@ MAX_REASON = 2000
 STAGES = ("application", "yes", "apply", "maybe", "prefiltered", "no")
 
 
-def stage_of(application: Any, decision: str | None, verdict: str | None) -> str:
+Stage = Literal["application", "yes", "apply", "maybe", "prefiltered", "no"]
+
+
+def stage_of(application: Any, decision: str | None, verdict: str | None) -> Stage:
     """Where a posting stands: an application is started, the owner said yes, the AI
     recommends it (apply) or is unsure (maybe), it only passed the prefilter – or it is out
     (the owner's no, else the AI's)."""
@@ -49,8 +52,10 @@ def stage_of(application: Any, decision: str | None, verdict: str | None) -> str
         return "yes"
     if decision == "no" or verdict == "no":
         return "no"
-    if verdict in ("apply", "maybe"):
-        return verdict
+    if verdict == "apply":
+        return "apply"
+    if verdict == "maybe":
+        return "maybe"
     return "prefiltered"
 
 

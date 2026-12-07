@@ -112,6 +112,24 @@
         "title": "ApplicationSheetOut",
         "type": "object"
       },
+      "AssessQueuedOut": {
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "queued",
+          "position"
+        ],
+        "title": "AssessQueuedOut",
+        "type": "object"
+      },
       "BacklinkOut": {
         "properties": {
           "path": {
@@ -782,6 +800,78 @@
         "title": "CreateRequest",
         "type": "object"
       },
+      "DecisionOut": {
+        "description": "The owner's answer to a posting (``decision`` null: withdrawn).",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "enum": [
+              "recommended",
+              "missed"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "decision",
+          "origin",
+          "at",
+          "diagnosis",
+          "verdict"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
       "DecisionRequest": {
         "properties": {
           "decision": {
@@ -806,6 +896,23 @@
           "decision"
         ],
         "title": "DecisionRequest",
+        "type": "object"
+      },
+      "DecisionSavedOut": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionOut"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decision",
+          "queued"
+        ],
+        "title": "DecisionSavedOut",
         "type": "object"
       },
       "DeviceCodeOut": {
@@ -835,6 +942,23 @@
           "expires_in"
         ],
         "title": "DeviceCodeOut",
+        "type": "object"
+      },
+      "DiagnosisOut": {
+        "description": "At which stage of the pipeline a posting got stuck.",
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "stage": {
+            "default": "",
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "title": "DiagnosisOut",
         "type": "object"
       },
       "DiffRequest": {
@@ -1012,6 +1136,28 @@
         "title": "FieldOut",
         "type": "object"
       },
+      "FindingAnsweredOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "FindingAnsweredOut",
+        "type": "object"
+      },
       "FinishRequest": {
         "properties": {
           "complete": {
@@ -1072,6 +1218,46 @@
           "source"
         ],
         "title": "FinishRequest",
+        "type": "object"
+      },
+      "FitOptionsOut": {
+        "properties": {
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/HomeOut"
+            },
+            "title": "Homes",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileRefOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioReachOut"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRefOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles",
+          "homes",
+          "scenarios",
+          "sources"
+        ],
+        "title": "FitOptionsOut",
         "type": "object"
       },
       "ForkRequest": {
@@ -1352,6 +1538,201 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HomeOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "lat",
+          "lon"
+        ],
+        "title": "HomeOut",
+        "type": "object"
+      },
+      "ImportDiffOut": {
+        "description": "``unknown``: the ids whose posting the pool does not have yet.",
+        "properties": {
+          "back": {
+            "title": "Back",
+            "type": "integer"
+          },
+          "gone": {
+            "title": "Gone",
+            "type": "integer"
+          },
+          "known": {
+            "title": "Known",
+            "type": "integer"
+          },
+          "unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "unknown",
+          "known",
+          "gone",
+          "back"
+        ],
+        "title": "ImportDiffOut",
+        "type": "object"
+      },
+      "ImportFinishOut": {
+        "properties": {
+          "doneToday": {
+            "title": "Donetoday",
+            "type": "boolean"
+          },
+          "run": {
+            "$ref": "#/components/schemas/ImportRunOut"
+          }
+        },
+        "required": [
+          "run",
+          "doneToday"
+        ],
+        "title": "ImportFinishOut",
+        "type": "object"
+      },
+      "ImportRunOut": {
+        "description": "One pushed import as recorded by ``/import/finish``.",
+        "properties": {
+          "at": {
+            "default": "",
+            "title": "At",
+            "type": "string"
+          },
+          "complete": {
+            "default": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "duplicates": {
+            "default": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "listed": {
+            "default": 0,
+            "title": "Listed",
+            "type": "integer"
+          },
+          "new": {
+            "default": 0,
+            "title": "New",
+            "type": "integer"
+          },
+          "pruned": {
+            "default": 0,
+            "title": "Pruned",
+            "type": "integer"
+          },
+          "reposts": {
+            "default": 0,
+            "title": "Reposts",
+            "type": "integer"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          }
+        },
+        "title": "ImportRunOut",
+        "type": "object"
+      },
+      "ImportStatusOut": {
+        "properties": {
+          "doneToday": {
+            "title": "Donetoday",
+            "type": "boolean"
+          },
+          "lastImport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lastImport",
+          "doneToday"
+        ],
+        "title": "ImportStatusOut",
+        "type": "object"
+      },
+      "ImportStoredOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "reposts": {
+            "title": "Reposts",
+            "type": "integer"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "added",
+          "duplicates",
+          "reposts"
+        ],
+        "title": "ImportStoredOut",
+        "type": "object"
+      },
       "InputsBody": {
         "properties": {
           "inputs": {
@@ -1366,6 +1747,50 @@
           "inputs"
         ],
         "title": "InputsBody",
+        "type": "object"
+      },
+      "JobsearchStatusOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PoolCountsOut"
+          },
+          "doneToday": {
+            "title": "Donetoday",
+            "type": "boolean"
+          },
+          "lastImport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceStatusOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lastImport",
+          "doneToday",
+          "counts",
+          "runs",
+          "sources"
+        ],
+        "title": "JobsearchStatusOut",
         "type": "object"
       },
       "JournalIn": {
@@ -1519,6 +1944,235 @@
           "text"
         ],
         "title": "ManualPosting",
+        "type": "object"
+      },
+      "MapOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MapPostingOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MapOut",
+        "type": "object"
+      },
+      "MapPostingOut": {
+        "description": "A reachable posting for the map; ``lat``/``lon`` are null for remote ones.",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstseen"
+          },
+          "fit": {
+            "title": "Fit",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "number"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "application",
+              "yes",
+              "apply",
+              "maybe",
+              "prefiltered",
+              "no"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "company",
+          "source",
+          "firstSeen",
+          "lat",
+          "lon",
+          "scenario",
+          "rank",
+          "minutes",
+          "fit",
+          "profile",
+          "stage",
+          "passed"
+        ],
+        "title": "MapPostingOut",
+        "type": "object"
+      },
+      "MatcherStatusOut": {
+        "description": "Today's assessments against the daily quotas; all zero while the matcher is not set up.",
+        "properties": {
+          "autoBySource": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Autobysource",
+            "type": "object"
+          },
+          "autoToday": {
+            "default": 0,
+            "title": "Autotoday",
+            "type": "integer"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "dailyLimit": {
+            "default": 0,
+            "title": "Dailylimit",
+            "type": "integer"
+          },
+          "dailyLimits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Dailylimits",
+            "type": "object"
+          },
+          "manualLimit": {
+            "default": 0,
+            "title": "Manuallimit",
+            "type": "integer"
+          },
+          "manualToday": {
+            "default": 0,
+            "title": "Manualtoday",
+            "type": "integer"
+          },
+          "queued": {
+            "default": 0,
+            "title": "Queued",
+            "type": "integer"
+          },
+          "sampleSlots": {
+            "default": 0,
+            "title": "Sampleslots",
+            "type": "integer"
+          },
+          "samplesBySource": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Samplesbysource",
+            "type": "object"
+          },
+          "screenLimits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Screenlimits",
+            "type": "object"
+          },
+          "screenedBySource": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Screenedbysource",
+            "type": "object"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "MatcherStatusOut",
         "type": "object"
       },
       "MaterialOut": {
@@ -2076,6 +2730,34 @@
         "title": "PcReport",
         "type": "object"
       },
+      "PoolCountsOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "gone": {
+            "title": "Gone",
+            "type": "integer"
+          },
+          "reposts": {
+            "title": "Reposts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "duplicates",
+          "reposts",
+          "gone"
+        ],
+        "title": "PoolCountsOut",
+        "type": "object"
+      },
       "Posting": {
         "properties": {
           "benefits": {
@@ -2338,6 +3020,24 @@
         "title": "PresentationsSyncReportOut",
         "type": "object"
       },
+      "ProfileRefOut": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "ProfileRefOut",
+        "type": "object"
+      },
       "ProgressOut": {
         "description": "Readiness of a subject, overall and per topic.",
         "properties": {
@@ -2530,6 +3230,70 @@
           "content"
         ],
         "title": "SaveRequest",
+        "type": "object"
+      },
+      "ScenarioReachOut": {
+        "description": "With the online postings the scenario holds and how many of them pass the prefilter.",
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "condition": {
+            "title": "Condition",
+            "type": "string"
+          },
+          "homeofficeDays": {
+            "title": "Homeofficedays",
+            "type": "integer"
+          },
+          "how": {
+            "title": "How",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "drive",
+              "area",
+              "remote"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "number"
+          },
+          "reach": {
+            "title": "Reach",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "rank",
+          "area",
+          "condition",
+          "homeofficeDays",
+          "how",
+          "reach",
+          "passed"
+        ],
+        "title": "ScenarioReachOut",
         "type": "object"
       },
       "SearchHitOut": {
@@ -2805,6 +3569,142 @@
           "used_by"
         ],
         "title": "SheetVersionOut",
+        "type": "object"
+      },
+      "SourceCountsOut": {
+        "description": "How far the postings of one source are; all zero for a source without postings.",
+        "properties": {
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "fetched": {
+            "default": 0,
+            "title": "Fetched",
+            "type": "integer"
+          },
+          "gone": {
+            "default": 0,
+            "title": "Gone",
+            "type": "integer"
+          },
+          "listed": {
+            "default": 0,
+            "title": "Listed",
+            "type": "integer"
+          },
+          "pending": {
+            "default": 0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "unscored": {
+            "default": 0,
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "title": "SourceCountsOut",
+        "type": "object"
+      },
+      "SourceRefOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "SourceRefOut",
+        "type": "object"
+      },
+      "SourceRunOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "SourceRunOut",
+        "type": "object"
+      },
+      "SourceStatusOut": {
+        "description": "A job board: how its postings are collected and how far along they are.",
+        "properties": {
+          "collect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "server",
+                  "pc"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SourceCountsOut"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "collect",
+          "steps",
+          "installed",
+          "counts",
+          "lastRun"
+        ],
+        "title": "SourceStatusOut",
         "type": "object"
       },
       "StartRequest": {
@@ -5002,9 +5902,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Finding Api Jobsearch Findings  Finding Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/FindingAnsweredOut"
                 }
               }
             },
@@ -5036,9 +5934,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Fit Options Api Jobsearch Fit Options Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/FitOptionsOut"
                 }
               }
             },
@@ -5069,9 +5965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Diff Api Jobsearch Import Diff Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ImportDiffOut"
                 }
               }
             },
@@ -5112,9 +6006,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Finish Api Jobsearch Import Finish Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ImportFinishOut"
                 }
               }
             },
@@ -5155,9 +6047,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Postings Api Jobsearch Import Postings Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ImportStoredOut"
                 }
               }
             },
@@ -5188,9 +6078,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Import Status Api Jobsearch Import Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ImportStatusOut"
                 }
               }
             },
@@ -5224,9 +6112,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Postings Map Api Jobsearch Map Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MapOut"
                 }
               }
             },
@@ -5258,9 +6144,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Matcher Status Api Jobsearch Matcher Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MatcherStatusOut"
                 }
               }
             },
@@ -5587,9 +6471,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Assess Api Jobsearch Postings  Source   Posting Id  Assess Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssessQueuedOut"
                 }
               }
             },
@@ -5651,9 +6533,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Decide Api Jobsearch Postings  Source   Posting Id  Decision Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DecisionSavedOut"
                 }
               }
             },
@@ -5708,9 +6588,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Jobsearch Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/JobsearchStatusOut"
                 }
               }
             },
