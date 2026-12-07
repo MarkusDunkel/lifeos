@@ -43,6 +43,7 @@ dev = [
     "httpx>=0.28",
     "ruff>=0.8",
     "basedpyright>=1.40.2",
+    "import-linter>=2.17",
 ]
 
 [build-system]
@@ -69,3 +70,42 @@ filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient"]
 include = ["src"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
+
+[tool.importlinter]
+# Architecture rules that hold today (see docs/guardrails.md). A rule of the target
+# architecture that does not hold yet is a ticket, never an exception here.
+root_package = "lifeos"
+
+[[tool.importlinter.contracts]]
+name = "Nothing imports the app entry point lifeos.main"
+type = "forbidden"
+source_modules = [
+    "lifeos.core",
+    "lifeos.connectors",
+    "lifeos.modules",
+    "lifeos.agents",
+    "lifeos.worker",
+    "lifeos.mcp_server",
+    "lifeos.cli",
+]
+forbidden_modules = ["lifeos.main"]
+
+[[tool.importlinter.contracts]]
+name = "Routers are entry points: no package imports a router (only lifeos.main mounts them)"
+type = "forbidden"
+source_modules = [
+    "lifeos.core",
+    "lifeos.connectors",
+    "lifeos.modules",
+    "lifeos.agents",
+    "lifeos.worker",
+    "lifeos.mcp_server",
+    "lifeos.cli",
+]
+forbidden_modules = ["lifeos.**.router"]
+
+[[tool.importlinter.contracts]]
+name = "Domain code does not import the worker, the MCP server or the CLI"
+type = "forbidden"
+source_modules = ["lifeos.core", "lifeos.connectors", "lifeos.modules", "lifeos.agents"]
+forbidden_modules = ["lifeos.worker", "lifeos.mcp_server", "lifeos.cli"]
