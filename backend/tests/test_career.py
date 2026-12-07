@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from lifeos.agents.comments import Texts
 from lifeos.agents.config import AgentDef
@@ -22,7 +24,7 @@ from lifeos.modules.career.profiles import (
     parse_overview,
     parse_profile,
 )
-from lifeos.modules.career.router import CareerService
+from lifeos.modules.career.router import CareerService, build_router
 from lifeos.modules.career.schema import DesignerOutput, LevelProposal, ProfileDraft, SkillLine
 
 PROFILE = """# Test Automation Engineer
@@ -296,6 +298,30 @@ def test_service_lists_profiles_and_refreshes_the_block(vault: Vault) -> None:
     commits: list[tuple[list[str], str]] = []
     service = CareerService(vault, committer=lambda paths, msg: commits.append((paths, msg)))
     data = service.overview()
-    assert data["items"][0]["name"] == "Playwright"
+    assert data.items[0].name == "Playwright"
     assert service.refresh() == {"written": True}
     assert commits and curriculum.BLOCK_START in vault.resolve(OVERVIEW_FILE).read_text("utf-8")
+
+
+def test_career_api_answers_in_the_contract_shape(vault: Vault) -> None:
+    app = FastAPI()
+    app.include_router(build_router(CareerService(vault)))
+    api = TestClient(app)
+    empty = api.get("/api/career/overview")
+    assert empty.status_code == 200
+    assert empty.json()["overviewExists"] is False and empty.json()["items"] == []
+    assert api.post("/api/career/curriculum/refresh").json() == {"written": False}
+    assert api.get("/api/career/reality").status_code == 503  # no job search
+
+    folder = vault.resolve(f"{PROFILES_DIR}/qa")
+    folder.mkdir(parents=True)
+    (folder / "Profile.md").write_text(PROFILE, encoding="utf-8")
+    vault.resolve(OVERVIEW_FILE).write_text(OVERVIEW, encoding="utf-8")
+    data = api.get("/api/career/overview").json()
+    assert set(data) == {"profilesDir", "overviewFile", "overviewExists", "profiles", "items",
+                         "warnings"}  # fmt: skip
+    item = data["items"][0]
+    assert item["name"] == "Playwright" and item["bucket"] in ("now", "soon", "later", "covered")
+    assert item["sources"][0]["share"] in ("core", "secondary", "edge")
+    assert data["profiles"][0]["status"] in ("active", "paused", "draft", "dropped")
+    assert api.post("/api/career/curriculum/refresh").json() == {"written": True}
