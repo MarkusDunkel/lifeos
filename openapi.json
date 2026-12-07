@@ -42,6 +42,275 @@
         "title": "AddressRequest",
         "type": "object"
       },
+      "AgentProcessOut": {
+        "description": "A process that calls the agent, with its schedule in plain words.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "label",
+          "trigger",
+          "enabled"
+        ],
+        "title": "AgentProcessOut",
+        "type": "object"
+      },
+      "AgentQuotaOut": {
+        "description": "An agent's processes, runs and tokens today, and its limits.",
+        "properties": {
+          "dailyLimit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dailylimit"
+          },
+          "exhausted": {
+            "title": "Exhausted",
+            "type": "boolean"
+          },
+          "lastCall": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastcall"
+          },
+          "lastJob": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastLog": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastlog"
+          },
+          "limits": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProcessOut"
+            },
+            "title": "Processes",
+            "type": "array"
+          },
+          "runsToday": {
+            "title": "Runstoday",
+            "type": "integer"
+          },
+          "tokens7d": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tokens7D",
+            "type": "array"
+          },
+          "tokensToday": {
+            "default": 0,
+            "title": "Tokenstoday",
+            "type": "integer"
+          },
+          "usdToday": {
+            "default": 0.0,
+            "title": "Usdtoday",
+            "type": "number"
+          }
+        },
+        "required": [
+          "processes",
+          "runsToday",
+          "dailyLimit",
+          "exhausted",
+          "tokensToday",
+          "usdToday",
+          "tokens7d",
+          "lastCall",
+          "lastJob",
+          "lastLog",
+          "note",
+          "limits"
+        ],
+        "title": "AgentQuotaOut",
+        "type": "object"
+      },
+      "AgentSummaryOut": {
+        "properties": {
+          "billing": {
+            "enum": [
+              "api",
+              "subscription"
+            ],
+            "title": "Billing",
+            "type": "string"
+          },
+          "board": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Board"
+          },
+          "boardTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boardtitle"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentQuotaOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "board",
+          "boardTitle",
+          "model",
+          "billing",
+          "runner",
+          "path",
+          "revision",
+          "quota"
+        ],
+        "title": "AgentSummaryOut",
+        "type": "object"
+      },
+      "AgentsOverviewOut": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSummaryOut"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "billingOptions": {
+            "items": {
+              "enum": [
+                "api",
+                "subscription"
+              ],
+              "type": "string"
+            },
+            "title": "Billingoptions",
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents",
+          "billingOptions",
+          "errors"
+        ],
+        "title": "AgentsOverviewOut",
+        "type": "object"
+      },
       "ApplicationAddressOut": {
         "description": "Which sender address the documents of an application carry.",
         "properties": {
@@ -3076,6 +3345,37 @@
           }
         },
         "title": "JournalIn",
+        "type": "object"
+      },
+      "LastJobOut": {
+        "description": "The newest run of the worker job the agent works in: often only a check for work.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "at",
+          "status",
+          "message"
+        ],
+        "title": "LastJobOut",
         "type": "object"
       },
       "LearnCountsOut": {
@@ -8721,9 +9021,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Overview Api Agents Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgentsOverviewOut"
                 }
               }
             },
@@ -8765,9 +9063,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Billing Api Agents  Name  Billing Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgentSummaryOut"
                 }
               }
             },

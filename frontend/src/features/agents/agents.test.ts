@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { type AgentQuota, type AgentSummary, onBoard, sparkBars, totals } from "./api";
 
 const quota = (extra: Partial<AgentQuota>): AgentQuota => ({
-  processes: [], runsToday: 0, dailyLimit: null, exhausted: false, tokensToday: 0, usdToday: 0, note: "", limits: [], ...extra,
+  processes: [], runsToday: 0, dailyLimit: null, exhausted: false, tokensToday: 0, usdToday: 0, tokens7d: [], lastCall: null, lastJob: null, lastLog: null, note: "", limits: [], ...extra,
 });
 const agent = (name: string, extra: Partial<AgentSummary> = {}): AgentSummary => ({
-  name, title: name, board: null, boardTitle: null, model: "m", billing: "api", path: `agents/${name}.md`, revision: null, quota: null, ...extra,
+  name, title: name, board: null, boardTitle: null, model: "m", billing: "api", runner: "workflow", path: `agents/${name}.md`, revision: null, quota: null, ...extra,
 });
 
 describe("agents page", () => {
@@ -18,11 +18,9 @@ describe("agents page", () => {
     expect(sum).toEqual({ tokens: 1250, usd: 0.5, runs: 3, exhausted: 1 });
   });
 
-  it("groups by the runner, or by the board for older servers", () => {
+  it("groups by the runner, not by the board", () => {
     expect(onBoard(agent("a", { runner: "workflow" }))).toBe(true);
     expect(onBoard(agent("b", { runner: "job", board: "tasks" }))).toBe(false);
-    expect(onBoard(agent("c", { board: "tasks" }))).toBe(true);
-    expect(onBoard(agent("d"))).toBe(false);
   });
 
   it("scales the small chart to its largest day", () => {

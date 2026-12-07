@@ -102,3 +102,12 @@ def test_unchanged_billing_writes_nothing(client, vault_root: Path) -> None:
 
 def test_agents_api_needs_login(anon) -> None:
     assert anon.get("/api/agents").status_code == 401
+
+
+def test_quota_in_the_answer_names_every_field() -> None:
+    from lifeos.agents.router import AgentQuotaOut
+
+    bare = {"processes": [], "runsToday": 0, "dailyLimit": None, "exhausted": False}
+    out = AgentQuotaOut.model_validate(bare).model_dump()
+    assert out["tokens7d"] == [] and out["lastJob"] is None and out["note"] == ""
+    assert out["lastCall"] is None and out["lastLog"] is None and out["limits"] == []
