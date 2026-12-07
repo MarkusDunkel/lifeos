@@ -1,54 +1,24 @@
 import { queryOptions } from "@tanstack/react-query";
+import { client, type Schemas, unwrap } from "../../api/client";
 import { api } from "../../lib/api";
 
-export type CalendarInput = { id: string; label: string };
-
-export type CalendarSyncReport = {
-  at: string;
-  inputs: number;
-  events: number;
-  created: number;
-  updated: number;
-  deleted: number;
-  manual: number;
-  errors: string[];
-};
-
-export type CalendarStatus = {
-  configured: boolean;
-  missing: string[];
-  connected: boolean;
-  account: string | null;
-  target: string | null;
-  inputs: CalendarInput[];
-  last: CalendarSyncReport | null;
-};
-
-export type GoogleCalendar = {
-  id: string;
-  name: string;
-  primary: boolean;
-  color: string | null;
-  input: boolean;
-  label: string | null;
-  target: boolean;
-};
+export type CalendarInput = Schemas["CalendarInputOut"];
 
 export const calendarStatusQuery = queryOptions({
   queryKey: ["calendar", "status"],
-  queryFn: () => api<CalendarStatus>("/api/calendar/status"),
+  queryFn: () => unwrap(client.GET("/api/calendar/status")),
 });
 
 export const googleCalendarsQuery = queryOptions({
   queryKey: ["calendar", "calendars"],
-  queryFn: () => api<GoogleCalendar[]>("/api/calendar/calendars"),
+  queryFn: () => unwrap(client.GET("/api/calendar/calendars")),
 });
 
-export const connectGoogle = () => api<{ url: string }>("/api/calendar/google/connect", { method: "POST" });
-export const disconnectGoogle = () => api("/api/calendar/google/disconnect", { method: "POST" });
-export const syncCalendars = () => api<CalendarSyncReport>("/api/calendar/sync", { method: "POST" });
+export const connectGoogle = () => unwrap(client.POST("/api/calendar/google/connect"));
+export const disconnectGoogle = () => unwrap(client.POST("/api/calendar/google/disconnect"));
+export const syncCalendars = () => unwrap(client.POST("/api/calendar/sync"));
 export const saveInputs = (inputs: CalendarInput[]) =>
-  api("/api/calendar/inputs", { method: "PUT", json: { inputs } });
+  unwrap(client.PUT("/api/calendar/inputs", { body: { inputs } }));
 
 // -- planning -----------------------------------------------------------------------------
 

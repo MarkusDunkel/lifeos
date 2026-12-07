@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 from lifeos.connectors.google.auth import GoogleAuth, GoogleError
 from lifeos.connectors.google.sync import CalendarSync
@@ -23,6 +23,117 @@ class CalendarInput(BaseModel):
 
 class InputsBody(BaseModel):
     inputs: list[CalendarInput]
+
+
+def _text(value: object) -> object:
+    """Hand-edited front matter and stored events can hold numbers or dates where text is meant."""
+    return value if value is None or isinstance(value, str) else str(value)
+
+
+Text = Annotated[str, BeforeValidator(_text)]
+
+
+class CalendarInputOut(BaseModel):
+    id: str
+    label: str
+
+
+class ThreadTextsOut(BaseModel):
+    """Wording of the day threads (``thread:`` in Calendars.md, else the defaults)."""
+
+    title: str
+    separator: str
+    hint: str
+
+
+class CalendarConfigOut(BaseModel):
+    target: Text | None
+    inputs: list[CalendarInputOut]
+    thread: ThreadTextsOut
+
+
+class CalendarSyncReportOut(BaseModel):
+    """What a sync did. Reports stored by older versions may miss fields, hence the defaults."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    at: str = ""
+    inputs: int = 0
+    events: int = 0
+    created: int = 0
+    updated: int = 0
+    deleted: int = 0
+    manual: int = 0
+    errors: list[str] = []
+
+
+class CalendarStatusOut(CalendarConfigOut):
+    configured: bool
+    missing: list[str]
+    connected: bool
+    account: str | None
+    last: CalendarSyncReportOut | None
+
+
+class GoogleConnectOut(BaseModel):
+    url: str
+
+
+class GoogleDisconnectOut(BaseModel):
+    status: Literal["disconnected"]
+
+
+class GoogleCalendarOut(BaseModel):
+    id: str
+    name: str
+    primary: bool
+    color: str | None
+    input: bool
+    label: str | None
+    target: bool
+
+
+class CalendarEventOut(BaseModel):
+    """One collected event. Stores written by older versions may miss fields, hence the defaults."""
+
+    key: str = ""
+    id: str = ""
+    calendar_id: str = ""
+    calendar: str = ""
+    title: str = ""
+    start: Text = ""
+    end: Text = ""
+    all_day: bool = False
+    busy: bool = True
+    location: str = ""
+    description: str = ""
+    kind: str = ""
+    lifeos_id: str = ""
+    hash: str = ""
+
+
+class CalendarThreadOut(BaseModel):
+    date: str
+    id: str = ""
+    owner: str = ""
+    planner: str = ""
+
+
+class CalendarWindowOut(BaseModel):
+    start: str
+    end: str
+
+
+class CalendarStoreOut(BaseModel):
+    """The local copy of the last sync; before the first sync everything is empty."""
+
+    synced_at: str | None = None
+    window: CalendarWindowOut | None = None
+    target: Text | None = None
+    events: list[CalendarEventOut] = []
+    manual: list[CalendarEventOut] = []
+    plans: list[CalendarEventOut] = []
+    threads: list[CalendarThreadOut] = []
 
 
 def build_router(
@@ -41,19 +152,21 @@ def build_router(
         return base + CALLBACK
 
     @router.get("/status")
-    def status() -> dict:
-        return {
-            "configured": not missing,
-            "missing": missing,
-            "connected": auth is not None and auth.connected,
-            "account": auth.account() if auth else None,
-            **sync.config(),
-            "last": sync.last_report(),
-        }
+    def status() -> CalendarStatusOut:
+        return CalendarStatusOut.model_validate(
+            {
+                "configured": not missing,
+                "missing": missing,
+                "connected": auth is not None and auth.connected,
+                "account": auth.account() if auth else None,
+                **sync.config(),
+                "last": sync.last_report(),
+            }
+        )
 
     @router.post("/google/connect")
-    def connect(request: Request) -> dict:
-        return {"url": _auth().authorize_url(_redirect_uri(request))}
+    def connect(request: Request) -> GoogleConnectOut:
+        return GoogleConnectOut(url=_auth().authorize_url(_redirect_uri(request)))
 
     @router.get(CALLBACK.removeprefix("/api/calendar"), include_in_schema=False)
     def callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
@@ -70,26 +183,28 @@ def build_router(
         return RedirectResponse(f"{RETURN_TO}?{urlencode(query)}", status_code=303)
 
     @router.post("/google/disconnect")
-    def disconnect() -> dict:
+    def disconnect() -> GoogleDisconnectOut:
         _auth().disconnect()
-        return {"status": "disconnected"}
+        return GoogleDisconnectOut(status="disconnected")
 
     @router.get("/calendars")
-    def calendars() -> list[dict]:
+    def calendars() -> list[GoogleCalendarOut]:
         _auth()
-        return sync.calendars()
+        return [GoogleCalendarOut.model_validate(c) for c in sync.calendars()]
 
     @router.put("/inputs")
-    def set_inputs(body: InputsBody) -> dict:
-        return sync.set_inputs([i.model_dump() for i in body.inputs])
+    def set_inputs(body: InputsBody) -> CalendarConfigOut:
+        return CalendarConfigOut.model_validate(
+            sync.set_inputs([i.model_dump() for i in body.inputs])
+        )
 
     @router.post("/sync")
-    def run_sync() -> dict:
+    def run_sync() -> CalendarSyncReportOut:
         _auth()
-        return asdict(sync.sync())
+        return CalendarSyncReportOut.model_validate(sync.sync())
 
     @router.get("/events")
-    def events() -> dict:
-        return sync.store()
+    def events() -> CalendarStoreOut:
+        return CalendarStoreOut.model_validate(sync.store())
 
     return router

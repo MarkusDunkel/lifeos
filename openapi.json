@@ -325,6 +325,115 @@
         "title": "BlockEdit",
         "type": "object"
       },
+      "CalendarConfigOut": {
+        "properties": {
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ThreadTextsOut"
+          }
+        },
+        "required": [
+          "target",
+          "inputs",
+          "thread"
+        ],
+        "title": "CalendarConfigOut",
+        "type": "object"
+      },
+      "CalendarEventOut": {
+        "description": "One collected event. Stores written by older versions may miss fields, hence the defaults.",
+        "properties": {
+          "all_day": {
+            "default": false,
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "busy": {
+            "default": true,
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "calendar": {
+            "default": "",
+            "title": "Calendar",
+            "type": "string"
+          },
+          "calendar_id": {
+            "default": "",
+            "title": "Calendar Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "end": {
+            "default": "",
+            "title": "End",
+            "type": "string"
+          },
+          "hash": {
+            "default": "",
+            "title": "Hash",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "default": "",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lifeos_id": {
+            "default": "",
+            "title": "Lifeos Id",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "title": "Location",
+            "type": "string"
+          },
+          "start": {
+            "default": "",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "CalendarEventOut",
+        "type": "object"
+      },
       "CalendarInput": {
         "properties": {
           "id": {
@@ -341,6 +450,264 @@
           "id"
         ],
         "title": "CalendarInput",
+        "type": "object"
+      },
+      "CalendarInputOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "CalendarInputOut",
+        "type": "object"
+      },
+      "CalendarStatusOut": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarInputOut"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarSyncReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ThreadTextsOut"
+          }
+        },
+        "required": [
+          "target",
+          "inputs",
+          "thread",
+          "configured",
+          "missing",
+          "connected",
+          "account",
+          "last"
+        ],
+        "title": "CalendarStatusOut",
+        "type": "object"
+      },
+      "CalendarStoreOut": {
+        "description": "The local copy of the last sync; before the first sync everything is empty.",
+        "properties": {
+          "events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "manual": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventOut"
+            },
+            "title": "Manual",
+            "type": "array"
+          },
+          "plans": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventOut"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "threads": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CalendarThreadOut"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "CalendarStoreOut",
+        "type": "object"
+      },
+      "CalendarSyncReportOut": {
+        "description": "What a sync did. Reports stored by older versions may miss fields, hence the defaults.",
+        "properties": {
+          "at": {
+            "default": "",
+            "title": "At",
+            "type": "string"
+          },
+          "created": {
+            "default": 0,
+            "title": "Created",
+            "type": "integer"
+          },
+          "deleted": {
+            "default": 0,
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "events": {
+            "default": 0,
+            "title": "Events",
+            "type": "integer"
+          },
+          "inputs": {
+            "default": 0,
+            "title": "Inputs",
+            "type": "integer"
+          },
+          "manual": {
+            "default": 0,
+            "title": "Manual",
+            "type": "integer"
+          },
+          "updated": {
+            "default": 0,
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "title": "CalendarSyncReportOut",
+        "type": "object"
+      },
+      "CalendarThreadOut": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "planner": {
+            "default": "",
+            "title": "Planner",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "CalendarThreadOut",
+        "type": "object"
+      },
+      "CalendarWindowOut": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "CalendarWindowOut",
         "type": "object"
       },
       "ConnectPollOut": {
@@ -809,6 +1176,90 @@
           "goals"
         ],
         "title": "GoalsIn",
+        "type": "object"
+      },
+      "GoogleCalendarOut": {
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "title": "Input",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "primary",
+          "color",
+          "input",
+          "label",
+          "target"
+        ],
+        "title": "GoogleCalendarOut",
+        "type": "object"
+      },
+      "GoogleConnectOut": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "GoogleConnectOut",
+        "type": "object"
+      },
+      "GoogleDisconnectOut": {
+        "properties": {
+          "status": {
+            "const": "disconnected",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "GoogleDisconnectOut",
         "type": "object"
       },
       "GradeBody": {
@@ -2837,6 +3288,30 @@
         "title": "SubjectSummaryOut",
         "type": "object"
       },
+      "ThreadTextsOut": {
+        "description": "Wording of the day threads (``thread:`` in Calendars.md, else the defaults).",
+        "properties": {
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "separator": {
+            "title": "Separator",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "separator",
+          "hint"
+        ],
+        "title": "ThreadTextsOut",
+        "type": "object"
+      },
       "TopicProgressOut": {
         "properties": {
           "cards": {
@@ -3870,8 +4345,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/GoogleCalendarOut"
                   },
                   "title": "Response Calendars Api Calendar Calendars Get",
                   "type": "array"
@@ -3895,9 +4369,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Events Api Calendar Events Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CalendarStoreOut"
                 }
               }
             },
@@ -3918,9 +4390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Connect Api Calendar Google Connect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GoogleConnectOut"
                 }
               }
             },
@@ -3941,9 +4411,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Disconnect Api Calendar Google Disconnect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GoogleDisconnectOut"
                 }
               }
             },
@@ -3974,9 +4442,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Inputs Api Calendar Inputs Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CalendarConfigOut"
                 }
               }
             },
@@ -4007,9 +4473,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Calendar Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CalendarStatusOut"
                 }
               }
             },
@@ -4030,9 +4494,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Sync Api Calendar Sync Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CalendarSyncReportOut"
                 }
               }
             },
