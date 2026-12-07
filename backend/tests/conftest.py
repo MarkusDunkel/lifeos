@@ -15,10 +15,11 @@ PASSWORD = "correct horse battery staple"
 
 @pytest.fixture(autouse=True)
 def _no_lifeos_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests see only the settings they create: LIFEOS_* variables and CLAUDE_CONFIG_DIR of
-    the shell they run in (e.g. inside the worker container) must not change their result."""
+    """Tests see only the settings they create: LIFEOS_* variables, FACTORY_PREVIEW and
+    CLAUDE_CONFIG_DIR of the shell they run in (e.g. inside the worker container) must not
+    change their result."""
     for name in list(os.environ):
-        if name.startswith(("LIFEOS_", "CLAUDE_CONFIG_DIR")):
+        if name.startswith(("LIFEOS_", "CLAUDE_CONFIG_DIR", "FACTORY_PREVIEW")):
             monkeypatch.delenv(name)
 
 

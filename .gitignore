@@ -14,6 +14,7 @@ frontend/dist/
 .env.*
 !docker/env.example
 vault/
+!seed/vault/
 deploy/
 
 # Editors / OS
