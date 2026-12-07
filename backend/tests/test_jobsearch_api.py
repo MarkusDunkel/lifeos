@@ -138,3 +138,65 @@ def test_run_import_end_to_end(machine: TestClient, browser: TestClient) -> None
     items = browser.get("/api/jobsearch/postings").json()["items"]
     assert {row["id"] for row in items} == {ID1, ID2}
     assert browser.get("/api/jobsearch/status").json()["doneToday"] is True
+
+
+# -- API contract ---------------------------------------------------------------------------
+
+
+def test_status_names_every_field_also_for_an_empty_pool(browser: TestClient) -> None:
+    status = browser.get("/api/jobsearch/status").json()
+    assert status["lastImport"] is None and status["runs"] == []
+    assert status["counts"] == {"active": 0, "duplicates": 0, "reposts": 0, "gone": 0}
+    devjobs = next(s for s in status["sources"] if s["name"] == "devjobs")
+    assert set(devjobs) == {"name", "label", "collect", "steps", "installed", "counts", "lastRun"}
+    assert devjobs["counts"]["total"] == 0 and devjobs["lastRun"] is None
+
+
+def test_import_answers_keep_their_fields(machine: TestClient) -> None:
+    diff = machine.post("/api/jobsearch/import/diff", json={"source": "devjobs", "ids": [ID1]})
+    assert diff.json() == {"unknown": [ID1], "known": 0, "gone": 0, "back": 0}
+    stored = machine.post("/api/jobsearch/import/postings", json={"postings": [posting(ID1)]})
+    assert stored.json() == {"stored": 1, "added": 1, "duplicates": 0, "reposts": 0}
+    run = machine.post("/api/jobsearch/import/finish", json={"source": "devjobs", "new": 1}).json()
+    assert run["run"]["source"] == "devjobs" and run["run"]["new"] == 1 and run["run"]["at"]
+    assert run["run"]["complete"] is True and run["run"]["pruned"] == 0
+    assert machine.get("/api/jobsearch/import/status").json()["lastImport"] == run["run"]
+
+
+def test_status_reads_a_run_recorded_by_an_older_version(tmp_path: Path) -> None:
+    from fastapi import FastAPI
+
+    from lifeos.core.vault import Vault
+    from lifeos.modules.jobsearch.router import build_router
+    from lifeos.modules.jobsearch.store import JobStore
+
+    store = JobStore(Vault(tmp_path))
+    store.add_run("devjobs", "import", {"at": "2026-01-01T00:00:00+00:00", "listed": 3})
+    app = FastAPI()
+    app.include_router(build_router(store, "UTC"))
+    client = TestClient(app)
+    last = client.get("/api/jobsearch/status").json()["lastImport"]
+    assert last["listed"] == 3 and last["errors"] == [] and last["complete"] is False
+    # without profiles and without the AI matcher the pages still get complete answers
+    assert client.get("/api/jobsearch/matcher").json()["configured"] is False
+    assert client.get("/api/jobsearch/matcher").json()["dailyLimits"] == {}
+    options = client.get("/api/jobsearch/fit/options").json()
+    assert options["profiles"] == [] and options["scenarios"] == []
+    assert {"name": "devjobs", "label": "devjobs.at"} in options["sources"]
+    assert client.get("/api/jobsearch/map").json() == {"items": []}
+
+
+def test_the_contract_names_the_answers_of_the_job_pages(browser: TestClient) -> None:
+    paths = browser.get("/openapi.json").json()["paths"]
+
+    def answer(path: str, method: str = "get") -> str:
+        schema = paths[path][method]["responses"]["200"]["content"]["application/json"]["schema"]
+        return schema["$ref"].rsplit("/", 1)[-1]
+
+    assert answer("/api/jobsearch/status") == "JobsearchStatusOut"
+    assert answer("/api/jobsearch/matcher") == "MatcherStatusOut"
+    assert answer("/api/jobsearch/map") == "MapOut"
+    assert answer("/api/jobsearch/fit/options") == "FitOptionsOut"
+    assert answer("/api/jobsearch/postings/{source}/{posting_id}/decision", "post") == (
+        "DecisionSavedOut"
+    )

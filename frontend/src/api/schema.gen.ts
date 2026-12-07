@@ -1972,6 +1972,13 @@ export interface components {
             /** Sheet */
             sheet: string;
         };
+        /** AssessQueuedOut */
+        AssessQueuedOut: {
+            /** Position */
+            position: number;
+            /** Queued */
+            queued: boolean;
+        };
         /** BacklinkOut */
         BacklinkOut: {
             /** Path */
@@ -2285,6 +2292,29 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * DecisionOut
+         * @description The owner's answer to a posting (``decision`` null: withdrawn).
+         */
+        DecisionOut: {
+            /** At */
+            at: string;
+            /** Decision */
+            decision: ("yes" | "no") | null;
+            diagnosis: components["schemas"]["DiagnosisOut"] | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "recommended" | "missed";
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Verdict */
+            verdict: ("apply" | "maybe" | "no") | null;
+        };
         /** DecisionRequest */
         DecisionRequest: {
             /** Decision */
@@ -2294,6 +2324,12 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** DecisionSavedOut */
+        DecisionSavedOut: {
+            decision: components["schemas"]["DecisionOut"];
+            /** Queued */
+            queued: boolean;
         };
         /**
          * DeviceCodeOut
@@ -2308,6 +2344,22 @@ export interface components {
             user_code: string;
             /** Verification Uri */
             verification_uri: string;
+        };
+        /**
+         * DiagnosisOut
+         * @description At which stage of the pipeline a posting got stuck.
+         */
+        DiagnosisOut: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Stage
+             * @default
+             */
+            stage: string;
         };
         /** DiffRequest */
         DiffRequest: {
@@ -2379,6 +2431,16 @@ export interface components {
             /** Readonly */
             readonly: boolean;
         };
+        /** FindingAnsweredOut */
+        FindingAnsweredOut: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "accepted" | "dismissed";
+        };
         /** FinishRequest */
         FinishRequest: {
             /**
@@ -2417,6 +2479,17 @@ export interface components {
             source: string;
             /** Started */
             started?: string | null;
+        };
+        /** FitOptionsOut */
+        FitOptionsOut: {
+            /** Homes */
+            homes: components["schemas"]["HomeOut"][];
+            /** Profiles */
+            profiles: components["schemas"]["ProfileRefOut"][];
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioReachOut"][];
+            /** Sources */
+            sources: components["schemas"]["SourceRefOut"][];
         };
         /** ForkRequest */
         ForkRequest: {
@@ -2532,10 +2605,125 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HomeOut */
+        HomeOut: {
+            /** Label */
+            label: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+        };
+        /**
+         * ImportDiffOut
+         * @description ``unknown``: the ids whose posting the pool does not have yet.
+         */
+        ImportDiffOut: {
+            /** Back */
+            back: number;
+            /** Gone */
+            gone: number;
+            /** Known */
+            known: number;
+            /** Unknown */
+            unknown: string[];
+        };
+        /** ImportFinishOut */
+        ImportFinishOut: {
+            /** Donetoday */
+            doneToday: boolean;
+            run: components["schemas"]["ImportRunOut"];
+        };
+        /**
+         * ImportRunOut
+         * @description One pushed import as recorded by ``/import/finish``.
+         */
+        ImportRunOut: {
+            /**
+             * At
+             * @default
+             */
+            at: string;
+            /**
+             * Complete
+             * @default false
+             */
+            complete: boolean;
+            /**
+             * Duplicates
+             * @default 0
+             */
+            duplicates: number;
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Listed
+             * @default 0
+             */
+            listed: number;
+            /**
+             * New
+             * @default 0
+             */
+            new: number;
+            /**
+             * Pruned
+             * @default 0
+             */
+            pruned: number;
+            /**
+             * Reposts
+             * @default 0
+             */
+            reposts: number;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Started */
+            started?: string | null;
+        };
+        /** ImportStatusOut */
+        ImportStatusOut: {
+            /** Donetoday */
+            doneToday: boolean;
+            lastImport: components["schemas"]["ImportRunOut"] | null;
+        };
+        /** ImportStoredOut */
+        ImportStoredOut: {
+            /** Added */
+            added: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Reposts */
+            reposts: number;
+            /** Stored */
+            stored: number;
+        };
         /** InputsBody */
         InputsBody: {
             /** Inputs */
             inputs: components["schemas"]["CalendarInput"][];
+        };
+        /** JobsearchStatusOut */
+        JobsearchStatusOut: {
+            counts: components["schemas"]["PoolCountsOut"];
+            /** Donetoday */
+            doneToday: boolean;
+            lastImport: components["schemas"]["ImportRunOut"] | null;
+            /** Runs */
+            runs: components["schemas"]["ImportRunOut"][];
+            /** Sources */
+            sources: components["schemas"]["SourceStatusOut"][];
         };
         /** JournalIn */
         JournalIn: {
@@ -2609,6 +2797,121 @@ export interface components {
              * @default
              */
             url: string;
+        };
+        /** MapOut */
+        MapOut: {
+            /** Items */
+            items: components["schemas"]["MapPostingOut"][];
+        };
+        /**
+         * MapPostingOut
+         * @description A reachable posting for the map; ``lat``/``lon`` are null for remote ones.
+         */
+        MapPostingOut: {
+            /** Company */
+            company: string;
+            /** Firstseen */
+            firstSeen: string | null;
+            /** Fit */
+            fit: number;
+            /** Key */
+            key: string;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
+            /** Minutes */
+            minutes: number | null;
+            /** Passed */
+            passed: boolean;
+            /** Profile */
+            profile: string | null;
+            /** Rank */
+            rank: number;
+            /** Scenario */
+            scenario: string | null;
+            /** Source */
+            source: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "application" | "yes" | "apply" | "maybe" | "prefiltered" | "no";
+            /** Title */
+            title: string;
+        };
+        /**
+         * MatcherStatusOut
+         * @description Today's assessments against the daily quotas; all zero while the matcher is not set up.
+         */
+        MatcherStatusOut: {
+            /**
+             * Autobysource
+             * @default {}
+             */
+            autoBySource: {
+                [key: string]: number;
+            };
+            /**
+             * Autotoday
+             * @default 0
+             */
+            autoToday: number;
+            /** Configured */
+            configured: boolean;
+            /**
+             * Dailylimit
+             * @default 0
+             */
+            dailyLimit: number;
+            /**
+             * Dailylimits
+             * @default {}
+             */
+            dailyLimits: {
+                [key: string]: number;
+            };
+            /**
+             * Manuallimit
+             * @default 0
+             */
+            manualLimit: number;
+            /**
+             * Manualtoday
+             * @default 0
+             */
+            manualToday: number;
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Sampleslots
+             * @default 0
+             */
+            sampleSlots: number;
+            /**
+             * Samplesbysource
+             * @default {}
+             */
+            samplesBySource: {
+                [key: string]: number;
+            };
+            /**
+             * Screenlimits
+             * @default {}
+             */
+            screenLimits: {
+                [key: string]: number;
+            };
+            /**
+             * Screenedbysource
+             * @default {}
+             */
+            screenedBySource: {
+                [key: string]: number;
+            };
         };
         /**
          * MaterialOut
@@ -2817,6 +3120,17 @@ export interface components {
             /** Version */
             version?: string | null;
         };
+        /** PoolCountsOut */
+        PoolCountsOut: {
+            /** Active */
+            active: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Gone */
+            gone: number;
+            /** Reposts */
+            reposts: number;
+        };
         /** Posting */
         Posting: {
             /** Benefits */
@@ -2928,6 +3242,13 @@ export interface components {
              */
             updated: string[];
         };
+        /** ProfileRefOut */
+        ProfileRefOut: {
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
         /**
          * ProgressOut
          * @description Readiness of a subject, overall and per topic.
@@ -3007,6 +3328,35 @@ export interface components {
             path: string;
             /** Revision */
             revision?: string | null;
+        };
+        /**
+         * ScenarioReachOut
+         * @description With the online postings the scenario holds and how many of them pass the prefilter.
+         */
+        ScenarioReachOut: {
+            /** Area */
+            area: string;
+            /** Condition */
+            condition: string;
+            /** Homeofficedays */
+            homeofficeDays: number;
+            /** How */
+            how: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "drive" | "area" | "remote";
+            /** Label */
+            label: string;
+            /** Passed */
+            passed: number;
+            /** Rank */
+            rank: number;
+            /** Reach */
+            reach: number;
         };
         /** SearchHitOut */
         SearchHitOut: {
@@ -3113,6 +3463,77 @@ export interface components {
             sha: string;
             /** Used By */
             used_by: components["schemas"]["SheetUseOut"][];
+        };
+        /**
+         * SourceCountsOut
+         * @description How far the postings of one source are; all zero for a source without postings.
+         */
+        SourceCountsOut: {
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Fetched
+             * @default 0
+             */
+            fetched: number;
+            /**
+             * Gone
+             * @default 0
+             */
+            gone: number;
+            /**
+             * Listed
+             * @default 0
+             */
+            listed: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Unscored
+             * @default 0
+             */
+            unscored: number;
+        };
+        /** SourceRefOut */
+        SourceRefOut: {
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
+        /** SourceRunOut */
+        SourceRunOut: {
+            /** At */
+            at: string;
+        };
+        /**
+         * SourceStatusOut
+         * @description A job board: how its postings are collected and how far along they are.
+         */
+        SourceStatusOut: {
+            /** Collect */
+            collect: ("server" | "pc") | null;
+            counts: components["schemas"]["SourceCountsOut"];
+            /** Installed */
+            installed: boolean;
+            /** Label */
+            label: string;
+            lastRun: components["schemas"]["SourceRunOut"] | null;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: string[];
         };
         /** StartRequest */
         StartRequest: {
@@ -4392,9 +4813,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["FindingAnsweredOut"];
                 };
             };
             /** @description Validation Error */
@@ -4423,9 +4842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["FitOptionsOut"];
                 };
             };
         };
@@ -4449,9 +4866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ImportDiffOut"];
                 };
             };
             /** @description Validation Error */
@@ -4484,9 +4899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ImportFinishOut"];
                 };
             };
             /** @description Validation Error */
@@ -4519,9 +4932,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ImportStoredOut"];
                 };
             };
             /** @description Validation Error */
@@ -4550,9 +4961,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ImportStatusOut"];
                 };
             };
         };
@@ -4574,9 +4983,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MapOut"];
                 };
             };
             /** @description Validation Error */
@@ -4605,9 +5012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MatcherStatusOut"];
                 };
             };
         };
@@ -4712,9 +5117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AssessQueuedOut"];
                 };
             };
             /** @description Validation Error */
@@ -4750,9 +5153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DecisionSavedOut"];
                 };
             };
             /** @description Validation Error */
@@ -4803,9 +5204,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["JobsearchStatusOut"];
                 };
             };
         };
