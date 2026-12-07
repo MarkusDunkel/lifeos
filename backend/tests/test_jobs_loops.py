@@ -29,6 +29,7 @@ from lifeos.modules.career.matcher import (
     ScreenItem,
     WishProposal,
     WishProposals,
+    save_record,
 )
 from lifeos.modules.career.prefilter import FitIndex
 from lifeos.modules.career.profiles import OVERVIEW_FILE, PROFILES_DIR
@@ -448,6 +449,46 @@ def test_career_api_serves_reality_and_keeps_findings(vault: Vault, store: JobSt
         client.post("/api/career/findings", json={"id": "wish:1", "status": "accepted"}).status_code
         == 400
     )
+
+
+class FakeReviews:
+    """Stands in for the review rounds: records the comments, sends nowhere."""
+
+    def __init__(self) -> None:
+        self.items: list[dict[str, Any]] = []
+
+    def start(self, path: str, version: int) -> dict[str, Any]:
+        return {"round": "r1"}
+
+    def add_item(self, path: str, version: int, round_id: str, **item: Any) -> None:
+        self.items.append(item)
+
+    def send(self, path: str) -> dict[str, Any]:
+        return {"ticket": "T-1"}
+
+    def discard(self, path: str, version: int, round_id: str) -> None:
+        self.items.clear()
+
+
+def test_career_api_sends_accepted_findings(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    for n in range(3):
+        save_record(store, f"devjobs:a{n + 1}", record("apply", req(("dbt", "must"))))
+    reviews = FakeReviews()
+    app = FastAPI()
+    app.include_router(career_router(CareerService(vault, jobs=store, matcher=m,
+                                                   decisions=Decisions(vault),
+                                                   reviews=reviews)))  # fmt: skip
+    client = TestClient(app)
+    assert client.post("/api/career/profiles/data/send").status_code == 400  # nothing accepted
+    assert client.post("/api/career/profiles/nope/send").status_code == 404
+    found = {"id": "profile:data:dbt:missing", "status": "accepted"}
+    assert client.post("/api/career/findings", json=found).json() == found
+    sent = client.post("/api/career/profiles/data/send")
+    assert sent.json() == {"sent": 1, "ticket": "T-1", "url": None}
+    assert "dbt" in reviews.items[0]["feedback"]
+    skills = client.get("/api/career/reality").json()["profiles"][0]["skills"]
+    assert next(s for s in skills if s["name"] == "dbt")["status"] == "sent"
 
 
 def test_skills_of_older_assessments_are_read_later(vault: Vault, store: JobStore) -> None:

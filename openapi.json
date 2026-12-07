@@ -1720,6 +1720,53 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CareerOverviewOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CurriculumItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "overviewExists": {
+            "title": "Overviewexists",
+            "type": "boolean"
+          },
+          "overviewFile": {
+            "title": "Overviewfile",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/WeightedProfileOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "profilesDir": {
+            "title": "Profilesdir",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profilesDir",
+          "overviewFile",
+          "overviewExists",
+          "profiles",
+          "items",
+          "warnings"
+        ],
+        "title": "CareerOverviewOut",
+        "type": "object"
+      },
       "CertificatesOut": {
         "description": "The certificates file every application gets; the numbers are null while none is stored.",
         "properties": {
@@ -1899,6 +1946,24 @@
         "title": "ConnectRequest",
         "type": "object"
       },
+      "CoveragePointOut": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "value"
+        ],
+        "title": "CoveragePointOut",
+        "type": "object"
+      },
       "CreateRequest": {
         "properties": {
           "cells": {
@@ -1911,6 +1976,66 @@
           "cells"
         ],
         "title": "CreateRequest",
+        "type": "object"
+      },
+      "CurriculumItemOut": {
+        "description": "One skill of the target curriculum (``curriculum.Item``).",
+        "properties": {
+          "bucket": {
+            "enum": [
+              "now",
+              "soon",
+              "later",
+              "covered"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "importance": {
+            "title": "Importance",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "number"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "importance",
+          "level",
+          "priority",
+          "bucket",
+          "sources"
+        ],
+        "title": "CurriculumItemOut",
         "type": "object"
       },
       "DashboardOut": {
@@ -2313,6 +2438,30 @@
         "title": "DocumentSaved",
         "type": "object"
       },
+      "EvidenceOut": {
+        "description": "How many postings each set holds for a profile.",
+        "properties": {
+          "ai": {
+            "title": "Ai",
+            "type": "integer"
+          },
+          "market": {
+            "title": "Market",
+            "type": "integer"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "yes",
+          "ai",
+          "market"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
       "ExamOut": {
         "description": "One exam date of a subject with the topics (question banks) it covers.",
         "properties": {
@@ -2473,6 +2622,66 @@
           "status"
         ],
         "title": "FindingAnsweredOut",
+        "type": "object"
+      },
+      "FindingOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "accepted",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
+      "FindingsSentOut": {
+        "properties": {
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "sent",
+          "ticket",
+          "url"
+        ],
+        "title": "FindingsSentOut",
         "type": "object"
       },
       "FinishRequest": {
@@ -4528,6 +4737,49 @@
         "title": "OkOut",
         "type": "object"
       },
+      "OutsidePostingOut": {
+        "description": "A posting the owner said yes to that fits no profile well.",
+        "properties": {
+          "fit": {
+            "title": "Fit",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "profile",
+          "fit"
+        ],
+        "title": "OutsidePostingOut",
+        "type": "object"
+      },
       "PackageInfoOut": {
         "description": "One package in the list. A broken ``review.yaml`` is listed with ``error`` set.",
         "properties": {
@@ -5920,6 +6172,64 @@
         "title": "ProfileVerdictsOut",
         "type": "object"
       },
+      "ProfileWeightOut": {
+        "description": "The weight of a profile next to where the yes decisions and AI ratings went.",
+        "properties": {
+          "ai": {
+            "title": "Ai",
+            "type": "integer"
+          },
+          "aiShare": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aishare"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          },
+          "yesShare": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesshare"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "weight",
+          "yes",
+          "yesShare",
+          "ai",
+          "aiShare"
+        ],
+        "title": "ProfileWeightOut",
+        "type": "object"
+      },
       "ProgressOut": {
         "description": "Readiness of a subject, overall and per topic.",
         "properties": {
@@ -6338,6 +6648,242 @@
         "title": "QualityPointOut",
         "type": "object"
       },
+      "RealityOut": {
+        "properties": {
+          "minPostings": {
+            "title": "Minpostings",
+            "type": "integer"
+          },
+          "outside": {
+            "items": {
+              "$ref": "#/components/schemas/OutsidePostingOut"
+            },
+            "title": "Outside",
+            "type": "array"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/RealityProfileOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "skillNamesFile": {
+            "title": "Skillnamesfile",
+            "type": "string"
+          },
+          "titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "object"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "weights": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileWeightOut"
+            },
+            "title": "Weights",
+            "type": "array"
+          }
+        },
+        "required": [
+          "minPostings",
+          "profiles",
+          "weights",
+          "outside",
+          "waiting",
+          "titles",
+          "skillNamesFile"
+        ],
+        "title": "RealityOut",
+        "type": "object"
+      },
+      "RealityProfileOut": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "basis": {
+            "enum": [
+              "yes",
+              "ai"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "coverageHistory": {
+            "items": {
+              "$ref": "#/components/schemas/CoveragePointOut"
+            },
+            "title": "Coveragehistory",
+            "type": "array"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/EvidenceOut"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "boolean"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/RealitySkillOut"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "path",
+          "evidence",
+          "basis",
+          "hint",
+          "coverage",
+          "coverageHistory",
+          "skills",
+          "open",
+          "accepted"
+        ],
+        "title": "RealityProfileOut",
+        "type": "object"
+      },
+      "RealitySkillOut": {
+        "description": "One skill of a profile set against what the postings ask for.",
+        "properties": {
+          "finding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "postings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Postings",
+            "type": "array"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "core",
+                  "secondary",
+                  "edge"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "enum": [
+                  "core",
+                  "secondary",
+                  "edge"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "accepted",
+              "sent",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tiers": {
+            "$ref": "#/components/schemas/TiersOut"
+          },
+          "verdict": {
+            "enum": [
+              "missing",
+              "underrated",
+              "overrated",
+              "unused",
+              "confirmed",
+              "quiet",
+              "none"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "share",
+          "tiers",
+          "verdict",
+          "proposed",
+          "finding",
+          "status",
+          "postings"
+        ],
+        "title": "RealitySkillOut",
+        "type": "object"
+      },
       "RecommendationsOut": {
         "properties": {
           "findings": {
@@ -6389,6 +6935,19 @@
           "wishesFile"
         ],
         "title": "RecommendationsOut",
+        "type": "object"
+      },
+      "RefreshOut": {
+        "properties": {
+          "written": {
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "written"
+        ],
+        "title": "RefreshOut",
         "type": "object"
       },
       "RegionIn": {
@@ -7805,6 +8364,35 @@
         "title": "SourceOpsOut",
         "type": "object"
       },
+      "SourceOut": {
+        "description": "A profile that asks for a skill, and how much.",
+        "properties": {
+          "share": {
+            "enum": [
+              "core",
+              "secondary",
+              "edge"
+            ],
+            "title": "Share",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "share"
+        ],
+        "title": "SourceOut",
+        "type": "object"
+      },
       "SourceRefOut": {
         "properties": {
           "label": {
@@ -8468,6 +9056,51 @@
         "title": "ThreadTextsOut",
         "type": "object"
       },
+      "TierOut": {
+        "description": "How often the postings of one tier ask for a skill.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "demand": {
+            "title": "Demand",
+            "type": "number"
+          },
+          "must": {
+            "title": "Must",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "must",
+          "demand"
+        ],
+        "title": "TierOut",
+        "type": "object"
+      },
+      "TiersOut": {
+        "description": "A skill in the three sets of postings: the owner's yes, the AI's apply/maybe, the market.",
+        "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/TierOut"
+          },
+          "market": {
+            "$ref": "#/components/schemas/TierOut"
+          },
+          "yes": {
+            "$ref": "#/components/schemas/TierOut"
+          }
+        },
+        "required": [
+          "yes",
+          "ai",
+          "market"
+        ],
+        "title": "TiersOut",
+        "type": "object"
+      },
       "TopicProgressOut": {
         "properties": {
           "cards": {
@@ -8816,6 +9449,59 @@
           "partial"
         ],
         "title": "WeakCardOut",
+        "type": "object"
+      },
+      "WeightedProfileOut": {
+        "description": "A profile with its weight (``curriculum.WeightedProfile``).",
+        "properties": {
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "skills": {
+            "title": "Skills",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "draft",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "status",
+          "weight",
+          "share",
+          "skills",
+          "problems"
+        ],
+        "title": "WeightedProfileOut",
         "type": "object"
       },
       "WishFindingOut": {
@@ -9816,9 +10502,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Refresh Api Career Curriculum Refresh Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RefreshOut"
                 }
               }
             },
@@ -9849,9 +10533,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Finding Api Career Findings Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/FindingOut"
                 }
               }
             },
@@ -9882,9 +10564,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Overview Api Career Overview Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CareerOverviewOut"
                 }
               }
             },
@@ -9916,9 +10596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Send Api Career Profiles  Slug  Send Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/FindingsSentOut"
                 }
               }
             },
@@ -9949,9 +10627,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reality  Api Career Reality Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RealityOut"
                 }
               }
             },

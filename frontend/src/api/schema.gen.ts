@@ -2625,6 +2625,21 @@ export interface components {
             /** Valid Through */
             valid_through: string | null;
         };
+        /** CareerOverviewOut */
+        CareerOverviewOut: {
+            /** Items */
+            items: components["schemas"]["CurriculumItemOut"][];
+            /** Overviewexists */
+            overviewExists: boolean;
+            /** Overviewfile */
+            overviewFile: string;
+            /** Profiles */
+            profiles: components["schemas"]["WeightedProfileOut"][];
+            /** Profilesdir */
+            profilesDir: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /**
          * CertificatesOut
          * @description The certificates file every application gets; the numbers are null while none is stored.
@@ -2679,12 +2694,42 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** CoveragePointOut */
+        CoveragePointOut: {
+            /** Day */
+            day: string;
+            /** Value */
+            value: number;
+        };
         /** CreateRequest */
         CreateRequest: {
             /** Cells */
             cells: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * CurriculumItemOut
+         * @description One skill of the target curriculum (``curriculum.Item``).
+         */
+        CurriculumItemOut: {
+            /**
+             * Bucket
+             * @enum {string}
+             */
+            bucket: "now" | "soon" | "later" | "covered";
+            /** Importance */
+            importance: number;
+            /** Key */
+            key: string;
+            /** Level */
+            level: number | null;
+            /** Name */
+            name: string;
+            /** Priority */
+            priority: number;
+            /** Sources */
+            sources: components["schemas"]["SourceOut"][];
         };
         /** DashboardOut */
         DashboardOut: {
@@ -2844,6 +2889,18 @@ export interface components {
             revision: string;
         };
         /**
+         * EvidenceOut
+         * @description How many postings each set holds for a profile.
+         */
+        EvidenceOut: {
+            /** Ai */
+            ai: number;
+            /** Market */
+            market: number;
+            /** Yes */
+            yes: number;
+        };
+        /**
          * ExamOut
          * @description One exam date of a subject with the topics (question banks) it covers.
          */
@@ -2908,6 +2965,25 @@ export interface components {
              * @enum {string}
              */
             status: "accepted" | "dismissed";
+        };
+        /** FindingOut */
+        FindingOut: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "dismissed";
+        };
+        /** FindingsSentOut */
+        FindingsSentOut: {
+            /** Sent */
+            sent: number;
+            /** Ticket */
+            ticket: string | null;
+            /** Url */
+            url: string | null;
         };
         /** FinishRequest */
         FinishRequest: {
@@ -3775,6 +3851,20 @@ export interface components {
             ok: boolean;
         };
         /**
+         * OutsidePostingOut
+         * @description A posting the owner said yes to that fits no profile well.
+         */
+        OutsidePostingOut: {
+            /** Fit */
+            fit: number;
+            /** Key */
+            key: string;
+            /** Profile */
+            profile: string | null;
+            /** Title */
+            title: string | null;
+        };
+        /**
          * PackageInfoOut
          * @description One package in the list. A broken ``review.yaml`` is listed with ``error`` set.
          */
@@ -4271,6 +4361,26 @@ export interface components {
             title: string;
         };
         /**
+         * ProfileWeightOut
+         * @description The weight of a profile next to where the yes decisions and AI ratings went.
+         */
+        ProfileWeightOut: {
+            /** Ai */
+            ai: number;
+            /** Aishare */
+            aiShare: number | null;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Weight */
+            weight: number;
+            /** Yes */
+            yes: number;
+            /** Yesshare */
+            yesShare: number | null;
+        };
+        /**
          * ProgressOut
          * @description Readiness of a subject, overall and per topic.
          */
@@ -4388,6 +4498,81 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** RealityOut */
+        RealityOut: {
+            /** Minpostings */
+            minPostings: number;
+            /** Outside */
+            outside: components["schemas"]["OutsidePostingOut"][];
+            /** Profiles */
+            profiles: components["schemas"]["RealityProfileOut"][];
+            /** Skillnamesfile */
+            skillNamesFile: string;
+            /** Titles */
+            titles: {
+                [key: string]: string;
+            };
+            /** Waiting */
+            waiting: number;
+            /** Weights */
+            weights: components["schemas"]["ProfileWeightOut"][];
+        };
+        /** RealityProfileOut */
+        RealityProfileOut: {
+            /** Accepted */
+            accepted: number;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "yes" | "ai";
+            /** Coverage */
+            coverage: number | null;
+            /** Coveragehistory */
+            coverageHistory: components["schemas"]["CoveragePointOut"][];
+            evidence: components["schemas"]["EvidenceOut"];
+            /** Hint */
+            hint: boolean;
+            /** Open */
+            open: number;
+            /** Path */
+            path: string;
+            /** Skills */
+            skills: components["schemas"]["RealitySkillOut"][];
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * RealitySkillOut
+         * @description One skill of a profile set against what the postings ask for.
+         */
+        RealitySkillOut: {
+            /** Finding */
+            finding: string | null;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Postings */
+            postings: string[];
+            /** Proposed */
+            proposed: ("core" | "secondary" | "edge") | null;
+            /** Share */
+            share: ("core" | "secondary" | "edge") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "sent" | "dismissed";
+            tiers: components["schemas"]["TiersOut"];
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "missing" | "underrated" | "overrated" | "unused" | "confirmed" | "quiet" | "none";
+        };
         /** RecommendationsOut */
         RecommendationsOut: {
             /** Findings */
@@ -4402,6 +4587,11 @@ export interface components {
             wishesFile: string;
             /** Yes */
             yes: components["schemas"]["CardOut"][];
+        };
+        /** RefreshOut */
+        RefreshOut: {
+            /** Written */
+            written: boolean;
         };
         /** RegionIn */
         RegionIn: {
@@ -4974,6 +5164,21 @@ export interface components {
             /** Used */
             used: number;
         };
+        /**
+         * SourceOut
+         * @description A profile that asks for a skill, and how much.
+         */
+        SourceOut: {
+            /**
+             * Share
+             * @enum {string}
+             */
+            share: "core" | "secondary" | "edge";
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
         /** SourceRefOut */
         SourceRefOut: {
             /** Label */
@@ -5202,6 +5407,27 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * TierOut
+         * @description How often the postings of one tier ask for a skill.
+         */
+        TierOut: {
+            /** Count */
+            count: number;
+            /** Demand */
+            demand: number;
+            /** Must */
+            must: number;
+        };
+        /**
+         * TiersOut
+         * @description A skill in the three sets of postings: the owner's yes, the AI's apply/maybe, the market.
+         */
+        TiersOut: {
+            ai: components["schemas"]["TierOut"];
+            market: components["schemas"]["TierOut"];
+            yes: components["schemas"]["TierOut"];
+        };
         /** TopicProgressOut */
         TopicProgressOut: {
             /** Cards */
@@ -5344,6 +5570,29 @@ export interface components {
             title: string;
             /** Wrong */
             wrong: number;
+        };
+        /**
+         * WeightedProfileOut
+         * @description A profile with its weight (``curriculum.WeightedProfile``).
+         */
+        WeightedProfileOut: {
+            /** Problems */
+            problems: string[];
+            /** Share */
+            share: number;
+            /** Skills */
+            skills: number;
+            /** Slug */
+            slug: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "draft" | "dropped";
+            /** Title */
+            title: string;
+            /** Weight */
+            weight: number;
         };
         /**
          * WishFindingOut
@@ -6006,9 +6255,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RefreshOut"];
                 };
             };
         };
@@ -6032,9 +6279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["FindingOut"];
                 };
             };
             /** @description Validation Error */
@@ -6063,9 +6308,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CareerOverviewOut"];
                 };
             };
         };
@@ -6087,9 +6330,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["FindingsSentOut"];
                 };
             };
             /** @description Validation Error */
@@ -6118,9 +6359,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RealityOut"];
                 };
             };
         };
