@@ -1720,6 +1720,68 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CertificatesOut": {
+        "description": "The certificates file every application gets; the numbers are null while none is stored.",
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
+          }
+        },
+        "required": [
+          "present",
+          "pages",
+          "bytes",
+          "sha",
+          "modified"
+        ],
+        "title": "CertificatesOut",
+        "type": "object"
+      },
       "CommuteHomeOut": {
         "properties": {
           "car": {
@@ -7213,6 +7275,166 @@
         "title": "SentDocumentsOut",
         "type": "object"
       },
+      "SentItemOut": {
+        "description": "One sent application (a ``sent.yaml``) and what its download holds.",
+        "properties": {
+          "certificates_current": {
+            "title": "Certificates Current",
+            "type": "boolean"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "contact": {
+            "title": "Contact",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "bundle",
+              "single",
+              "separate"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "enum": [
+                "letter",
+                "cv",
+                "sheet",
+                "certificates"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "posting_url": {
+            "title": "Posting Url",
+            "type": "string"
+          },
+          "salutation": {
+            "title": "Salutation",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SentSheetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "name",
+          "sent",
+          "company",
+          "position",
+          "place",
+          "contact",
+          "salutation",
+          "language",
+          "ticket",
+          "posting_url",
+          "sheet",
+          "parts",
+          "mode",
+          "certificates_current"
+        ],
+        "title": "SentItemOut",
+        "type": "object"
+      },
+      "SentModeOut": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "bundle",
+              "single",
+              "separate"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "mode"
+        ],
+        "title": "SentModeOut",
+        "type": "object"
+      },
+      "SentOverviewOut": {
+        "properties": {
+          "certificates": {
+            "$ref": "#/components/schemas/CertificatesOut"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SentItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "enum": [
+                "bundle",
+                "single",
+                "separate"
+              ],
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "certificates",
+          "modes"
+        ],
+        "title": "SentOverviewOut",
+        "type": "object"
+      },
       "SentRoundOut": {
         "properties": {
           "label": {
@@ -12507,9 +12729,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Overview Api Sent Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SentOverviewOut"
                 }
               }
             },
@@ -12528,11 +12748,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The file"
           }
         },
         "summary": "Certificates",
@@ -12543,14 +12766,23 @@
       "put": {
         "description": "The body is the PDF itself (``Content-Type: application/pdf``).",
         "operationId": "upload_api_sent_certificates_put",
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload Api Sent Certificates Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CertificatesOut"
                 }
               }
             },
@@ -12596,11 +12828,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The file"
           },
           "422": {
             "content": {
@@ -12648,9 +12883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Mode Api Sent Mode Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SentModeOut"
                 }
               }
             },

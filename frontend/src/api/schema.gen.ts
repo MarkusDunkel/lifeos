@@ -2625,6 +2625,22 @@ export interface components {
             /** Valid Through */
             valid_through: string | null;
         };
+        /**
+         * CertificatesOut
+         * @description The certificates file every application gets; the numbers are null while none is stored.
+         */
+        CertificatesOut: {
+            /** Bytes */
+            bytes: number | null;
+            /** Modified */
+            modified: number | null;
+            /** Pages */
+            pages: number | null;
+            /** Present */
+            present: boolean;
+            /** Sha */
+            sha: string | null;
+        };
         /** CommuteHomeOut */
         CommuteHomeOut: {
             /** Car */
@@ -4738,6 +4754,62 @@ export interface components {
          */
         SentDocumentsOut: {
             sheet: components["schemas"]["SentSheetOut"] | null;
+        };
+        /**
+         * SentItemOut
+         * @description One sent application (a ``sent.yaml``) and what its download holds.
+         */
+        SentItemOut: {
+            /** Certificates Current */
+            certificates_current: boolean;
+            /** Company */
+            company: string;
+            /** Contact */
+            contact: string;
+            /** Folder */
+            folder: string;
+            /** Language */
+            language: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "bundle" | "single" | "separate";
+            /** Name */
+            name: string;
+            /** Parts */
+            parts: ("letter" | "cv" | "sheet" | "certificates")[];
+            /** Place */
+            place: string;
+            /** Position */
+            position: string;
+            /** Posting Url */
+            posting_url: string;
+            /** Salutation */
+            salutation: string;
+            /** Sent */
+            sent: string;
+            sheet: components["schemas"]["SentSheetOut"] | null;
+            /** Ticket */
+            ticket: string;
+        };
+        /** SentModeOut */
+        SentModeOut: {
+            /** Folder */
+            folder: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "bundle" | "single" | "separate";
+        };
+        /** SentOverviewOut */
+        SentOverviewOut: {
+            certificates: components["schemas"]["CertificatesOut"];
+            /** Items */
+            items: components["schemas"]["SentItemOut"][];
+            /** Modes */
+            modes: ("bundle" | "single" | "separate")[];
         };
         /** SentRoundOut */
         SentRoundOut: {
@@ -8052,9 +8124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SentOverviewOut"];
                 };
             };
         };
@@ -8068,13 +8138,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The file */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/pdf": string;
                 };
             };
         };
@@ -8086,7 +8156,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/pdf": string;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8094,9 +8168,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CertificatesOut"];
                 };
             };
         };
@@ -8113,13 +8185,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The file */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/zip": string;
                 };
             };
             /** @description Validation Error */
@@ -8154,9 +8226,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SentModeOut"];
                 };
             };
             /** @description Validation Error */
