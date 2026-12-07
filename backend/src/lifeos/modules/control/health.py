@@ -14,7 +14,16 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.core.times import parse_iso as _parse
-from lifeos.modules.control.catalog import EXTERNAL, HOST, MANUAL, PC, SERVER, Catalog, Process
+from lifeos.modules.control.catalog import (
+    EXTERNAL,
+    HOST,
+    MANUAL,
+    MOVED,
+    PC,
+    SERVER,
+    Catalog,
+    Process,
+)
 from lifeos.modules.control.checks import Check
 from lifeos.modules.control.trust import actionable_trust
 
@@ -70,6 +79,7 @@ class ProcessHealth:
     app: dict | None = None  # PC tasks: the app commit they ran on vs. the server's
     running_since: str | None = None  # worker jobs: the run going on right now
     ref: str = ""  # the global id, e.g. ``P-30``
+    moved_to: str = ""  # shown in control room v2 now (its process there); no light here
 
 
 @dataclass
@@ -222,6 +232,9 @@ def _one(
     )  # fmt: skip
     if p.where == PC:
         health.app = _pc_app(entry.get("app"), src.server_version, src.branch_head)
+    if p.moved_to:  # its contracts in control room v2 say how it is doing
+        health.moved_to, health.reason = p.moved_to, MOVED
+        return health
     if not p.enabled:
         return health
     if p.where == SERVER and running and running["job"] == (p.job or p.id):

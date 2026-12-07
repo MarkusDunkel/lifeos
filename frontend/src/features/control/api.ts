@@ -43,6 +43,8 @@ export type ProcessHealth = {
   secondOrder?: boolean;
   reactsTo: string[];
   reaction?: string;
+  /** Shown in control room v2 now (its process there): no light here any more. */
+  movedTo?: string;
   ai: AiAgent[];
   /** PC tasks: the app commit they ran on, the server's, and how the self-update went. */
   app?: PcApp | null;

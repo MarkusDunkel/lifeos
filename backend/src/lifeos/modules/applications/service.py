@@ -12,6 +12,7 @@ When an application is sent, its PDFs are frozen into the file store (never the 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections.abc import Callable
@@ -48,6 +49,8 @@ from lifeos.modules.applications.profile import (
 )
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.store import JobStore
+
+log = logging.getLogger("lifeos.applications")
 
 ARCHIVE_DIR = f"{APPLICATIONS_DIR}/Archive"
 STATE_DIR = f"{STATE}/applications"
@@ -150,6 +153,9 @@ class Applications:
         self.committer = committer
         self.tz = ZoneInfo(timezone)
         self._lock = threading.Lock()
+        # told about every application that was started (ticket number, index entry): the
+        # control room writes its contract from it
+        self.on_started: Callable[[int, dict[str, Any]], Any] | None = None
 
     def missing(self) -> list[str]:
         missing = []
@@ -249,7 +255,32 @@ class Applications:
             if self.committer:
                 message = f"application: new – {posting.company}, {posting.title}\n"
                 self.committer([folder], message)
+            if self.on_started is not None:
+                try:
+                    self.on_started(issue["number"], index[str(issue["number"])])
+                except Exception:  # the application exists; the room catches up on its own
+                    log.exception("control room: contract for #%s not written", issue["number"])
             return {"issue": issue["number"], "url": issue["url"], "folder": folder}
+
+    def resnapshot(self, number: int) -> str:
+        """Write ``Posting.md`` of an application again from the stored posting (a repair:
+        the snapshot was lost or never written). An existing snapshot is left alone."""
+        entry = self.index().get(str(number))
+        if entry is None:
+            raise ApplicationError(f"no application for ticket #{number}", 404)
+        folder = str(entry.get("folder") or "")
+        path = self.vault.resolve(f"{folder}/Posting.md")
+        if path.is_file():
+            return "the snapshot is there"
+        key = str(entry.get("posting") or "")
+        posting = self.jobs.posting(key) if key and not key.startswith("manual:") else None
+        if posting is None:
+            raise ApplicationError("the posting is no longer stored; paste it by hand", 409)
+        stored = self.jobs.entry(key) or {}
+        write_atomic(path, posting_markdown(posting, stored.get("firstSeen")))
+        if self.committer:
+            self.committer([folder], f"application: snapshot restored, ticket #{number}\n")
+        return "snapshot written again"
 
     def reconcile(self, on_board: set[str]) -> list[str]:
         """Applications whose board item is gone: if the issue was deleted, forget them.

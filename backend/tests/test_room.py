@@ -1,0 +1,291 @@
+"""Control room v2: contracts, deadlines, the pipeline of applications and its repairs."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lifeos.agents import comments
+from lifeos.core.db import Database
+from lifeos.core.files import FileStore
+from lifeos.core.vault import Vault
+from lifeos.modules.applications.board import BoardItem
+from lifeos.modules.room.applications import NOTHING_TO_FREEZE, ApplicationRoom, owner_comments
+from lifeos.modules.room.contracts import (
+    GREEN,
+    GREY,
+    MISSING,
+    QUALITY,
+    RED,
+    REPAIR_FREEZE,
+    REPAIR_SNAPSHOT,
+    RUNNING,
+    TECHNICAL,
+)
+from lifeos.modules.room.service import CIRCLE_OFF, Room, RoomError
+from lifeos.modules.room.store import RoomStore
+
+FOLDER = "ready/applications/2026-12-01 Nordwind Analytics"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def forward(self, minutes: int) -> None:
+        self.now += timedelta(minutes=minutes)
+
+
+class FakeApplications:
+    """What the room uses of ``Applications``: the index, freezing and the snapshot."""
+
+    def __init__(self, vault: Vault) -> None:
+        self.vault = vault
+        self.on_started: Any = None
+        self.entries: dict[str, dict[str, Any]] = {}
+        self.freeze: Any = "frozen 2 documents"
+
+    def index(self) -> dict[str, dict[str, Any]]:
+        return self.entries
+
+    def add(self, number: int, folder: str = FOLDER, snapshot: bool = True) -> dict[str, Any]:
+        entry = {"folder": folder, "company": "Nordwind Analytics GmbH", "title": "Data Engineer",
+                 "issue_url": f"https://example.test/issues/{number}",
+                 "created": "2026-12-01T08:00:00+00:00"}  # fmt: skip
+        self.entries[str(number)] = entry
+        if snapshot:
+            path = self.vault.root / folder
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "Posting.md").write_text("# Data Engineer\n", encoding="utf-8")
+        return entry
+
+    def sent(self, item: Any) -> str | None:
+        if isinstance(self.freeze, Exception):
+            raise self.freeze
+        return self.freeze
+
+    def resnapshot(self, number: int) -> str:
+        path = self.vault.root / self.entries[str(number)]["folder"]
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "Posting.md").write_text("# Data Engineer\n", encoding="utf-8")
+        return "snapshot written"
+
+
+class Setup:
+    def __init__(self, root: Path, tmp: Path, circle: bool = False) -> None:
+        self.vault = Vault.open(root)
+        self.clock = Clock()
+        self.room = Room(RoomStore(Database.for_vault(self.vault)), circle_enabled=circle,
+                         clock=self.clock)  # fmt: skip
+        self.applications = FakeApplications(self.vault)
+        self.files = FileStore.open(tmp / "files")
+        self.rooms = ApplicationRoom(self.room, self.vault, self.files, self.applications)  # type: ignore[arg-type]
+
+    def start(self, number: int = 7, snapshot: bool = True) -> None:
+        self.rooms.started(number, self.applications.add(number, snapshot=snapshot))
+
+    def freeze_files(self) -> None:
+        """Make the archive fields resolve: two PDFs and the two examples."""
+        self.rooms._archive_fields = lambda number, entry: {  # type: ignore[method-assign]
+            "pdfs": [{"path": "a.pdf", "rev": "1"}, {"path": "b.pdf", "rev": "2"}],
+            "examples": [{"path": "l.md", "rev": "3"}, {"path": "c.md", "rev": "4"}],
+            "ticket": {"number": number, "status": "Sent"},
+        }
+
+
+def item(number: int = 7, status: str = "Sent") -> BoardItem:
+    return BoardItem(f"item-{number}", f"issue-{number}", number, "Data Engineer",
+                     f"https://example.test/issues/{number}", "OPEN", status)  # fmt: skip
+
+
+@pytest.fixture
+def setup(vault_root: Path, tmp_path: Path) -> Setup:
+    return Setup(vault_root, tmp_path)
+
+
+# -- C1 -----------------------------------------------------------------------------------------
+
+
+def test_started_application_writes_a_green_c1_with_the_snapshot_state(setup: Setup) -> None:
+    setup.start()
+    state = setup.room.current("C1", 7)
+    assert state.status == GREEN
+    assert state.fields["snapshot"]["path"] == f"{FOLDER}/Posting.md"
+    assert len(state.fields["snapshot"]["rev"]) == 12
+    assert state.fields["ticket"]["number"] == 7
+
+
+def test_missing_required_field_turns_the_contract_red_and_names_it(setup: Setup) -> None:
+    setup.start(snapshot=False)
+    state = setup.room.current("C1", 7)
+    assert state.status == RED
+    assert state.fault == QUALITY
+    assert "Posting snapshot" in state.reason and "Folder" in state.reason
+    assert state.repair == REPAIR_SNAPSHOT
+
+
+def test_repair_recreates_the_snapshot_and_c1_turns_green(setup: Setup) -> None:
+    setup.start(snapshot=False)
+    done = setup.room.repair(REPAIR_SNAPSHOT, 7, requested_by="owner")
+    assert done["state"] == "done"
+    assert setup.room.current("C1", 7).status == GREEN
+    history = [s.status for s in setup.room.store.history("C1", 7)]
+    assert history == [RED, GREEN]  # the red time stays in the history
+
+
+def test_unknown_repair_and_unknown_application_are_refused(setup: Setup) -> None:
+    setup.start()
+    with pytest.raises(RoomError):
+        setup.room.repair("delete-everything", 7)
+    with pytest.raises(RoomError):
+        setup.room.repair(REPAIR_SNAPSHOT, 99)
+
+
+# -- C2 / C3 ------------------------------------------------------------------------------------
+
+
+def test_circle_switched_off_leaves_c2_and_c3_grey_with_a_note(setup: Setup) -> None:
+    setup.start()
+    setup.rooms.active(item(status="Active"))
+    for contract in ("C2", "C3"):
+        state = setup.room.current(contract, 7)
+        assert (state.status, state.note) == (GREY, CIRCLE_OFF)
+    setup.clock.forward(600)
+    assert setup.room.sweep() == []  # no deadline runs while the circle is off
+
+
+def test_order_runs_with_a_deadline_and_turns_red_when_nobody_takes_it(
+    vault_root: Path, tmp_path: Path
+) -> None:
+    setup = Setup(vault_root, tmp_path, circle=True)
+    setup.start()
+    setup.rooms.comments = lambda _: [{"n": 1, "text": "more weight on Python"}]
+    setup.rooms.active(item(status="Active"))
+    order = setup.room.current("C2", 7)
+    assert order.status == RUNNING and order.deadline is not None
+    assert order.fields["comments"][0]["text"] == "more weight on Python"
+    setup.clock.forward(29)
+    assert setup.room.sweep() == []
+    setup.clock.forward(2)
+    turned = setup.room.sweep()
+    assert [(s.contract, s.status, s.fault) for s in turned] == [("C2", RED, MISSING)]
+    assert "30 minutes" in turned[0].reason
+    assert setup.room.sweep() == []  # red once, not again every minute
+
+
+# -- C4 -----------------------------------------------------------------------------------------
+
+
+def test_sent_freezes_and_c4_turns_green_and_the_application_is_closed(setup: Setup) -> None:
+    setup.start()
+    setup.freeze_files()
+    assert setup.rooms.sent(item()) == "frozen 2 documents"
+    assert setup.room.current("C4", 7).status == GREEN
+    subject = setup.room.store.subject(7)
+    assert subject is not None and subject.closed is not None
+
+
+def test_missed_archive_deadline_is_red_and_green_later_keeps_the_red_time(setup: Setup) -> None:
+    setup.start()
+    setup.room.archive_due(7, {"ticket": {"number": 7}})
+    assert setup.room.current("C4", 7).status == RUNNING
+    setup.clock.forward(31)
+    setup.room.sweep()
+    late = setup.room.current("C4", 7)
+    assert (late.status, late.fault, late.repair) == (RED, MISSING, REPAIR_FREEZE)
+    setup.freeze_files()
+    setup.room.repair(REPAIR_FREEZE, 7)
+    assert setup.room.current("C4", 7).status == GREEN
+    shown = setup.room.contract("C4", 7)["history"]
+    assert [h["status"] for h in shown] == [RUNNING, RED, GREEN]
+
+
+def test_failed_freezing_is_a_technical_fault_with_the_error(setup: Setup) -> None:
+    setup.start()
+    setup.applications.freeze = RuntimeError("file store is not writable")
+    with pytest.raises(RuntimeError):
+        setup.rooms.sent(item())
+    state = setup.room.current("C4", 7)
+    assert (state.status, state.fault) == (RED, TECHNICAL)
+    assert "file store is not writable" in state.error
+
+
+def test_nothing_to_freeze_is_a_quality_fault(setup: Setup) -> None:
+    setup.start()
+    setup.applications.freeze = NOTHING_TO_FREEZE
+    setup.rooms.sent(item())
+    state = setup.room.current("C4", 7)
+    assert (state.status, state.fault) == (RED, QUALITY)
+    assert "no review package" in state.reason
+
+
+# -- the pipeline -------------------------------------------------------------------------------
+
+
+def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -> None:
+    setup.start(7)
+    setup.rooms.started(8, setup.applications.add(8, folder="ready/applications/gone",
+                                                  snapshot=False))  # fmt: skip
+    data = setup.room.pipeline()
+    assert data["applications"] == 2
+    assert [c["id"] for c in data["contracts"]] == ["C1", "C2", "C3", "C4"]
+    first = data["contracts"][0]
+    assert first["counts"] == {GREEN: 1, RED: 1} and first["status"] == RED
+    assert data["contracts"][3]["counts"] == {GREY: 2}
+    assert [n["id"] for n in data["nodes"]][0] == "postings"
+    rows = setup.room.listing("C1")
+    assert [r["ticket"] for r in rows] == [8, 7]  # red first
+    assert [r["state"]["contract"] for r in setup.room.reds()] == ["C1"]
+
+
+def test_closed_applications_leave_the_pipeline_after_a_week(setup: Setup) -> None:
+    setup.start(7)
+    setup.rooms.observe([item(7, "Rejected")])
+    assert setup.room.pipeline()["applications"] == 1
+    setup.clock.forward(8 * 24 * 60)
+    assert setup.room.pipeline()["applications"] == 0
+    assert setup.room.contract("C1", 7)["state"]["status"] == GREEN  # still there to look at
+
+
+def test_applications_from_before_the_room_are_registered_from_the_index(setup: Setup) -> None:
+    setup.applications.add(3)
+    setup.rooms.observe([item(3, "New")])
+    assert setup.room.current("C1", 3).status == GREEN
+    assert setup.room.store.subject(3).status == "New"  # type: ignore[union-attr]
+
+
+def test_owner_comments_are_numbered_and_agent_comments_left_out() -> None:
+    notes = [
+        {"body": "Please stress the data platform work.", "createdAt": "2026-12-01T08:00:00Z"},
+        {"body": f"Taken.\n{comments.marker('application-writer')}"},
+        {"body": "  "},
+        {"body": "Is the team remote?"},
+    ]
+    found = owner_comments(notes)
+    assert [(c["n"], c["text"]) for c in found] == [
+        (1, "Please stress the data platform work."),
+        (2, "Is the team remote?"),
+    ]
+
+
+# -- API ----------------------------------------------------------------------------------------
+
+
+def test_api_serves_the_pipeline_and_refuses_strangers(
+    client: TestClient, anon: TestClient
+) -> None:
+    assert anon.get("/api/room/pipeline").status_code == 401
+    data = client.get("/api/room/pipeline").json()
+    assert data["circleEnabled"] is False
+    assert len(data["contracts"]) == 4
+    assert client.get("/api/room/contracts/C9").status_code == 404
+    assert client.get("/api/room/contracts/C1/5").status_code == 404
+    answer = client.post("/api/room/repair", json={"action": "retry-freeze", "ticket": 5})
+    assert answer.status_code == 404

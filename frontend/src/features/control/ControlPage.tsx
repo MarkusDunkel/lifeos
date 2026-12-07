@@ -486,8 +486,13 @@ function ProcessDetails({ s, p }: { s: ControlStatus; p: ProcessHealth }) {
       <div className={`rounded-lg border p-3 text-sm ${style.box}`}>
         <div className={`font-medium ${style.text}`}>{style.label}</div>
         <div className="break-words">{p.reason}</div>
+        {p.movedTo && (
+          <Link to="/control-room" search={{ process: p.movedTo }} className="mt-1 inline-block font-medium text-accent-700 underline dark:text-accent-300">
+            Open in Control Room v2
+          </Link>
+        )}
       </div>
-      {p.enabled && (p.canRequest || p.runPath) && (
+      {p.enabled && !p.movedTo && (p.canRequest || p.runPath) && (
         <div className="space-y-1.5">
           <Button icon={Play} variant="primary" onClick={() => run.mutate()} loading={run.isPending} disabled={waiting}>
             {runLabel}

@@ -16,6 +16,7 @@ import {
   Send,
   Settings,
   StickyNote,
+  Workflow,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { controlQuery, type Level } from "../features/control/api";
@@ -45,6 +46,7 @@ const NAV: Entry[][] = [
   [
     { to: "/agents", label: "Agents", icon: Bot, hint: "The AI agents and what they use" },
     { to: "/control", label: "Control", icon: Activity, hint: "Every process and its light" },
+    { to: "/control-room", label: "Control Room v2", icon: Workflow, hint: "Processes and the contracts between them" },
     { to: "/settings", label: "Settings", icon: Settings, hint: "Version, sign out, connections" },
   ],
 ];

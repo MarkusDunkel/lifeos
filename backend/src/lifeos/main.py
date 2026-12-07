@@ -25,6 +25,7 @@ from lifeos.connectors.onedrive.sync import PresentationsSync
 from lifeos.connectors.whatsapp.router import build_router as whatsapp_router
 from lifeos.core import auth, tokens
 from lifeos.core.config import Settings, get_settings
+from lifeos.core.db import Database
 from lifeos.core.files import FileStore
 from lifeos.core.git_sync import background_committer, git_sync_for
 from lifeos.core.vault import RevisionConflict, Vault, VaultPathError
@@ -56,6 +57,10 @@ from lifeos.modules.planning.setup import build_planner
 from lifeos.modules.presentations.router import build_router as presentations_router
 from lifeos.modules.reviews.router import build_router as reviews_router
 from lifeos.modules.reviews.service import ReviewService
+from lifeos.modules.room.applications import ApplicationRoom
+from lifeos.modules.room.router import build_router as room_router
+from lifeos.modules.room.service import Room, RoomError
+from lifeos.modules.room.store import RoomStore
 from lifeos.modules.sent.router import build_router as sent_router
 from lifeos.modules.sent.service import SentError, SentService, used_sheets
 from lifeos.modules.sheets.router import build_router as sheets_router
@@ -86,6 +91,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         # Study sessions live in this process: end idle ones (with their commit) regularly.
         closer = asyncio.create_task(_close_idle_sessions(study))
+        # Deadlines of the control room are checked here, not in the worker: a long agent
+        # run blocks the worker for many minutes, and a missed deadline must turn red anyway.
+        sweeper = asyncio.create_task(_sweep_room(room_holder))
         try:
             if mcp is None:
                 yield
@@ -94,9 +102,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     yield
         finally:
             closer.cancel()
+            sweeper.cancel()
 
     # model calls the web app makes were started by the owner (a click, a chat message)
     tokens.configure(settings.state_dir, "web", tokens.SEMI)
+    room_holder: list[ApplicationRoom] = []  # filled below; the lifespan reads it
     app = FastAPI(title="LifeOS", version=__version__, lifespan=lifespan)
     app.add_middleware(auth.AuthMiddleware, settings=settings)
 
@@ -136,6 +146,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(ApplicationError)
     async def _application(_: Request, exc: ApplicationError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(RoomError)
+    async def _room(_: Request, exc: RoomError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.exception_handler(MoodleError)
@@ -198,6 +212,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sheets=sheets,
     )
     app.include_router(applications_router(applications))
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    room_holder.append(ApplicationRoom(room, vault, files, applications))
+    app.include_router(room_router(room))
     app.include_router(sheets_router(sheets, lambda: used_sheets(vault)))
     app.include_router(sent_router(SentService(vault, files, committer=background_committer(git))))
     app.include_router(career_router(CareerService(
@@ -229,6 +246,16 @@ async def _close_idle_sessions(study: StudyService, every: float = 60) -> None:
             await asyncio.to_thread(study.close_idle)
         except Exception:  # keep the loop alive; the next round retries
             logging.getLogger("lifeos.study").exception("closing idle sessions failed")
+
+
+async def _sweep_room(holder: list[ApplicationRoom], every: float = 60) -> None:
+    while True:
+        await asyncio.sleep(every)
+        try:
+            for rooms in holder:
+                await asyncio.to_thread(rooms.sweep)
+        except Exception:  # keep the loop alive; the next round retries
+            logging.getLogger("lifeos.room").exception("checking deadlines failed")
 
 
 def _presentations(settings: Settings, vault: Vault):

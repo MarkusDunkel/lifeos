@@ -1,0 +1,100 @@
+# Kontrollraum v2: Contracts, Läufe und Einstiegspunkte
+
+Anforderungen: `spec/jobs/JB-01…05`, `spec/pages/PG-01-kontrollraum-v2/`. Pilot ist der Prozess Bewerbungen.
+
+## Problem
+
+Der alte Kontrollraum zeigt je Baustein eine Ampel aus Laufzeiten. Er beantwortet nicht, **wo** eine einzelne
+Bewerbung hängt, **warum** und **wo man wieder ansetzt**. Beim Schreiben der Bewerbung gibt es nur „Lauf ok“
+oder „Lauf fehlgeschlagen“.
+
+## Varianten
+
+1. **Ampeln verfeinern** (mehr Prüfungen je Baustein). Wenig Arbeit, aber weiter ohne Bezug zur einzelnen
+   Bewerbung und ohne Verlauf.
+2. **Contracts als Dateien im Vault.** Lesbar und versioniert über git, aber jede Statusänderung wäre ein Commit,
+   und Fristen bräuchten trotzdem einen zweiten Speicher.
+3. **Contracts als Zeilen in `lifeos.db`, nur anhängend** (gewählt). Jede Übergabe zwischen zwei Prozessen ist ein
+   Contract je Bewerbung; jede Änderung ist eine neue Version.
+
+## Empfehlung
+
+Variante 3, Modul `lifeos.modules.room`:
+
+- **Contract** = Übergabe von einem Prozess an den nächsten, je Bewerbung. Er enthält nie Texte, nur Fakten und
+  Verweise auf Dokumente (Pfad, Speicher, Stand als Hash). Zwei Prüfungen: „geschrieben“ (Absender) und
+  „gelesen“ (Empfänger).
+- **Status** ergibt sich aus den Daten: grau (noch nicht), läuft (übergeben, Frist offen), grün, rot.
+- **Rot hat immer eine Art:** technisch (Ausnahme, Limit, Timeout), Qualität (Prüfung nicht bestanden) oder
+  ausgeblieben (Frist überschritten). Dazu der Fehlertext und **ein Einstiegspunkt** aus einer festen Liste
+  (`recreate-snapshot`, `retry-freeze`, `restart-circle`, `resume-run`).
+- **Reparaturen** sind Zeilen in `room_repairs`. Wer sie anfordert (Betreiber per Knopf, überwachender Agent per
+  `POST /api/room/repair`), ist gleich. Der Prozess, der die Aktion ausführen kann, nimmt sie auf.
+- **Fristen** prüft der Web-Prozess im Minutentakt. Der Worker ist dafür ungeeignet: Ein Agentenlauf blockiert ihn
+  viele Minuten.
+- **Schalter** `LIFEOS_APPLICATION_CIRCLE`: aus = der bisherige Writer arbeitet, C2/C3 bleiben grau mit Vermerk.
+
+```mermaid
+erDiagram
+    room_subjects ||--o{ room_contracts : "hat Versionen von"
+    room_subjects ||--o{ room_runs : "hat"
+    room_runs ||--o{ room_events : "besteht aus"
+    room_runs ||--o{ room_contracts : "schreibt (Agenten-Contracts)"
+    room_subjects ||--o{ room_repairs : "wird repariert durch"
+    room_subjects { int ticket PK
+                    text process
+                    text status
+                    text closed }
+    room_contracts { int seq PK
+                     text contract
+                     int ticket
+                     int run
+                     int step
+                     text status
+                     text fault
+                     text repair
+                     text deadline
+                     json fields }
+    room_runs { int number PK
+                int ticket
+                text outcome
+                text stop_reason
+                float cost_eur }
+    room_events { int seq PK
+                  int run
+                  int step
+                  text agent
+                  text kind
+                  json detail }
+    room_repairs { int id PK
+                   text action
+                   int ticket
+                   text state
+                   text result }
+```
+
+```mermaid
+sequenceDiagram
+    participant J as Jobs-Seite
+    participant B as Board
+    participant W as Worker
+    participant R as Raum (lifeos.db)
+    participant Web as Web-Prozess
+    J->>R: Apply: C1 (Snapshot, Ordner, Ticket)
+    B->>W: Ticket in Active
+    W->>R: C2 mit Frist 30 min
+    W->>R: Kreis: Lauf, Ereignisse, Agenten-Contracts, C3
+    B->>W: Ticket in Sent
+    W->>R: C4 mit Frist 30 min, nach dem Einfrieren grün
+    Web->>R: jede Minute: abgelaufene Fristen werden rot
+```
+
+## Folgen
+
+- **Migration:** fünf neue Tabellen (`room_*`) über `Database.migrate("room", …)`. Bestehende Tabellen bleiben
+  unberührt. Bewerbungen von vor dem Umbau werden beim nächsten Board-Durchgang aus dem Index nachgetragen.
+- **Schnittstelle:** `/api/room/…` (Pipeline, Liste je Contract, ein Contract, Reparatur). Die Seite fragt ab;
+  es gibt weder SSE noch WebSockets.
+- **Alter Raum:** Umgezogene Bausteine zeigen dort keine Ampel mehr, sondern den Verweis auf den neuen Raum.
+- **Später schwerer:** Web-Prozess und Worker schreiben beide in den Raum. Das trägt SQLite mit WAL; ein dritter
+  schreibender Prozess auf einer anderen Maschine ginge so nicht.

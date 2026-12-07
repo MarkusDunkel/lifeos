@@ -1,0 +1,229 @@
+"""The application process in the room: who writes which pipeline contract, and when.
+
+Pipeline: postings → (C1) start an application → (C2) application circle → (C3) send /
+archive → (C4) examples. "Start an application" and "send / archive" work as before and
+additionally leave their contract here; the repairs of C1 and C4 live here too.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Any, cast
+
+import yaml
+
+from lifeos.core.files import FileStore
+from lifeos.core.vault import Vault
+from lifeos.modules.applications.board import CLOSING, NEW, SENT, BoardItem
+from lifeos.modules.applications.profile import EXAMPLE_CVS_DIR, EXAMPLES_DIR
+from lifeos.modules.applications.service import Applications
+from lifeos.modules.room.contracts import REPAIR_FREEZE, REPAIR_SNAPSHOT, State, ref
+from lifeos.modules.room.service import APPLICATIONS, Room
+from lifeos.modules.room.store import Repair, Subject
+
+log = logging.getLogger("lifeos.room")
+
+NOTHING_TO_FREEZE = "no review package, nothing frozen"  # what Applications.sent answers
+Comments = Callable[[BoardItem], list[dict[str, Any]]]
+
+
+class ApplicationRoom:
+    def __init__(self, room: Room, vault: Vault, files: FileStore | None,
+                 applications: Applications, comments: Comments | None = None,
+                 repairs: bool = True) -> None:  # fmt: skip
+        """``repairs``: this process runs the repairs of C1 and C4 (one process only, the
+        web process: it is never blocked by a long agent run)."""
+        self.room = room
+        self.vault = vault
+        self.files = files
+        self.applications = applications
+        self.comments = comments
+        applications.on_started = self.started
+        if repairs:
+            room.actions[REPAIR_SNAPSHOT] = self._repair_snapshot
+            room.actions[REPAIR_FREEZE] = self._repair_freeze
+
+    # -- C1 -----------------------------------------------------------------------------------
+
+    def started(self, number: int, entry: dict[str, Any], status: str = NEW) -> State:
+        """An application exists: register it and write C1 from what is really in the vault."""
+        folder = str(entry.get("folder") or "")
+        self.room.subject(Subject(
+            ticket=number,
+            process=APPLICATIONS,
+            company=str(entry.get("company") or ""),
+            position=str(entry.get("title") or ""),
+            folder=folder,
+            url=str(entry.get("issue_url") or ""),
+            status=status,
+            status_since=str(entry.get("created") or ""),
+            created=str(entry.get("created") or ""),
+        ))  # fmt: skip
+        there = bool(folder) and self.vault.resolve(folder).is_dir()
+        fields: dict[str, Any] = {
+            "snapshot": ref(f"{folder}/Posting.md", "vault", self.vault.root) if there else None,
+            "company": entry.get("company") or "",
+            "folder": folder if there else "",
+            "ticket": {"number": number, "url": entry.get("issue_url") or "", "status": status},
+        }
+        return self.room.started(number, fields)
+
+    def backfill(self) -> int:
+        """Applications the room does not know yet (started before it existed, or while it
+        could not be written): register them from the index. Returns how many."""
+        known = {s.ticket for s in self.room.store.subjects(APPLICATIONS)}
+        added = 0
+        for number, entry in self.applications.index().items():
+            if int(number) in known:
+                continue
+            self.started(int(number), entry)
+            sent = self._sent_record(str(entry.get("folder") or ""))
+            if sent is not None:  # went out before the room existed: archived on that day
+                self.room.archived(int(number), self._archive_fields(int(number), entry))
+                self.room.store.close_subject(int(number), f"{sent}T00:00:00+00:00")
+            added += 1
+        return added
+
+    def _sent_record(self, folder: str) -> str | None:
+        """The day an application was sent (from ``sent.yaml``), or None."""
+        from lifeos.modules.sent.service import SENT_FILE
+
+        path = self.vault.resolve(f"{folder}/{SENT_FILE}") if folder else None
+        if path is None or not path.is_file():
+            return None
+        try:
+            data: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        return str(cast("dict[str, Any]", data).get("sent") or "") or None
+
+    # -- C2 -----------------------------------------------------------------------------------
+
+    def active(self, item: BoardItem) -> str | None:
+        """Board handler for "Active": the order for the circle (C2)."""
+        self._ensure(item.number)
+        comments = self.comments(item) if self.comments else []
+        fields: dict[str, Any] = {
+            "ticket": {"number": item.number, "url": item.url, "status": item.status},
+            "comments": comments,
+        }
+        self.room.ordered(item.number, fields)
+        return None
+
+    # -- C4 -----------------------------------------------------------------------------------
+
+    def sent(self, item: BoardItem) -> str | None:
+        """Board handler for "Sent": freeze as before, and leave C4 behind."""
+        self._ensure(item.number)
+        entry = self.applications.index().get(str(item.number)) or {}
+        self.room.archive_due(item.number, {"ticket": self._ticket(item.number, entry, SENT)})
+        return self._freeze(item.number, item)
+
+    def _freeze(self, number: int, item: Any) -> str | None:
+        entry = self.applications.index().get(str(number)) or {}
+        due = {"ticket": self._ticket(number, entry, SENT)}
+        try:
+            note = self.applications.sent(item)
+        except Exception as exc:
+            self.room.archived(number, due, error=f"{type(exc).__name__}: {exc}")
+            raise
+        if note == NOTHING_TO_FREEZE:
+            self.room.archived(number, due, reason="freezing failed: no review package")
+        else:
+            self.room.archived(number, self._archive_fields(number, entry))
+        return note
+
+    def _archive_fields(self, number: int, entry: dict[str, Any]) -> dict[str, Any]:
+        """What really lies in the file store and among the examples after freezing."""
+        from lifeos.modules.reviews.service import ReviewService
+
+        folder = str(entry.get("folder") or "")
+        name = folder.rsplit("/", 1)[-1]
+        pdfs: list[dict[str, Any]] = []
+        if self.files is not None and folder:
+            try:
+                package = ReviewService(self.vault, files=self.files).load(folder)
+            except (OSError, ValueError, yaml.YAMLError):
+                package = None
+            for document in package.documents if package else []:
+                view = document.view
+                if view.type == "pdf" and view.store == "files" and view.file:
+                    stored = ref(view.file, "files", self.files.root)
+                    if stored.get("rev"):
+                        pdfs.append(stored)
+        examples = [
+            found
+            for found in (ref(f"{directory}/{name}.md", "vault", self.vault.root)
+                          for directory in (EXAMPLES_DIR, EXAMPLE_CVS_DIR))
+            if found.get("rev")
+        ]  # fmt: skip
+        return {
+            "pdfs": pdfs if len(pdfs) >= 2 else [],  # letter and CV, or it is not frozen
+            "examples": examples if len(examples) >= 2 else [],
+            "ticket": self._ticket(number, entry, SENT),
+        }
+
+    # -- deadlines ----------------------------------------------------------------------------
+
+    def sweep(self) -> None:
+        """One round of the minute check: missed deadlines turn red, waiting repairs run."""
+        self.room.sweep()
+        self.room.run_repairs()
+
+    # -- the board ----------------------------------------------------------------------------
+
+    def observe(self, items: list[BoardItem]) -> None:
+        self.backfill()
+        self.room.observe({i.number: i.status or "" for i in items}, CLOSING)
+
+    def _ensure(self, number: int) -> None:
+        if self.room.store.subject(number) is None:
+            entry = self.applications.index().get(str(number))
+            if entry is not None:
+                self.started(number, entry)
+
+    def _ticket(self, number: int, entry: dict[str, Any], status: str) -> dict[str, Any]:
+        return {"number": number, "url": entry.get("issue_url") or "", "status": status}
+
+    # -- repairs ------------------------------------------------------------------------------
+
+    def _repair_snapshot(self, repair: Repair) -> str:
+        entry = self.applications.index().get(str(repair.ticket))
+        if entry is None:
+            raise LookupError(f"no application for ticket #{repair.ticket}")
+        note = self.applications.resnapshot(repair.ticket)
+        subject = self.room.store.subject(repair.ticket)
+        state = self.started(repair.ticket, entry, subject.status if subject else NEW)
+        return f"{note}; C1 is {state.status}"
+
+    def _repair_freeze(self, repair: Repair) -> str:
+        class Ticket:  # what Applications.sent reads of a board item
+            number = repair.ticket
+
+        note = self._freeze(repair.ticket, Ticket())
+        return f"{note}; C4 is {self.room.current('C4', repair.ticket).status}"
+
+
+def owner_comments(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The owner's comments of a ticket, numbered in the order they were written: the order
+    for the circle. Comments of agents (they carry a marker) are left out."""
+    from lifeos.agents import comments
+    from lifeos.modules.reviews import handoff
+
+    out: list[dict[str, Any]] = []
+    for note in notes:
+        body = str(note.get("body") or "").strip()
+        if not body or comments.agent_of(body) is not None:
+            continue
+        sealed = handoff.parse_marker(body) is not None  # sent from the review page
+        out.append({
+            "n": len(out) + 1,
+            "text": "review round sent from the review page" if sealed else body,
+            "review": sealed,
+            "at": str(note.get("createdAt") or ""),
+            "url": str(note.get("url") or ""),
+        })  # fmt: skip
+    return out

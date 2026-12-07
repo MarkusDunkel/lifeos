@@ -407,6 +407,14 @@ def test_application_cycle(tmp_path):
     assert [a["agent"] for a in writer["ai"]] == ["application-writer"]
     assert [a["agent"] for a in by_id["agents"]["ai"]] == ["assistant"]  # not listed twice
     assert by_id["applications-board"]["reaction"] == "Sent"
+    # start and archive are shown in control room v2 now; the writer only once the circle is on
+    assert start["movedTo"] == "applications" and start["level"] == "off"
+    assert by_id["applications-board"]["reason"] == "moved to Control Room v2"
+    assert not writer["movedTo"]
+    circle = settings(tmp_path, github_token="t", applications_project="me/4", agents_interval=120,
+                      github_projects="me/3", application_circle=True)  # fmt: skip
+    moved = Control(circle, Vault.open(s.vault_root), s.state_dir / "jobs.json").status(now)
+    assert next(p for p in moved["processes"] if p["id"] == "application-writer")["movedTo"]
 
 
 def test_second_order_manager_and_derived_boards(tmp_path):

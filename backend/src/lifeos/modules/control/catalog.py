@@ -14,6 +14,7 @@ should run but is not set up shows as such instead of silently missing.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from lifeos.core.config import Settings
 
@@ -134,6 +135,12 @@ class Process:
     ai: tuple[str, ...] = ()  # agents whose model it calls (``WORKFLOW_AGENTS`` = board agents)
     description: str = ""
     ref: str = ""  # the global id, e.g. ``D-8``, see ``REFS``
+    # the process of control room v2 that shows this block now: no light here any more
+    moved_to: str = ""
+
+
+ROOM_APPLICATIONS = "applications"  # the pipeline of control room v2 (``lifeos.modules.room``)
+MOVED = "moved to Control Room v2"
 
 
 @dataclass
@@ -166,7 +173,9 @@ def _every(seconds: int) -> str:
     return f"every {seconds} s"
 
 
-def _job(pid: str, label: str, seconds: int, enabled: bool = True, via: str = "", **kw) -> Process:
+def _job(
+    pid: str, label: str, seconds: int, enabled: bool = True, via: str = "", **kw: Any
+) -> Process:
     """``via``: a service the job uses as a tool, named in its trigger line instead of
     being drawn as a source (e.g. the routing service of the commute times)."""
     warn, fail = interval(seconds) if seconds > 0 else (None, None)
@@ -179,7 +188,7 @@ def _job(pid: str, label: str, seconds: int, enabled: bool = True, via: str = ""
     )  # fmt: skip
 
 
-def _daily(pid: str, label: str, at: str | None, enabled: bool = True, **kw) -> Process:
+def _daily(pid: str, label: str, at: str | None, enabled: bool = True, **kw: Any) -> Process:
     """Daily jobs: yellow 1 h after the slot without success, red after 4 h (the
     scheduler retries hourly, at most three times)."""
     return Process(
@@ -494,6 +503,7 @@ def build_catalog(s: Settings) -> Catalog:
             reacts_to=("act-job-assessments",),
             reaction="Apply",
             run_path=None,
+            moved_to=ROOM_APPLICATIONS,
             hint="On the Jobs page: 'Apply' at a posting.",
             description="Opens the ticket in New on the applications board and the folder in "
             "Career/Applications with a snapshot of the posting.",
@@ -509,6 +519,8 @@ def build_catalog(s: Settings) -> Catalog:
             reaction="Active",
             checks=("github",),
             ai=("application-writer",),
+            # the writer moves when the circle takes over its tickets
+            moved_to=ROOM_APPLICATIONS if s.application_circle else "",
             description="Takes applications you move to Active: researches, writes CV and "
             "cover letter into the folder and moves the ticket to In Review.",
         ),  # fmt: skip
@@ -521,6 +533,7 @@ def build_catalog(s: Settings) -> Catalog:
             checks=("github",),
             reacts_to=("act-applications",),
             reaction="Sent",
+            moved_to=ROOM_APPLICATIONS,
             description="Reacts to Sent: freezes the PDFs and keeps letter and CV as examples; "
             "forgets applications whose ticket was deleted.",
         ),  # fmt: skip

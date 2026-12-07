@@ -1,0 +1,134 @@
+import { queryOptions } from "@tanstack/react-query";
+import { api } from "../../lib/api";
+
+/** How a contract stands. ``running``: handed over, its deadline has not passed yet. */
+export type Status = "grey" | "running" | "green" | "red";
+/** Why a contract is red: something broke, a check failed, or nothing came in time. */
+export type Fault = "" | "technical" | "quality" | "missing";
+
+export type PipelineNode = {
+  id: string;
+  label: string;
+  kind: "source" | "process" | "circle" | "dataset";
+  status: Status;
+  enabled?: boolean;
+};
+
+export type PipelineContract = {
+  id: string;
+  label: string;
+  sender: string;
+  receiver: string;
+  deadlineMinutes: number | null;
+  status: Status;
+  counts: Partial<Record<Status, number>>;
+};
+
+export type Pipeline = {
+  process: string;
+  checkedAt: string;
+  circleEnabled: boolean;
+  applications: number;
+  nodes: PipelineNode[];
+  links: { from: string; to: string; contracts: string[] }[];
+  contracts: PipelineContract[];
+  /** The fixed entry points for a repair: action → what it does. */
+  repairs: Record<string, string>;
+};
+
+export type Subject = {
+  ticket: number;
+  company: string;
+  position: string;
+  url: string;
+  folder: string;
+  boardStatus: string;
+  closed: string | null;
+};
+
+export type ListRow = Subject & {
+  status: Status;
+  reason: string;
+  note: string;
+  deadline: string | null;
+  run: number | null;
+};
+
+export type Check = { status: Status; reason: string };
+
+export type ContractState = {
+  contract: string;
+  ticket: number;
+  status: Status;
+  reason: string;
+  fault: Fault;
+  repair: string;
+  repairLabel: string;
+  written: Check;
+  read: Check;
+  fields: Record<string, unknown>;
+  missing: string[];
+  deadline: string | null;
+  note: string;
+  error: string;
+  run: number | null;
+  step: number | null;
+  at: string;
+};
+
+export type FieldSpec = { key: string; label: string; required: boolean; reference: boolean };
+
+export type Repair = {
+  id: number;
+  at: string;
+  action: string;
+  label: string;
+  run: number | null;
+  agent: string;
+  by: string;
+  state: "pending" | "done" | "failed";
+  result: string;
+  done: string | null;
+};
+
+export type Transition = { at: string; status: Status; reason: string; note: string; run: number | null; step: number | null };
+
+export type ContractView = {
+  subject: Subject;
+  type: { id: string; label: string; sender: string; receiver: string; deadlineMinutes: number | null; fields: FieldSpec[] };
+  state: ContractState;
+  history: Transition[];
+  repairs: Repair[];
+};
+
+/** Look again soon while something is under way, calmly otherwise. */
+const pace = (busy: boolean) => (busy ? 5_000 : 30_000);
+
+export const pipelineQuery = queryOptions({
+  queryKey: ["room", "pipeline"],
+  queryFn: () => api<Pipeline>("/api/room/pipeline"),
+  refetchInterval: (query) => pace(Boolean(query.state.data?.contracts.some((c) => c.counts.running))),
+});
+
+export const listingQuery = (contract: string) =>
+  queryOptions({
+    queryKey: ["room", "contracts", contract],
+    queryFn: () => api<{ contract: string; items: ListRow[] }>(`/api/room/contracts/${contract}`),
+    refetchInterval: 30_000,
+  });
+
+export const contractQuery = (contract: string, ticket: number, run?: number, step?: number) =>
+  queryOptions({
+    queryKey: ["room", "contract", contract, ticket, run ?? null, step ?? null],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (run !== undefined) params.set("run", String(run));
+      if (step !== undefined) params.set("step", String(step));
+      const query = params.toString();
+      return api<ContractView>(`/api/room/contracts/${contract}/${ticket}${query ? `?${query}` : ""}`);
+    },
+    refetchInterval: (query) => pace(query.state.data?.state.status === "running"),
+  });
+
+export const requestRepair = (body: { action: string; ticket: number; run?: number; agent?: string }) =>
+  api<Repair>("/api/room/repair", { method: "POST", json: body });

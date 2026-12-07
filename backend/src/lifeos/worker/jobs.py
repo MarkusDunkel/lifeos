@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.connectors.moodle.client import MoodleError
@@ -184,11 +185,22 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
     """Poll the applications board and run the handler of each column change once;
     release the postings of applications whose ticket was deleted."""
     from lifeos.connectors.github.client import GitHubClient, GitHubError
+    from lifeos.core.db import Database
     from lifeos.core.files import FileStore
     from lifeos.core.git_sync import background_committer
-    from lifeos.modules.applications.board import SENT, BoardError, BoardWatcher, split_project
+    from lifeos.modules.applications.board import (
+        ACTIVE,
+        SENT,
+        BoardError,
+        BoardItem,
+        BoardWatcher,
+        split_project,
+    )
     from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
     from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.room.applications import ApplicationRoom, owner_comments
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
     from lifeos.modules.sheets.service import Sheets
 
     vault = Vault.open(settings.vault_root)
@@ -204,6 +216,9 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
         files=files,
         sheets=Sheets(vault, files, timezone=settings.timezone),
     )
+    # the control room: the handlers below leave their contracts (C2, C4) there
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    rooms = ApplicationRoom(room, vault, files, applications, repairs=False)
 
     def run() -> JobResult:
         if not settings.github_token or not settings.applications_project:
@@ -213,10 +228,18 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
             owner, number = split_project(settings.applications_project)
             watcher = BoardWatcher(
                 gh, gh.project(owner, number), vault.resolve(BOARD_STATE_FILE),
-                handlers={SENT: applications.sent},  # freeze the PDFs of what went out
+                # Sent: freeze the PDFs of what went out; Active: the order for the circle
+                handlers={SENT: rooms.sent, ACTIVE: rooms.active},
             )  # fmt: skip
+
+            def order(item: BoardItem) -> list[dict[str, Any]]:
+                return owner_comments(gh.issue_comments(item.issue_id))
+
+            rooms.comments = order
             events = watcher.poll()
             events += applications.reconcile({item.item_id for item in watcher.items})
+            rooms.observe(watcher.items)
+            events += room.run_repairs()
         except (GitHubError, BoardError) as exc:
             return JobResult("error", f"applications board: {exc}")
         return JobResult("ok", "; ".join(events) if events else "no changes")
@@ -509,7 +532,6 @@ def control_report_job(settings: Settings) -> Callable[[], JobResult]:
 
 def manager_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """Let the LifeOS manager look after the boards and the control room."""
-    from typing import Any
 
     from lifeos.agents.releases import Releases
     from lifeos.agents.workflows import build_release, llm_settings

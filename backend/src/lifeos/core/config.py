@@ -223,6 +223,14 @@ class Settings(BaseSettings):
         ge=0,
         description="Seconds between board checks of `lifeos worker` for applications; 0 = off.",
     )
+    application_circle: bool = Field(
+        default=False,
+        description=(
+            "Tickets that arrive in Active go to the application circle (research, strategy, "
+            "CV, letter and a manager; shown in control room v2) instead of the application "
+            "writer. Off: the writer works as before."
+        ),
+    )
 
     agents_interval: int = Field(
         default=0,
