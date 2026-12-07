@@ -13,7 +13,7 @@ import pytest
 from lifeos.connectors.google.auth import GoogleAuth, GoogleError
 from lifeos.connectors.google.sync import EVENTS_FILE, MIRROR, CalendarSync
 from lifeos.core.config import Settings
-from lifeos.core.vault import Vault
+from lifeos.core.vault import Vault, write_atomic
 
 NOW = datetime(2026, 11, 23, 18, 0, tzinfo=UTC).timestamp()
 
@@ -367,3 +367,79 @@ def test_split_and_answer_keep_the_owner_text(sync, fake):
     assert desc.startswith("Unterwegs, nur Sport. Abends Kino.")
     assert desc.endswith("——— Planner ———\n23.11. 19:00 Nur Laufen um 9 geplant.")
     assert not sync.answer_thread("2030-01-01", ["x"])
+
+
+# -- API contract: every answer has the fields the frontend types are generated from ----
+
+
+class ConnectedAuth:
+    """Stands in for GoogleAuth with a stored token."""
+
+    connected = True
+
+    def account(self) -> str:
+        return "someone@example.org"
+
+
+@pytest.fixture
+def api(sync: CalendarSync):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from lifeos.modules.calendar.router import build_router
+
+    app = FastAPI()
+    app.include_router(build_router(sync, ConnectedAuth(), []))
+    return TestClient(app)
+
+
+def test_api_answers_before_the_first_sync(api):
+    status = api.get("/api/calendar/status").json()
+    assert status["connected"] is True and status["account"] == "someone@example.org"
+    assert status["target"] is None and status["last"] is None
+    assert status["inputs"] == [{"id": "primary", "label": "Privat"}]
+    assert status["thread"]["title"] == "💬 Planner"
+    assert api.get("/api/calendar/events").json() == {
+        "synced_at": None,
+        "window": None,
+        "target": None,
+        "events": [],
+        "manual": [],
+        "plans": [],
+        "threads": [],
+    }
+
+
+def test_api_sync_calendars_inputs_and_events(api, fake):
+    fake.add("primary", "Dentist", "2026-11-24T09:00:00+01:00", "2026-11-24T10:00:00+01:00")
+    report = api.post("/api/calendar/sync").json()
+    assert report["created"] == 1 and report["errors"] == []
+    assert set(report) == {
+        "at", "inputs", "events", "created", "updated", "deleted", "manual", "errors"
+    }  # fmt: skip
+
+    status = api.get("/api/calendar/status").json()
+    assert status["last"] == report and status["target"]
+
+    cals = {c["id"]: c for c in api.get("/api/calendar/calendars").json()}
+    assert cals["primary"]["input"] is True and cals["primary"]["label"] == "Privat"
+    assert cals[status["target"]]["target"] is True
+
+    store = api.get("/api/calendar/events").json()
+    assert [e["title"] for e in store["events"]] == ["Dentist"]
+    assert "raw_start" not in store["events"][0]
+    assert len(store["threads"]) == 8 and store["window"]["start"] < store["window"]["end"]
+
+    saved = api.put("/api/calendar/inputs", json={"inputs": [{"id": "work", "label": ""}]}).json()
+    assert saved["inputs"] == [{"id": "work", "label": "work"}]
+    assert saved["target"] == status["target"]
+
+
+def test_api_reads_an_older_report_and_a_hand_edited_target(api, sync):
+    from lifeos.connectors.google.sync import REPORT_FILE
+
+    write_atomic(sync.vault.resolve(REPORT_FILE), json.dumps({"at": "2026-01-01T00:00:00"}))
+    sync.save_config(12345, [])  # a number, as typed by hand in YAML
+    status = api.get("/api/calendar/status").json()
+    assert status["last"]["manual"] == 0 and status["last"]["errors"] == []
+    assert status["target"] == "12345"

@@ -2039,6 +2039,90 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** CalendarConfigOut */
+        CalendarConfigOut: {
+            /** Inputs */
+            inputs: components["schemas"]["CalendarInputOut"][];
+            /** Target */
+            target: string | null;
+            thread: components["schemas"]["ThreadTextsOut"];
+        };
+        /**
+         * CalendarEventOut
+         * @description One collected event. Stores written by older versions may miss fields, hence the defaults.
+         */
+        CalendarEventOut: {
+            /**
+             * All Day
+             * @default false
+             */
+            all_day: boolean;
+            /**
+             * Busy
+             * @default true
+             */
+            busy: boolean;
+            /**
+             * Calendar
+             * @default
+             */
+            calendar: string;
+            /**
+             * Calendar Id
+             * @default
+             */
+            calendar_id: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * End
+             * @default
+             */
+            end: string;
+            /**
+             * Hash
+             * @default
+             */
+            hash: string;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * Kind
+             * @default
+             */
+            kind: string;
+            /**
+             * Lifeos Id
+             * @default
+             */
+            lifeos_id: string;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
+             * Start
+             * @default
+             */
+            start: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /** CalendarInput */
         CalendarInput: {
             /** Id */
@@ -2048,6 +2132,134 @@ export interface components {
              * @default
              */
             label: string;
+        };
+        /** CalendarInputOut */
+        CalendarInputOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** CalendarStatusOut */
+        CalendarStatusOut: {
+            /** Account */
+            account: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Inputs */
+            inputs: components["schemas"]["CalendarInputOut"][];
+            last: components["schemas"]["CalendarSyncReportOut"] | null;
+            /** Missing */
+            missing: string[];
+            /** Target */
+            target: string | null;
+            thread: components["schemas"]["ThreadTextsOut"];
+        };
+        /**
+         * CalendarStoreOut
+         * @description The local copy of the last sync; before the first sync everything is empty.
+         */
+        CalendarStoreOut: {
+            /**
+             * Events
+             * @default []
+             */
+            events: components["schemas"]["CalendarEventOut"][];
+            /**
+             * Manual
+             * @default []
+             */
+            manual: components["schemas"]["CalendarEventOut"][];
+            /**
+             * Plans
+             * @default []
+             */
+            plans: components["schemas"]["CalendarEventOut"][];
+            /** Synced At */
+            synced_at?: string | null;
+            /** Target */
+            target?: string | null;
+            /**
+             * Threads
+             * @default []
+             */
+            threads: components["schemas"]["CalendarThreadOut"][];
+            window?: components["schemas"]["CalendarWindowOut"] | null;
+        };
+        /**
+         * CalendarSyncReportOut
+         * @description What a sync did. Reports stored by older versions may miss fields, hence the defaults.
+         */
+        CalendarSyncReportOut: {
+            /**
+             * At
+             * @default
+             */
+            at: string;
+            /**
+             * Created
+             * @default 0
+             */
+            created: number;
+            /**
+             * Deleted
+             * @default 0
+             */
+            deleted: number;
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
+            /**
+             * Events
+             * @default 0
+             */
+            events: number;
+            /**
+             * Inputs
+             * @default 0
+             */
+            inputs: number;
+            /**
+             * Manual
+             * @default 0
+             */
+            manual: number;
+            /**
+             * Updated
+             * @default 0
+             */
+            updated: number;
+        };
+        /** CalendarThreadOut */
+        CalendarThreadOut: {
+            /** Date */
+            date: string;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /**
+             * Planner
+             * @default
+             */
+            planner: string;
+        };
+        /** CalendarWindowOut */
+        CalendarWindowOut: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /** ConnectPollOut */
         ConnectPollOut: {
@@ -2255,6 +2467,36 @@ export interface components {
              * @default
              */
             rules: string;
+        };
+        /** GoogleCalendarOut */
+        GoogleCalendarOut: {
+            /** Color */
+            color: string | null;
+            /** Id */
+            id: string;
+            /** Input */
+            input: boolean;
+            /** Label */
+            label: string | null;
+            /** Name */
+            name: string;
+            /** Primary */
+            primary: boolean;
+            /** Target */
+            target: boolean;
+        };
+        /** GoogleConnectOut */
+        GoogleConnectOut: {
+            /** Url */
+            url: string;
+        };
+        /** GoogleDisconnectOut */
+        GoogleDisconnectOut: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "disconnected";
         };
         /** GradeBody */
         GradeBody: {
@@ -3030,6 +3272,18 @@ export interface components {
             /** Topics */
             topics: string[];
         };
+        /**
+         * ThreadTextsOut
+         * @description Wording of the day threads (``thread:`` in Calendars.md, else the defaults).
+         */
+        ThreadTextsOut: {
+            /** Hint */
+            hint: string;
+            /** Separator */
+            separator: string;
+            /** Title */
+            title: string;
+        };
         /** TopicProgressOut */
         TopicProgressOut: {
             /** Cards */
@@ -3608,9 +3862,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["GoogleCalendarOut"][];
                 };
             };
         };
@@ -3630,9 +3882,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CalendarStoreOut"];
                 };
             };
         };
@@ -3652,9 +3902,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GoogleConnectOut"];
                 };
             };
         };
@@ -3674,9 +3922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GoogleDisconnectOut"];
                 };
             };
         };
@@ -3700,9 +3946,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CalendarConfigOut"];
                 };
             };
             /** @description Validation Error */
@@ -3731,9 +3975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CalendarStatusOut"];
                 };
             };
         };
@@ -3753,9 +3995,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CalendarSyncReportOut"];
                 };
             };
         };
