@@ -42,6 +42,7 @@ dev = [
     "pytest>=8.3",
     "httpx>=0.28",
     "ruff>=0.8",
+    "basedpyright>=1.40.2",
 ]
 
 [build-system]
@@ -61,3 +62,10 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient"]
+
+[tool.basedpyright]
+# Strict typing for the application code. Old findings live in
+# .basedpyright/baseline.json; that file may only shrink (see docs/guardrails.md).
+include = ["src"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
