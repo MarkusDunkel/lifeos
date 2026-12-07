@@ -259,15 +259,15 @@ class ReviewService:
             raise FeedbackError("feedback files cannot be reviewed", 400)
         return rel
 
-    def round(self, path: str, doc: int, round_id: str) -> dict:
+    def round(self, path: str, doc: int, round_id: str) -> dict[str, Any]:
         return self.feedback.round(self._source(path, doc), round_id)
 
-    def start(self, path: str, doc: int) -> dict:
+    def start(self, path: str, doc: int) -> dict[str, Any]:
         return self.feedback.start(self._source(path, doc))
 
     def add_item(self, path: str, doc: int, round_id: str, *, start_line: int, end_line: int,
                  scope: Scope, feedback: str, quote: str | None = None,
-                 region: Region | None = None) -> dict:  # fmt: skip
+                 region: Region | None = None) -> dict[str, Any]:  # fmt: skip
         if scope == "rendered-region":
             _, d, _ = self._document(path, doc)
             if d.view.type not in ("pdf", "pdf-generated"):
@@ -276,13 +276,15 @@ class ReviewService:
                                       end_line=end_line, scope=scope, feedback=feedback,
                                       quote=quote, region=region)  # fmt: skip
 
-    def update_item(self, path: str, doc: int, round_id: str, item_id: str, text: str) -> dict:
+    def update_item(
+        self, path: str, doc: int, round_id: str, item_id: str, text: str
+    ) -> dict[str, Any]:
         return self.feedback.update_item(self._source(path, doc), round_id, item_id, text)
 
-    def delete_item(self, path: str, doc: int, round_id: str, item_id: str) -> dict:
+    def delete_item(self, path: str, doc: int, round_id: str, item_id: str) -> dict[str, Any]:
         return self.feedback.delete_item(self._source(path, doc), round_id, item_id)
 
-    def seal(self, path: str, doc: int, round_id: str) -> dict:
+    def seal(self, path: str, doc: int, round_id: str) -> dict[str, Any]:
         return self.feedback.seal(self._source(path, doc), round_id)
 
     def discard(self, path: str, doc: int, round_id: str) -> None:

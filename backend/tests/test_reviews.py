@@ -290,3 +290,21 @@ def test_freeze_writes_nothing_when_a_view_fails(vault_root, package) -> None:
         ReviewService(Vault.open(vault_root), generators={"fake-letter": broken}).freeze(PKG, "x")
     assert not (package / "Anschreiben.pdf").exists()
     assert "frozen" not in (package / "review.yaml").read_text(encoding="utf-8")
+
+
+def test_list_names_every_field_also_for_a_broken_package(client, package) -> None:
+    broken = package.parent / "Kaputt"
+    broken.mkdir()
+    (broken / "review.yaml").write_text("title: x\n", encoding="utf-8")  # no documents
+    by_title = {p["title"]: p for p in client.get("/api/reviews").json()}
+    bad = by_title[f"{PKG.rsplit('/', 1)[0]}/Kaputt"]
+    assert "no documents" in bad["error"] and bad["documents"] == 0
+    assert bad["ticket"] is None and bad["frozen"] is None
+    good = by_title["Bewerbung – Beispiel AG"]
+    assert good["error"] is None and good["ticket"] == "someone/board#7" and good["frozen"] is None
+
+    ref = {"path": PKG, "doc": 1}
+    rid = client.post("/api/reviews/rounds", json=ref).json()["round"]
+    assert client.post("/api/reviews/rounds/discard", json={**ref, "round": rid}).json() == {
+        "ok": True
+    }

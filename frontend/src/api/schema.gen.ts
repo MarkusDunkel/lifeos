@@ -3647,6 +3647,31 @@ export interface components {
             /** Notes */
             notes: components["schemas"]["NoteOut"][];
         };
+        /** OkOut */
+        OkOut: {
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * PackageInfoOut
+         * @description One package in the list. A broken ``review.yaml`` is listed with ``error`` set.
+         */
+        PackageInfoOut: {
+            /** Documents */
+            documents: number;
+            /** Error */
+            error: string | null;
+            /** Frozen */
+            frozen: string | null;
+            /** Modified */
+            modified: string;
+            /** Path */
+            path: string;
+            /** Ticket */
+            ticket: string | null;
+            /** Title */
+            title: string;
+        };
         /** PackageRef */
         PackageRef: {
             /** Path */
@@ -4342,6 +4367,41 @@ export interface components {
              */
             skill: string;
         };
+        /** ReviewDocumentOut */
+        ReviewDocumentOut: {
+            /** Content */
+            content: string;
+            /** Exists */
+            exists: boolean;
+            /** Index */
+            index: number;
+            /** Label */
+            label: string;
+            /** Rounds */
+            rounds: components["schemas"]["RoundInfoOut"][];
+            /** Sha256 */
+            sha256: string;
+            /** Source */
+            source: string;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "markdown" | "pdf" | "pdf-generated" | "none";
+        };
+        /** ReviewPackageOut */
+        ReviewPackageOut: {
+            /** Documents */
+            documents: components["schemas"]["ReviewDocumentOut"][];
+            /** Frozen */
+            frozen: string | null;
+            /** Path */
+            path: string;
+            /** Ticket */
+            ticket: string | null;
+            /** Title */
+            title: string;
+        };
         /**
          * RoundInfoOut
          * @description One feedback round in the list of a document.
@@ -4553,11 +4613,34 @@ export interface components {
             ids: number[];
         };
         /**
+         * SendResultOut
+         * @description What "Send feedback" posted: the ticket, its link and the sealed rounds.
+         */
+        SendResultOut: {
+            /** Comments */
+            comments: number;
+            /** Rounds */
+            rounds: components["schemas"]["SentRoundOut"][];
+            /** Ticket */
+            ticket: string;
+            /** Url */
+            url: string | null;
+        };
+        /**
          * SentDocumentsOut
          * @description What went out with a sent application, as far as the sheet is concerned.
          */
         SentDocumentsOut: {
             sheet: components["schemas"]["SentSheetOut"] | null;
+        };
+        /** SentRoundOut */
+        SentRoundOut: {
+            /** Label */
+            label: string;
+            /** Round */
+            round: string;
+            /** Source */
+            source: string;
         };
         /** SentSheetOut */
         SentSheetOut: {
@@ -7520,9 +7603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["PackageInfoOut"][];
                 };
             };
         };
@@ -7544,9 +7625,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReviewPackageOut"];
                 };
             };
             /** @description Validation Error */
@@ -7579,9 +7658,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -7614,9 +7691,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -7649,9 +7724,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["OkOut"];
                 };
             };
             /** @description Validation Error */
@@ -7684,9 +7757,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -7719,9 +7790,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -7754,9 +7823,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RoundOut"];
                 };
             };
             /** @description Validation Error */
@@ -7789,9 +7856,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SealedOut"];
                 };
             };
             /** @description Validation Error */
@@ -7824,9 +7889,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SendResultOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,49 +1,25 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api, qs } from "../../lib/api";
-import type { RoundData, RoundInfo } from "../workspaces/api";
+import { client, type Schemas, unwrap } from "../../api/client";
 import type { NewItem, RoundsApi } from "../review/ReviewPane";
 
-export type ViewType = "markdown" | "pdf" | "pdf-generated" | "none";
-
-export type PackageInfo = {
-  path: string;
-  title: string;
-  ticket?: string | null;
-  frozen?: string | null; // date the package was frozen (e.g. an application sent)
-  documents: number;
-  modified: string;
-  error?: string;
-};
-
-export type ReviewDocument = {
-  index: number;
-  label: string;
-  source: string;
-  exists: boolean;
-  content: string;
-  sha256: string;
-  view: ViewType;
-  rounds: RoundInfo[];
-};
-
-export type ReviewPackage = {
-  path: string;
-  title: string;
-  ticket: string | null;
-  frozen: string | null;
-  documents: ReviewDocument[];
-};
+export type PackageInfo = Schemas["PackageInfoOut"];
+export type ReviewDocument = Schemas["ReviewDocumentOut"];
+export type ViewType = ReviewDocument["view"];
+export type ReviewPackage = Schemas["ReviewPackageOut"];
+export type SendResult = Schemas["SendResultOut"];
 
 export const packagesQuery = queryOptions({
   queryKey: ["reviews", "list"],
-  queryFn: () => api<PackageInfo[]>("/api/reviews"),
+  queryFn: () => unwrap(client.GET("/api/reviews")),
 });
 
 export const packageQuery = (path: string) =>
   queryOptions({
     queryKey: ["reviews", "package", path],
-    queryFn: () => api<ReviewPackage>(`/api/reviews/package?${qs({ path })}`),
+    queryFn: () => unwrap(client.GET("/api/reviews/package", { params: { query: { path } } })),
   });
+
+const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
 export const viewUrl = (path: string, doc: number, version: string) =>
   `/api/reviews/view?${qs({ path, doc: String(doc), v: version.slice(0, 12) })}`;
@@ -54,8 +30,6 @@ export function ticketUrl(ref: string): string | null {
   return m ? `https://github.com/${m[1]}/issues/${m[2]}` : null;
 }
 
-const post = <T>(path: string, json: unknown, method = "POST") => api<T>(path, { method, json });
-
 export function roundsApi(path: string, doc: number): RoundsApi {
   const ref = { path, doc };
   return {
@@ -63,21 +37,20 @@ export function roundsApi(path: string, doc: number): RoundsApi {
     round: (round) =>
       queryOptions({
         queryKey: ["reviews", "round", path, doc, round],
-        queryFn: () => api<RoundData>(`/api/reviews/round?${qs({ path, doc: String(doc), round })}`),
+        queryFn: () => unwrap(client.GET("/api/reviews/round", { params: { query: { path, doc, round } } })),
       }),
-    start: () => post<RoundData>("/api/reviews/rounds", ref),
-    add: (round, item: NewItem) => post<RoundData>("/api/reviews/rounds/items", { ...ref, round, ...item }),
-    update: (round, id, feedback) => post<RoundData>("/api/reviews/rounds/items", { ...ref, round, id, feedback }, "PUT"),
-    remove: (round, id) => post<RoundData>("/api/reviews/rounds/items/delete", { ...ref, round, id }),
+    start: () => unwrap(client.POST("/api/reviews/rounds", { body: ref })),
+    add: (round, item: NewItem) => unwrap(client.POST("/api/reviews/rounds/items", { body: { ...ref, round, ...item } })),
+    update: (round, id, feedback) =>
+      unwrap(client.PUT("/api/reviews/rounds/items", { body: { ...ref, round, id, feedback } })),
+    remove: (round, id) => unwrap(client.POST("/api/reviews/rounds/items/delete", { body: { ...ref, round, id } })),
     // no `seal`: rounds of a package are sealed together by "Send feedback"
-    discard: (round) => post("/api/reviews/rounds/discard", { ...ref, round }),
+    discard: (round) => unwrap(client.POST("/api/reviews/rounds/discard", { body: { ...ref, round } })),
   };
 }
 
-export type SendResult = { ticket: string; url: string | null; comments: number };
-
 /** Post the open comments of all documents to the package's ticket and seal their rounds. */
-export const sendFeedback = (path: string) => post<SendResult>("/api/reviews/send", { path });
+export const sendFeedback = (path: string) => unwrap(client.POST("/api/reviews/send", { body: { path } }));
 
 /** Comments in open drafts, counted once per file (two documents may share a source). */
 export function pendingComments(docs: ReviewDocument[]): number {

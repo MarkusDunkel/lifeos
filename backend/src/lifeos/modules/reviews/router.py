@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from lifeos.modules.reviews.package import PackageError
 from lifeos.modules.reviews.service import ReviewService, ViewError
 from lifeos.modules.workspaces.feedback import Region, Scope
+from lifeos.modules.workspaces.router import RoundInfoOut, RoundOut, SealedOut
 
 
 class PackageRef(BaseModel):
@@ -49,22 +53,75 @@ class DeleteItem(RoundRef):
     id: str
 
 
+class PackageInfoOut(BaseModel):
+    """One package in the list. A broken ``review.yaml`` is listed with ``error`` set."""
+
+    # the service leaves keys out; the answer always carries them (null) and the contract says so
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    path: str
+    title: str
+    ticket: str | None = None  # "owner/repo#12"
+    frozen: str | None = None  # date the package was frozen (e.g. an application sent)
+    documents: int
+    modified: str
+    error: str | None = None
+
+
+class ReviewDocumentOut(BaseModel):
+    index: int
+    label: str
+    source: str  # vault path of the commented file
+    exists: bool
+    content: str
+    sha256: str
+    view: Literal["markdown", "pdf", "pdf-generated", "none"]
+    rounds: list[RoundInfoOut]
+
+
+class ReviewPackageOut(BaseModel):
+    path: str
+    title: str
+    ticket: str | None
+    frozen: str | None
+    documents: list[ReviewDocumentOut]
+
+
+class SentRoundOut(BaseModel):
+    label: str
+    source: str
+    round: str
+
+
+class SendResultOut(BaseModel):
+    """What "Send feedback" posted: the ticket, its link and the sealed rounds."""
+
+    ticket: str
+    url: str | None
+    comments: int
+    rounds: list[SentRoundOut]
+
+
+class OkOut(BaseModel):
+    ok: bool
+
+
 def build_router(service: ReviewService) -> APIRouter:
     router = APIRouter(prefix="/api/reviews", tags=["reviews"])
 
-    def guarded(call):
+    def guarded[T](call: Callable[[], T]) -> T:
         try:
             return call()
         except PackageError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     @router.get("")
-    def packages() -> list[dict]:
-        return service.list()
+    def packages() -> list[PackageInfoOut]:
+        return [PackageInfoOut.model_validate(p) for p in service.list()]
 
     @router.get("/package")
-    def package(path: str = Query(...)) -> dict:
-        return guarded(lambda: service.package(path))
+    def package(path: str = Query(...)) -> ReviewPackageOut:
+        return ReviewPackageOut.model_validate(guarded(lambda: service.package(path)))
 
     @router.get("/view")
     def view(path: str = Query(...), doc: int = Query(...)) -> Response:
@@ -76,41 +133,48 @@ def build_router(service: ReviewService) -> APIRouter:
         return Response(pdf, media_type="application/pdf", headers=headers)
 
     @router.get("/round")
-    def get_round(path: str = Query(...), doc: int = Query(...), round: str = Query(...)) -> dict:
-        return guarded(lambda: service.round(path, doc, round))
+    def get_round(
+        path: str = Query(...), doc: int = Query(...), round: str = Query(...)
+    ) -> RoundOut:
+        return RoundOut.model_validate(guarded(lambda: service.round(path, doc, round)))
 
     @router.post("/rounds")
-    def start(body: DocRef) -> dict:
-        return guarded(lambda: service.start(body.path, body.doc))
+    def start(body: DocRef) -> RoundOut:
+        return RoundOut.model_validate(guarded(lambda: service.start(body.path, body.doc)))
 
     @router.post("/rounds/items")
-    def add_item(body: AddItem) -> dict:
-        return guarded(lambda: service.add_item(
+    def add_item(body: AddItem) -> RoundOut:
+        return RoundOut.model_validate(guarded(lambda: service.add_item(
             body.path, body.doc, body.round, start_line=body.start_line,
             end_line=body.end_line, scope=body.scope, feedback=body.feedback, quote=body.quote,
             region=Region(**body.region.model_dump()) if body.region else None,
-        ))  # fmt: skip
+        )))  # fmt: skip
 
     @router.put("/rounds/items")
-    def update_item(body: UpdateItem) -> dict:
-        return guarded(lambda: service.update_item(body.path, body.doc, body.round, body.id,
-                                                   body.feedback))  # fmt: skip
+    def update_item(body: UpdateItem) -> RoundOut:
+        return RoundOut.model_validate(guarded(lambda: service.update_item(
+            body.path, body.doc, body.round, body.id, body.feedback,
+        )))  # fmt: skip
 
     @router.post("/rounds/items/delete")
-    def delete_item(body: DeleteItem) -> dict:
-        return guarded(lambda: service.delete_item(body.path, body.doc, body.round, body.id))
+    def delete_item(body: DeleteItem) -> RoundOut:
+        return RoundOut.model_validate(
+            guarded(lambda: service.delete_item(body.path, body.doc, body.round, body.id))
+        )
 
     @router.post("/rounds/seal")
-    def seal(body: RoundRef) -> dict:
-        return guarded(lambda: service.seal(body.path, body.doc, body.round))
+    def seal(body: RoundRef) -> SealedOut:
+        return SealedOut.model_validate(
+            guarded(lambda: service.seal(body.path, body.doc, body.round))
+        )
 
     @router.post("/send")
-    def send(body: PackageRef) -> dict:
-        return guarded(lambda: service.send(body.path))
+    def send(body: PackageRef) -> SendResultOut:
+        return SendResultOut.model_validate(guarded(lambda: service.send(body.path)))
 
     @router.post("/rounds/discard")
-    def discard(body: RoundRef) -> dict:
+    def discard(body: RoundRef) -> OkOut:
         guarded(lambda: service.discard(body.path, body.doc, body.round))
-        return {"ok": True}
+        return OkOut(ok=True)
 
     return router
