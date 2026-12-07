@@ -76,8 +76,11 @@ cd .. && docker compose up --build        # http://127.0.0.1:8000
 ```bash
 # backend (http://127.0.0.1:8000)
 cd backend
-export LIFEOS_VAULT_ROOT=../../vault LIFEOS_SESSION_SECRET=dev-secret-dev-secret-dev-secret-dev LIFEOS_AUTH_DISABLED=true
+# login off: LIFEOS_SESSION_SECRET may be left out (a random one is used per start)
+export LIFEOS_VAULT_ROOT=../../vault LIFEOS_AUTH_DISABLED=true
 uv run lifeos serve --reload
+# with login on (no LIFEOS_AUTH_DISABLED) the secret is mandatory, at least 32 characters:
+#   export LIFEOS_SESSION_SECRET=$(uv run lifeos secret) LIFEOS_PASSWORD_HASH=...
 
 # frontend with hot reload (http://localhost:5173, proxies /api)
 cd frontend && npm install && npm run dev
@@ -86,6 +89,10 @@ cd frontend && npm install && npm run dev
 cd backend && uv run pytest
 cd frontend && npm test
 ```
+
+No vault at hand? `seed/vault/` is a small synthetic one: copy it somewhere and point
+`LIFEOS_VAULT_ROOT` at the copy. `LIFEOS_PREVIEW=1` adds the banner pull request previews
+show (see "Preview mode" in [docs/architecture.md](docs/architecture.md#preview-mode)).
 
 ## Roadmap
 

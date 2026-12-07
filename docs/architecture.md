@@ -49,6 +49,40 @@ Browser / PWA ──HTTPS── web (FastAPI + static React build) ──┐
   (`LIFEOS_PRIVATE`, default `../private`; the deployer pulls its checkout on every deploy).
   An extension can add job sources. A broken one is logged and skipped.
 
+## Preview mode
+
+Every pull request of the software factory gets a preview: the `web` service alone, built
+from the branch, started with a clean env file. The app knows it runs as one through a
+single setting, `Settings.preview` (`lifeos.core.config`).
+
+- **Switch:** `FACTORY_PREVIEW=1` or `LIFEOS_PREVIEW=1`; default off. `FACTORY_PREVIEW` is
+  the one setting that does not follow the rule "everything specific comes from `LIFEOS_*`":
+  the factory's deployment contract sets that name in the env file of every preview, for
+  every project, and the app cannot rename it. `LIFEOS_PREVIEW` is the same switch under
+  the project's own prefix, for a preview-like run by hand.
+- **What it changes:** only what the app says about itself. `GET /api/health` answers
+  `{"status": "ok", "version": "…", "preview": true|false}`, and the frontend shows a banner
+  on every page when the field is true (`PreviewBanner` in `AppShell.tsx`). The health
+  endpoint needs no login, so anyone who reaches the app can read the field; it tells
+  nothing but "this is a preview". The switch does **not** turn the login off and does not
+  disable any connector.
+- **What the preview's env file does besides:** `LIFEOS_AUTH_DISABLED=true` (no login),
+  `LIFEOS_VAULT_ROOT` pointing at a copy of the synthetic vault `seed/vault/`
+  (see [vault.md](vault.md#seed-vault-seedvault)), an empty `lifeos.db`, and no keys at all.
+  Outside services are unreachable there, so every connector has to cope with missing
+  credentials: its status endpoint answers 200 with "not configured / not connected"
+  instead of failing (`backend/tests/test_preview.py` pins this for calendar, Moodle,
+  control room and planner).
+- **Session secret:** `LIFEOS_SESSION_SECRET` (at least 32 characters) signs the session
+  cookie and stays **mandatory whenever login is on**; a missing or shorter one stops the
+  start. Only with `LIFEOS_AUTH_DISABLED=true` may it be left out: the app then draws a
+  random secret at every start. That is safe because no request is checked against a session
+  cookie while login is off (`is_authenticated` in `lifeos.core.auth` answers yes before it
+  looks at the cookie), so nothing depends on the value. The condition is the login switch,
+  not the preview switch: `FACTORY_PREVIEW=1` with login on and no secret still refuses to
+  start. `LIFEOS_AUTH_DISABLED` itself is for previews and local development only, never
+  for a deployment that holds a real vault.
+
 ## Vault sync
 
 The hosted app and a laptop work on separate clones of the vault. A private git
