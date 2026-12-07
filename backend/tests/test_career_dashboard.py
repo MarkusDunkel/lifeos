@@ -115,3 +115,36 @@ def test_dashboard_route_caches(vault: Vault, store: JobStore) -> None:
     assert api.get("/api/jobsearch/dashboard").json()["funnel"]["active"] == 6  # cached
     fresh = api.get("/api/jobsearch/dashboard", params={"refresh": True}).json()
     assert fresh["funnel"]["active"] == 7
+
+
+def test_dashboard_route_answers_in_the_contract_shape(vault: Vault, store: JobStore) -> None:
+    fit, matcher = parts(vault, store)
+    llm = FakeLlm([verdict("apply", 70, ["Snowflake"]), verdict("no", 30, ["snowflake"])])
+    matcher.run(lambda agent: llm, LlmSettings())
+    app = FastAPI()
+    app.include_router(build_router(store, "UTC", fit, matcher, Commutes(vault)))
+    res = TestClient(app).get("/api/jobsearch/dashboard")
+    assert res.status_code == 200
+    d = res.json()
+    assert d["funnel"]["verdicts"] == {"apply": 1, "maybe": 0, "no": 1}
+    assert d["funnel"]["bySource"]["devjobs"]["assessed"] == 2
+    assert d["funnel"]["matcher"]["configured"] is True
+    assert d["funnel"]["ops"][0]["source"] == "devjobs"
+    assert len(d["learning"]["weeks"]) == 8
+    assert d["learning"]["bySource"]["devjobs"]["recommended"] == 1
+    assert d["places"]["scenarios"][0]["key"] == "near-a"
+    assert d["places"]["scenarios"][0]["apply"] == 1
+    q = d["quality"]
+    assert q["failed"] == 0 and len(q["points"]) == 2
+    assert {p["recommendation"] for p in q["bySource"]["devjobs"]["points"]} == {"apply", "no"}
+
+
+def test_dashboard_route_without_matcher(vault: Vault, store: JobStore) -> None:
+    app = FastAPI()
+    app.include_router(build_router(store, "UTC", FitIndex(vault, store)))
+    res = TestClient(app).get("/api/jobsearch/dashboard")
+    assert res.status_code == 200
+    d = res.json()
+    assert d["funnel"]["matcher"]["configured"] is False
+    assert d["funnel"]["daysLeft"] is None and d["quality"] is None
+    assert d["funnel"]["ops"][0]["quota"] is None

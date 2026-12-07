@@ -2576,6 +2576,21 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** DashboardOut */
+        DashboardOut: {
+            /** Demand */
+            demand: components["schemas"]["DemandOut"][];
+            funnel: components["schemas"]["FunnelOut"];
+            /** Generatedat */
+            generatedAt: string;
+            /** Goodfit */
+            goodFit: number;
+            learning: components["schemas"]["LearningOut"];
+            places: components["schemas"]["PlacesOut"];
+            quality: components["schemas"]["QualityAllOut"] | null;
+            /** Sources */
+            sources: components["schemas"]["SourceRefOut"][];
+        };
         /**
          * DecisionOut
          * @description The owner's answer to a posting (``decision`` null: withdrawn).
@@ -2614,6 +2629,39 @@ export interface components {
             decision: components["schemas"]["DecisionOut"];
             /** Queued */
             queued: boolean;
+        };
+        /**
+         * DemandOut
+         * @description Good postings of one profile: how many, how near, and against the profile's weight.
+         */
+        DemandOut: {
+            /** Bysource */
+            bySource: {
+                [key: string]: components["schemas"]["DemandSourceOut"];
+            };
+            /** Good */
+            good: number;
+            /** Near */
+            near: number;
+            /** Newweek */
+            newWeek: number;
+            /** Newweekbefore */
+            newWeekBefore: number;
+            /** Share */
+            share: number;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Weight */
+            weight: number;
+        };
+        /** DemandSourceOut */
+        DemandSourceOut: {
+            /** Good */
+            good: number;
+            /** Near */
+            near: number;
         };
         /**
          * DeviceCodeOut
@@ -2848,6 +2896,34 @@ export interface components {
             slug: string;
             /** Title */
             title: string;
+        };
+        /** FunnelOut */
+        FunnelOut: {
+            /** Active */
+            active: number;
+            /** Applied */
+            applied: number;
+            /** Assessed */
+            assessed: number;
+            /** Bysource */
+            bySource: {
+                [key: string]: components["schemas"]["StageCountsOut"];
+            };
+            /** Daysleft */
+            daysLeft: number | null;
+            matcher: components["schemas"]["MatcherStatusOut"];
+            /** Open */
+            open: number;
+            /** Ops */
+            ops: components["schemas"]["SourceOpsOut"][];
+            /** Passed */
+            passed: number;
+            /** Reach */
+            reach: number;
+            /** Stages */
+            stages: ("active" | "reach" | "passed" | "screened" | "assessed" | "apply" | "yes" | "applied")[];
+            total: components["schemas"]["StageCountsOut"];
+            verdicts: components["schemas"]["VerdictCountsOut"];
         };
         /** GoalIn */
         GoalIn: {
@@ -3096,6 +3172,69 @@ export interface components {
              * @default
              */
             notes: string;
+        };
+        /**
+         * LearnCountsOut
+         * @description What became of the AI's recommendations: the owner's answers.
+         */
+        LearnCountsOut: {
+            /** No */
+            no: number;
+            /** Recommended */
+            recommended: number;
+            /** Undecided */
+            undecided: number;
+            /** Yes */
+            yes: number;
+        };
+        /** LearnSourceOut */
+        LearnSourceOut: {
+            /** No */
+            no: number;
+            /** Picked */
+            picked: number;
+            /** Recommended */
+            recommended: number;
+            /** Sampleapply */
+            sampleApply: number;
+            /** Sampleyes */
+            sampleYes: number;
+            /** Samples */
+            samples: number;
+            /** Undecided */
+            undecided: number;
+            /** Yes */
+            yes: number;
+            /** Yesrate */
+            yesRate: number | null;
+        };
+        /** LearnWeekOut */
+        LearnWeekOut: {
+            /** Bysource */
+            bySource: {
+                [key: string]: components["schemas"]["LearnCountsOut"];
+            };
+            /** Picked */
+            picked: {
+                [key: string]: number;
+            };
+            /** Week */
+            week: string;
+        };
+        /** LearningOut */
+        LearningOut: {
+            /** Applied */
+            applied: number;
+            /** Bysource */
+            bySource: {
+                [key: string]: components["schemas"]["LearnSourceOut"];
+            };
+            /** Picked */
+            picked: components["schemas"]["PickedStageOut"][];
+            /** Watch */
+            watch: number;
+            /** Weeks */
+            weeks: components["schemas"]["LearnWeekOut"][];
         };
         /** Location */
         Location: {
@@ -3511,6 +3650,43 @@ export interface components {
             /** Version */
             version?: string | null;
         };
+        /** PickedStageOut */
+        PickedStageOut: {
+            /** Count */
+            count: number;
+            /** Stage */
+            stage: string;
+        };
+        /** PlaceRowOut */
+        PlaceRowOut: {
+            /** Bysource */
+            bySource: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
+        /** PlacesOut */
+        PlacesOut: {
+            /** Columns */
+            columns: string[];
+            /** Commutemedian */
+            commuteMedian: {
+                [key: string]: number;
+            };
+            /** Rows */
+            rows: components["schemas"]["PlaceRowOut"][];
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioFunnelOut"][];
+        };
         /** PoolCountsOut */
         PoolCountsOut: {
             /** Active */
@@ -3913,6 +4089,14 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ProfileVerdictsOut */
+        ProfileVerdictsOut: {
+            counts: components["schemas"]["VerdictCountsOut"];
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+        };
         /**
          * ProgressOut
          * @description Readiness of a subject, overall and per topic.
@@ -3952,6 +4136,84 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** QualityAllOut */
+        QualityAllOut: {
+            /** Aimean */
+            aiMean: number | null;
+            /** Assessed */
+            assessed: number;
+            /** Byprofile */
+            byProfile: components["schemas"]["ProfileVerdictsOut"][];
+            /** Bysource */
+            bySource: {
+                [key: string]: components["schemas"]["QualityOut"];
+            };
+            /** Failed */
+            failed: number;
+            /** Hitrate */
+            hitRate: number;
+            /** Listeurmean */
+            listEurMean: number | null;
+            /** Listeurtotal */
+            listEurTotal: number;
+            /** Offset */
+            offset: number | null;
+            /** Points */
+            points: components["schemas"]["QualityPointOut"][];
+            /** Prefiltermean */
+            prefilterMean: number | null;
+            /** Sameprofile */
+            sameProfile: number | null;
+            /** Stale */
+            stale: number;
+            /** Tokensmean */
+            tokensMean: number | null;
+        };
+        /** QualityOut */
+        QualityOut: {
+            /** Aimean */
+            aiMean: number | null;
+            /** Assessed */
+            assessed: number;
+            /** Byprofile */
+            byProfile: components["schemas"]["ProfileVerdictsOut"][];
+            /** Hitrate */
+            hitRate: number;
+            /** Listeurmean */
+            listEurMean: number | null;
+            /** Listeurtotal */
+            listEurTotal: number;
+            /** Offset */
+            offset: number | null;
+            /** Points */
+            points: components["schemas"]["QualityPointOut"][];
+            /** Prefiltermean */
+            prefilterMean: number | null;
+            /** Sameprofile */
+            sameProfile: number | null;
+            /** Stale */
+            stale: number;
+            /** Tokensmean */
+            tokensMean: number | null;
+        };
+        /**
+         * QualityPointOut
+         * @description One assessed posting: the prefilter's fit against the AI's.
+         */
+        QualityPointOut: {
+            /** Ai */
+            ai: number | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string | null;
+            /** Prefilter */
+            prefilter: number;
+            /** Recommendation */
+            recommendation: ("apply" | "maybe" | "no") | null;
+            /** Title */
+            title: string;
         };
         /** RecommendationsOut */
         RecommendationsOut: {
@@ -4037,6 +4299,41 @@ export interface components {
             path: string;
             /** Revision */
             revision?: string | null;
+        };
+        /**
+         * ScenarioFunnelOut
+         * @description Every online posting of a scenario, down the funnel.
+         */
+        ScenarioFunnelOut: {
+            /** Apply */
+            apply: number;
+            /** Area */
+            area: string;
+            /** Assessed */
+            assessed: number;
+            /** Condition */
+            condition: string;
+            /** Homeofficedays */
+            homeofficeDays: number;
+            /** How */
+            how: string;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "drive" | "area" | "remote";
+            /** Label */
+            label: string;
+            /** Passed */
+            passed: number;
+            /** Rank */
+            rank: number;
+            /** Reach */
+            reach: number;
+            /** Yes */
+            yes: number;
         };
         /**
          * ScenarioReachOut
@@ -4226,6 +4523,34 @@ export interface components {
              */
             unscored: number;
         };
+        /**
+         * SourceOpsOut
+         * @description How a job board is collected and what it used of today's quotas.
+         */
+        SourceOpsOut: {
+            /** Collect */
+            collect: ("server" | "pc") | null;
+            /** Lastrun */
+            lastRun: string | null;
+            /** Pending */
+            pending: number;
+            /** Quota */
+            quota: number | null;
+            /** Sampleslots */
+            sampleSlots: number;
+            /** Samples */
+            samples: number;
+            /** Screenquota */
+            screenQuota: number;
+            /** Screened */
+            screened: number;
+            /** Source */
+            source: string;
+            /** Unscored */
+            unscored: number;
+            /** Used */
+            used: number;
+        };
         /** SourceRefOut */
         SourceRefOut: {
             /** Label */
@@ -4255,6 +4580,34 @@ export interface components {
             name: string;
             /** Steps */
             steps: string[];
+        };
+        /**
+         * StageCountsOut
+         * @description Online postings per stage of the funnel, plus the AI's other verdicts and the queue.
+         */
+        StageCountsOut: {
+            /** Active */
+            active: number;
+            /** Applied */
+            applied: number;
+            /** Apply */
+            apply: number;
+            /** Assessed */
+            assessed: number;
+            /** Maybe */
+            maybe: number;
+            /** No */
+            no: number;
+            /** Open */
+            open: number;
+            /** Passed */
+            passed: number;
+            /** Reach */
+            reach: number;
+            /** Screened */
+            screened: number;
+            /** Yes */
+            yes: number;
         };
         /** StartRequest */
         StartRequest: {
@@ -4548,6 +4901,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VerdictCountsOut */
+        VerdictCountsOut: {
+            /** Apply */
+            apply: number;
+            /** Maybe */
+            maybe: number;
+            /** No */
+            no: number;
         };
         /** WeakCardOut */
         WeakCardOut: {
@@ -5565,9 +5927,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DashboardOut"];
                 };
             };
             /** @description Validation Error */
