@@ -4153,6 +4153,84 @@
         "title": "NotesList",
         "type": "object"
       },
+      "OkOut": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "OkOut",
+        "type": "object"
+      },
+      "PackageInfoOut": {
+        "description": "One package in the list. A broken ``review.yaml`` is listed with ``error`` set.",
+        "properties": {
+          "documents": {
+            "title": "Documents",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "ticket",
+          "frozen",
+          "documents",
+          "modified",
+          "error"
+        ],
+        "title": "PackageInfoOut",
+        "type": "object"
+      },
       "PackageRef": {
         "properties": {
           "path": {
@@ -6169,6 +6247,113 @@
         "title": "RequirementOut",
         "type": "object"
       },
+      "ReviewDocumentOut": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundInfoOut"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "markdown",
+              "pdf",
+              "pdf-generated",
+              "none"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "label",
+          "source",
+          "exists",
+          "content",
+          "sha256",
+          "view",
+          "rounds"
+        ],
+        "title": "ReviewDocumentOut",
+        "type": "object"
+      },
+      "ReviewPackageOut": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDocumentOut"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "ticket",
+          "frozen",
+          "documents"
+        ],
+        "title": "ReviewPackageOut",
+        "type": "object"
+      },
       "RoundInfoOut": {
         "description": "One feedback round in the list of a document.",
         "properties": {
@@ -6669,6 +6854,45 @@
         "title": "SelectRequest",
         "type": "object"
       },
+      "SendResultOut": {
+        "description": "What \"Send feedback\" posted: the ticket, its link and the sealed rounds.",
+        "properties": {
+          "comments": {
+            "title": "Comments",
+            "type": "integer"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/SentRoundOut"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "ticket",
+          "url",
+          "comments",
+          "rounds"
+        ],
+        "title": "SendResultOut",
+        "type": "object"
+      },
       "SentDocumentsOut": {
         "description": "What went out with a sent application, as far as the sheet is concerned.",
         "properties": {
@@ -6687,6 +6911,29 @@
           "sheet"
         ],
         "title": "SentDocumentsOut",
+        "type": "object"
+      },
+      "SentRoundOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "round": {
+            "title": "Round",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "source",
+          "round"
+        ],
+        "title": "SentRoundOut",
         "type": "object"
       },
       "SentSheetOut": {
@@ -11504,8 +11751,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/PackageInfoOut"
                   },
                   "title": "Response Packages Api Reviews Get",
                   "type": "array"
@@ -11540,9 +11786,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Package Api Reviews Package Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReviewPackageOut"
                 }
               }
             },
@@ -11602,9 +11846,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Round Api Reviews Round Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -11645,9 +11887,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Api Reviews Rounds Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -11688,9 +11928,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Discard Api Reviews Rounds Discard Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OkOut"
                 }
               }
             },
@@ -11731,9 +11969,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add Item Api Reviews Rounds Items Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -11772,9 +12008,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Item Api Reviews Rounds Items Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -11815,9 +12049,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Item Api Reviews Rounds Items Delete Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RoundOut"
                 }
               }
             },
@@ -11858,9 +12090,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Seal Api Reviews Rounds Seal Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SealedOut"
                 }
               }
             },
@@ -11901,9 +12131,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Send Api Reviews Send Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SendResultOut"
                 }
               }
             },
