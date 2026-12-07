@@ -109,3 +109,9 @@ name = "Domain code does not import the worker, the MCP server or the CLI"
 type = "forbidden"
 source_modules = ["lifeos.core", "lifeos.connectors", "lifeos.modules", "lifeos.agents"]
 forbidden_modules = ["lifeos.worker", "lifeos.mcp_server", "lifeos.cli"]
+
+[[tool.importlinter.contracts]]
+name = "The core is the lowest layer: it imports no agents, modules or connectors"
+type = "forbidden"
+source_modules = ["lifeos.core"]
+forbidden_modules = ["lifeos.agents", "lifeos.modules", "lifeos.connectors"]

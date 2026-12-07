@@ -31,8 +31,9 @@ Rules that hold today:
 - Routers are entry points: no package imports a `router` module; only `lifeos.main` mounts them.
 - Domain code (`core`, `connectors`, `modules`, `agents`) does not import `worker`, `mcp_server`
   or `cli`.
+- `core` is the lowest layer: it imports nothing from `agents`, `modules` or `connectors`.
+  What the core needs from above is passed in (example: `MediaReader(later=...)`).
 
 Target rules that do not hold yet (each one is a ticket; the pull request that makes it hold
 turns it on):
-- `core` imports nothing from `agents`, `modules` or `connectors` (ticket #31).
 - `connectors` import nothing from `modules` or `agents` (ticket #32).

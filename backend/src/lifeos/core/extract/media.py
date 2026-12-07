@@ -156,11 +156,16 @@ class MediaReader:
         transcribe: Callable[[Path], str] | None = None,
         no_looker: str = "no model is set up for pictures",
         no_transcriber: str = "speech recognition is not installed",
+        later: tuple[type[Exception], ...] = (),
     ) -> None:
+        """``later`` names the looker's exceptions that mean "not now" (for a model: the
+        subscription limit). The caller passes them in, so this module stays free of the
+        packages above the core; they are turned into :class:`Unavailable`."""
         self.looker = looker
         self.transcribe = transcribe
         self.no_looker = no_looker
         self.no_transcriber = no_transcriber
+        self.later = later
 
     def close(self) -> None:
         close = getattr(self.transcribe, "close", None)
@@ -168,11 +173,9 @@ class MediaReader:
             close()
 
     def _look(self, call: Callable[[], Any]) -> Any:
-        from lifeos.agents.team import AgentBlocked
-
         try:
             return call()
-        except AgentBlocked as exc:  # subscription limit: later
+        except self.later as exc:  # e.g. the subscription limit: later
             raise Unavailable(str(exc)) from exc
 
     def read(self, path: Path, filename: str = "", mime: str = "") -> Reading:
