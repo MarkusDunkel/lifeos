@@ -20,6 +20,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check src tests
       - run: uv run ruff format --check src tests
+      - name: Types (basedpyright strict, old findings in .basedpyright/baseline.json)
+        run: uv run basedpyright
       - run: uv run pytest -q
 
   frontend:
