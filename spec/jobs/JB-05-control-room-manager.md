@@ -33,12 +33,12 @@ dass Markus von Störungen erfährt, ohne selbst in den Raum schauen zu müssen.
   diesen Pull Request.
 
 ## Annahmen der KI
-- A-65.23 (offen, PR #PRNUM): Eine Meldung ist wie heute ein Ticket auf dem Board „LifeOS Tasks“; je
+- A-65.23 (offen, PR #66): Eine Meldung ist wie heute ein Ticket auf dem Board „LifeOS Tasks“; je
   rotem Contract höchstens eine offene Meldung.
-- A-65.24 (offen, PR #PRNUM): Bis alle Prozesse umgezogen sind, bleibt der heutige LifeOS-Manager für den
+- A-65.24 (offen, PR #66): Bis alle Prozesse umgezogen sind, bleibt der heutige LifeOS-Manager für den
   alten Raum zuständig (samt seinen Reparaturen an Vault und Zustand); der Control-Room-Manager liest nur
   v2. Für den Bewerbungsprozess meldet ab dann nur noch der Control-Room-Manager.
-- A-65.32 (offen, PR #PRNUM): Der Control-Room-Manager läuft im Takt der heutigen Wache (alle paar
+- A-65.32 (offen, PR #66): Der Control-Room-Manager läuft im Takt der heutigen Wache (alle paar
   Minuten, ohne Modell, solange nichts rot ist).
 
 ## Offene Fragen

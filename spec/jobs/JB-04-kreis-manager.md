@@ -66,16 +66,16 @@ schwachen Brief mit allen Prüfpunkten bestehen lassen, weil er Regeln prüfte u
   Nacharbeiten mit Begründung, die Kosten in Euro und den Stoppgrund.
 
 ## Annahmen der KI
-- A-65.20 (offen, PR #PRNUM): Die Grenzen übernehmen die heutigen Werte des Writers: höchstens 3 Runden
+- A-65.20 (offen, PR #66): Die Grenzen übernehmen die heutigen Werte des Writers: höchstens 3 Runden
   (heute: ein Entwurf plus zwei Überarbeitungen), Budget 1,00 € je Lauf. „Keine Verbesserung“ greift,
   wenn eine Runde mit gleich vielen oder mehr nicht bestandenen Prüfpunkten endet als die vorige.
-- A-65.21 (offen, PR #PRNUM): „Das Ergebnis geht an Markus“ heißt: Das Ticket geht auch bei rotem Ende
+- A-65.21 (offen, PR #66): „Das Ergebnis geht an Markus“ heißt: Das Ticket geht auch bei rotem Ende
   nach *In Review*, mit dem besten vorliegenden Stand und einem Kommentar, der Stoppgrund und Lauf nennt.
-- A-65.22 (offen, PR #PRNUM): Schlägt bei einem Agenten eine feste Prüfung (Schicht 1) fehl, wird er in
+- A-65.22 (offen, PR #66): Schlägt bei einem Agenten eine feste Prüfung (Schicht 1) fehl, wird er in
   dieser Runde nicht nach Maßstab (Schicht 2) bewertet, sondern direkt zur Nacharbeit vorgesehen; die
   Gesamtsicht (Schicht 3) wird erst bewertet, wenn alle Agenten Schicht 1 und 2 bestehen.
-- A-65.28 (offen, PR #PRNUM): „Alle zusammen ansprechen“ ist dasselbe wie „ab dem ersten“ (ganze Runde neu).
-- A-65.31 (offen, PR #PRNUM): Die Maßstäbe je Agent (Schicht 2) sind Texte, die Markus pflegt; sie liegen
+- A-65.28 (offen, PR #66): „Alle zusammen ansprechen“ ist dasselbe wie „ab dem ersten“ (ganze Runde neu).
+- A-65.31 (offen, PR #66): Die Maßstäbe je Agent (Schicht 2) sind Texte, die Markus pflegt; sie liegen
   beim Agenten im Vault, und der Contract zeigt, nach welchem Stand des Maßstabs bewertet wurde. Den
   ersten Entwurf leitet die Factory aus der heutigen Prüfliste und dem Bewerbungs-Leitfaden ab.
 

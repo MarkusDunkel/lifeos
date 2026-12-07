@@ -19,7 +19,7 @@ Stand: nur was Anforderung #65 (Control Room v2) festlegt.
   Agenten erscheinen, wenn er ihn gezielt anspricht; der zuletzt benutzte ist hervorgehoben, ältere blasser.
 
 ## Annahmen der KI
-- A-65.6 (offen, PR #PRNUM): Im Kontrollraum v2 gibt es kein Gelb (der alte Raum kennt „spät“ als Gelb).
+- A-65.6 (offen, PR #66): Im Kontrollraum v2 gibt es kein Gelb (der alte Raum kennt „spät“ als Gelb).
   Was noch in der Frist liegt, ist grau oder läuft; danach ist es rot.
-- A-65.25 (offen, PR #PRNUM): Die Texte der Oberfläche sind englisch wie in der übrigen App (z. B.
+- A-65.25 (offen, PR #66): Die Texte der Oberfläche sind englisch wie in der übrigen App (z. B.
   „written“ / „read“ für die beiden Prüfungen); der Baum nennt die deutschen Begriffe.

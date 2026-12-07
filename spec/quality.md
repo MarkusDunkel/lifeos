@@ -19,6 +19,6 @@ Stand: nur was Anforderung #65 (Control Room v2) festlegt.
   Bewerbungen dürfen nicht von einem halbfertigen Umbau getroffen werden.
 
 ## Annahmen der KI
-- A-65.15 (offen, PR #PRNUM): Die Schnittstelle ist wie der Rest der App nur angemeldet lesbar. In der
+- A-65.15 (offen, PR #66): Die Schnittstelle ist wie der Rest der App nur angemeldet lesbar. In der
   Vorschau (ohne fremde Dienste) zeigt der Raum eine erfundene Bewerbung mit gespeicherten Läufen aus
   `seed/vault/`, damit jedes Akzeptanzbeispiel ohne echte Daten prüfbar ist (siehe A-65.3).

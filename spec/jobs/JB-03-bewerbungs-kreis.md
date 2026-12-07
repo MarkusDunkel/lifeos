@@ -63,22 +63,22 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   dort ein vorgeschlagenes und ein abgelehntes Master-Update mit Grund.
 
 ## Annahmen der KI
-- A-65.16 (offen, PR #PRNUM): Der Schalter ist eine einzige Einstellung für alle Bewerbungen, anfangs
+- A-65.16 (offen, PR #66): Der Schalter ist eine einzige Einstellung für alle Bewerbungen, anfangs
   aus. An: Tickets, die ab dann nach *Active* kommen, gehen an den Kreis; ein bereits laufender Writer
   arbeitet zu Ende. Aus: alles wie heute. Die Oberfläche des Kontrollraums v2 ist unabhängig vom Schalter
   sichtbar.
-- A-65.17 (offen, PR #PRNUM): Jeder nummerierte Kommentar von Markus bekommt im Recherche-Contract einen
+- A-65.17 (offen, PR #66): Jeder nummerierte Kommentar von Markus bekommt im Recherche-Contract einen
   Eintrag: „beantwortet“ (mit Quelle) oder „betrifft die Recherche nicht“ (mit Grund, z. B. reiner
   Formulierungswunsch). Rot ist der Contract nur, wenn ein Kommentar keinen Eintrag hat oder eine Frage
   offen bleibt.
-- A-65.18 (offen, PR #PRNUM): Die festen Prüfungen des Lebenslaufs sind die heutigen: nur Einträge und
+- A-65.18 (offen, PR #66): Die festen Prüfungen des Lebenslaufs sind die heutigen: nur Einträge und
   Punkte aus dem Master-Lebenslauf, höchstens zwei Seiten. Für das Anschreiben gilt zusätzlich zur
   Wortzahl weiterhin: höchstens eine Seite.
-- A-65.19 (offen, PR #PRNUM): „Ungültig“ ist kein Rot (Rot heißt nur Prüfung verletzt oder Frist
+- A-65.19 (offen, PR #66): „Ungültig“ ist kein Rot (Rot heißt nur Prüfung verletzt oder Frist
   überschritten). Ein ungültiger Contract fällt auf grau zurück und trägt den Vermerk, seit welchem
   Schritt er ungültig ist; überstimmt der Manager, bekommt er seinen vorigen Status zurück und zeigt die
   Begründung.
-- A-65.30 (offen, PR #PRNUM): Die Wortgrenze 350–400 gilt für deutsche und englische Anschreiben gleich
+- A-65.30 (offen, PR #66): Die Wortgrenze 350–400 gilt für deutsche und englische Anschreiben gleich
   und zählt den Brieftext ohne Adresse, Betreff und Grußformel.
 
 ## Offene Fragen

@@ -18,7 +18,7 @@ Kontrollraum (`/control`); beide sind über die App erreichbar.
 - Der Umzug aus dem alten Raum: FN-01.08.
 
 ## Annahmen der KI
-- A-65.1 (offen, PR #PRNUM): Die Seite liegt unter `/control-room` und steht in der Navigation als
+- A-65.1 (offen, PR #66): Die Seite liegt unter `/control-room` und steht in der Navigation als
   „Control Room v2“ direkt unter dem alten Eintrag „Control room“.
 
 ## Offene Fragen

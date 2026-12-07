@@ -49,14 +49,14 @@ Pipeline: Inserate → (C1) Bewerbung starten → (C2) Bewerbungs-Kreis → (C3)
   ist nicht mehr grün, bis der neue Lauf endet, und Lauf 7 bleibt mit seinen Contracts abrufbar.
 
 ## Annahmen der KI
-- A-65.8 (offen, PR #PRNUM): Fristen. C1: sofort beim Start der Bewerbung. C2: 30 Minuten ab Ticket in
+- A-65.8 (offen, PR #66): Fristen. C1: sofort beim Start der Bewerbung. C2: 30 Minuten ab Ticket in
   *Active* (aus dem Beispiel der Anforderung). C3: 60 Minuten ab Beginn des Kreises. C4: 30 Minuten ab
   Ticket in *Sent*.
-- A-65.27 (offen, PR #PRNUM): „Lebenslauf und Anschreiben als PDF“ in C3 heißt: Der Kreis erzeugt am
+- A-65.27 (offen, PR #66): „Lebenslauf und Anschreiben als PDF“ in C3 heißt: Der Kreis erzeugt am
   Ende beide PDFs und legt sie beim Lauf ab (außerhalb des Vaults, wie die eingefrorenen PDFs); C3
   verweist darauf. Heute entstehen die PDFs erst auf der Review-Seite und werden erst bei *Sent*
   gespeichert. Die Review-Seite bleibt, wie sie ist.
-- A-65.29 (offen, PR #PRNUM): Die Quelle „Inserate“ hat im Piloten keinen eigenen Contract; wie die
+- A-65.29 (offen, PR #66): Die Quelle „Inserate“ hat im Piloten keinen eigenen Contract; wie die
   Inserate entstehen (Sammeln, Matcher), bleibt im alten Raum.
 
 ## Offene Fragen

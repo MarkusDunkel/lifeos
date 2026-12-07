@@ -37,7 +37,7 @@ Manager auf demselben Weg lesen. Daraus folgt, dass Markus dasselbe sieht wie di
   Ereignisse und Contract-Stände vollständig und unverändert vorhanden.
 
 ## Annahmen der KI
-- A-65.26 (offen, PR #PRNUM): Ereignisse und Contract-Stände werden nie überschrieben oder gelöscht;
+- A-65.26 (offen, PR #66): Ereignisse und Contract-Stände werden nie überschrieben oder gelöscht;
   es gibt vorerst keine Aufbewahrungsgrenze. „Tokens verbraucht“ wird je Modellaufruf geschrieben
   (siehe A-65.11).
 - Weil hier ein neuer Speicher entsteht, beginnt der Bau mit einer Entwurfsnotiz (`docs/design/`).
