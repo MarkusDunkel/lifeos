@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from lifeos import __version__
 from lifeos.agents.admin import AgentAdmin
@@ -65,6 +66,13 @@ from lifeos.modules.study.service import StudyService
 from lifeos.modules.vault_sync.router import build_router as vault_sync_router
 from lifeos.modules.workspaces.router import build_router as workspaces_router
 from lifeos.modules.workspaces.service import FeedbackError, WorkspaceService
+
+
+class HealthOut(BaseModel):
+    """What the deployer and the settings page read: the app answers, and which version."""
+
+    status: str
+    version: str
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -147,8 +155,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.get("/api/health")
-    def health() -> dict:
-        return {"status": "ok", "version": __version__}
+    def health() -> HealthOut:
+        return HealthOut(status="ok", version=__version__)
 
     app.include_router(auth.build_router(settings))
 

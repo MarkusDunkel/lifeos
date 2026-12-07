@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { LogOut, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
+import { client, unwrap } from "../../api/client";
 import { Button, Notice, Page, PageHeader } from "../../components/ui";
 import { PresentationsSettings } from "../../features/presentations/PresentationsSettings";
-import { api } from "../../lib/api";
 import { logout, sessionQuery } from "../../lib/session";
 
 export const Route = createFileRoute("/_app/settings")({
@@ -18,7 +18,7 @@ function SettingsPage() {
   const [version, setVersion] = useState("");
 
   useEffect(() => {
-    api<{ version: string }>("/api/health").then((h) => setVersion(h.version), () => {});
+    unwrap(client.GET("/api/health")).then((h) => setVersion(h.version), () => {});
   }, []);
 
   const signOut = async () => {
