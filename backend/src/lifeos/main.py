@@ -147,7 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.get("/api/health")
-    def health() -> dict:
+    def health() -> dict[str, object]:
         return {"status": "ok", "version": __version__, "preview": settings.preview}
 
     app.include_router(auth.build_router(settings))
