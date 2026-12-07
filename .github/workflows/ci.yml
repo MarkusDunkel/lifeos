@@ -24,6 +24,8 @@ jobs:
         run: uv run basedpyright
       - name: Architecture (import-linter contracts in pyproject.toml)
         run: uv run lint-imports
+      - name: API contract (openapi.json matches the backend)
+        run: uv run python scripts/export_openapi.py --check
       - run: uv run pytest -q
 
   frontend:
@@ -37,8 +39,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            frontend/tools/openapi-typescript/package-lock.json
       - run: npm ci
+      - run: npm run api:setup
+      - name: API contract (src/api/schema.gen.ts matches openapi.json)
+        run: npm run api:check
       - run: npm run build
       - run: npm test
 

@@ -8,7 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "api:setup": "npm ci --prefix tools/openapi-typescript",
+    "api:types": "tools/openapi-typescript/node_modules/.bin/openapi-typescript ../openapi.json -o src/api/schema.gen.ts",
+    "api:check": "tools/openapi-typescript/node_modules/.bin/openapi-typescript ../openapi.json -o src/api/schema.gen.ts --check"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.2",
@@ -22,6 +25,7 @@
     "lucide-react": "^1.72.0",
     "maplibre-gl": "^5.24.1",
     "mdast-util-find-and-replace": "^3.0.4",
+    "openapi-fetch": "^0.17.0",
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
