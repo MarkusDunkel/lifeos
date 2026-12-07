@@ -203,10 +203,23 @@ def test_new_inputs_ask_for_a_new_prescreen(vault: Vault, store: JobStore) -> No
 # -- decisions --------------------------------------------------------------------------------
 
 
+def test_a_decision_is_stamped_by_the_injected_clock(vault: Vault) -> None:
+    fixed = datetime(2026, 11, 30, 9, tzinfo=UTC)
+    record = Decisions(vault, clock=lambda: fixed).add({"key": "devjobs:a1", "decision": "yes"})
+    assert record["at"] == "2026-11-30T09:00:00+00:00"
+    assert Decisions(vault).all()[-1]["at"] == "2026-11-30T09:00:00+00:00"
+
+
+def test_a_decision_is_stamped_by_the_real_clock_by_default(vault: Vault) -> None:
+    before = datetime.now(UTC).replace(microsecond=0)
+    record = Decisions(vault).add({"key": "devjobs:a1", "decision": "yes"})
+    assert before <= datetime.fromisoformat(record["at"]) <= datetime.now(UTC)
+
+
 def api(vault: Vault, store: JobStore, m: Matcher, commits: list | None = None) -> TestClient:
     app = FastAPI()
     committer = (lambda paths, msg: commits.append((paths, msg))) if commits is not None else None
-    decisions = Decisions(vault, committer=committer)
+    decisions = Decisions(vault, committer=committer, clock=m.clock)
     m.decisions = decisions
     app.include_router(build_router(store, "UTC", m.fit, m, None, decisions))
     app.include_router(career_router(CareerService(vault, jobs=store, matcher=m,
@@ -455,18 +468,9 @@ def test_skills_of_older_assessments_are_read_later(vault: Vault, store: JobStor
 # -- the dashboard by source ----------------------------------------------------------------------
 
 
-class _FrozenNow(datetime):
-    """``datetime`` whose ``now()`` is the test's NOW (decisions stamp themselves with it)."""
-
-    @classmethod
-    def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]  # fixed clock for the test
-        return NOW if tz is None else NOW.astimezone(tz)
-
-
-def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkeypatch) -> None:
-    # Decisions are stamped with the real clock; without this the test fails in every week
-    # after the one of NOW (the dashboard sorts picks into weeks relative to NOW).
-    monkeypatch.setattr("lifeos.modules.jobsearch.decisions.datetime", _FrozenNow)
+def test_dashboard_counts_per_source_and_the_learning_curve(vault, store) -> None:
+    # The decisions share the matcher's fixed clock (see ``api``): the dashboard sorts picks
+    # into weeks relative to NOW, so the test must not depend on today's date.
     m = matcher(vault, store)
     m.fit.refresh(5)
     agent = m_agent(vault)

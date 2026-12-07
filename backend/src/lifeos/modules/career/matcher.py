@@ -440,7 +440,7 @@ class Matcher:
         self.store = store
         self.fit = fit
         self.files = CareerFiles(vault)
-        self.decisions = Decisions(vault)
+        self.decisions = Decisions(vault, clock=clock)
         self.tz = ZoneInfo(timezone)
         self.clock = clock
         self._lock = threading.Lock()
