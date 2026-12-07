@@ -1,101 +1,60 @@
 import { queryOptions } from "@tanstack/react-query";
-import { api, qs } from "../../lib/api";
+import { client, type Schemas, unwrap } from "../../api/client";
 
-export type RoundInfo = {
-  round: string;
-  state: "draft" | "sealed";
-  items: number;
-  created_at: string;
-  sealed_at: string | null;
-  stale: boolean;
-  editable: boolean;
-};
-
-export type ReportInfo = {
-  path: string;
-  name: string;
-  title: string;
-  modified: string;
-  archived: boolean;
-  changelog: string | null;
-  rounds: RoundInfo[];
-};
-
-export type ReportDoc = {
-  path: string;
-  content: string;
-  sha256: string;
-  archived: boolean;
-  changelog: string | null;
-  rounds: RoundInfo[];
-};
-
-export type Scope = "blocks" | "rendered-text" | "rendered-region";
-
+export type RoundInfo = Schemas["RoundInfoOut"];
+export type ReportInfo = Schemas["ReportInfoOut"];
+export type ReportDoc = Schemas["ReportDocOut"];
+export type Scope = Schemas["FeedbackItemOut"]["scope"];
 /** An area of the rendered view: page (1-based) and a rectangle in percent of the page. */
-export type Region = { page: number; x: number; y: number; w: number; h: number };
-
-export type FeedbackItem = {
-  id: string;
-  start_line: number;
-  end_line: number;
-  scope: Scope;
-  quote: string;
-  feedback: string;
-  target: string;
-  region?: Region | null; // only for "rendered-region"
-};
-
-export type RoundData = {
-  round: string;
-  source: string;
-  source_sha256: string;
-  state: "draft" | "sealed";
-  created_at: string;
-  sealed_at: string | null;
-  next_id: string;
-  items: FeedbackItem[];
-  stale: boolean;
-  editable: boolean;
-};
-
-export type Sealed = RoundData & { feedbackFile: string; prompt: string };
+export type Region = Schemas["RegionOut"];
+export type FeedbackItem = Schemas["FeedbackItemOut"];
+export type RoundData = Schemas["RoundOut"];
+export type Sealed = Schemas["SealedOut"];
 
 export const reportsQuery = queryOptions({
   queryKey: ["workspaces", "list"],
-  queryFn: () => api<{ open: ReportInfo[]; archived: ReportInfo[] }>("/api/workspaces"),
+  queryFn: () => unwrap(client.GET("/api/workspaces")),
 });
 
 export const reportQuery = (path: string) =>
   queryOptions({
     queryKey: ["workspaces", "file", path],
-    queryFn: () => api<ReportDoc>(`/api/workspaces/file?${qs({ path })}`),
+    queryFn: () => unwrap(client.GET("/api/workspaces/file", { params: { query: { path } } })),
   });
 
 export const roundQuery = (name: string, round: string) =>
   queryOptions({
     queryKey: ["workspaces", "round", name, round],
-    queryFn: () => api<RoundData>(`/api/workspaces/round?${qs({ name, round })}`),
+    queryFn: () => unwrap(client.GET("/api/workspaces/round", { params: { query: { name, round } } })),
   });
 
-const post = <T>(path: string, json: unknown, method = "POST") => api<T>(path, { method, json });
-
-export const startRound = (name: string) => post<RoundData>("/api/workspaces/rounds", { name });
+export const startRound = (name: string) => unwrap(client.POST("/api/workspaces/rounds", { body: { name } }));
 
 export const addItem = (
   name: string,
   round: string,
   item: { start_line: number; end_line: number; scope: Scope; feedback: string; quote?: string },
-) => post<RoundData>("/api/workspaces/rounds/items", { name, round, ...item });
+) => {
+  const { start_line, end_line, scope, feedback, quote } = item;
+  // Reports have no rendered pages; the API takes only comments on lines or on selected text.
+  if (scope === "rendered-region") {
+    return Promise.reject(new Error("Area comments are not available on reports"));
+  }
+  return unwrap(
+    client.POST("/api/workspaces/rounds/items", {
+      body: { name, round, start_line, end_line, scope, feedback, quote },
+    }),
+  );
+};
 
 export const updateItem = (name: string, round: string, id: string, feedback: string) =>
-  post<RoundData>("/api/workspaces/rounds/items", { name, round, id, feedback }, "PUT");
+  unwrap(client.PUT("/api/workspaces/rounds/items", { body: { name, round, id, feedback } }));
 
 export const deleteItem = (name: string, round: string, id: string) =>
-  post<RoundData>("/api/workspaces/rounds/items/delete", { name, round, id });
+  unwrap(client.POST("/api/workspaces/rounds/items/delete", { body: { name, round, id } }));
 
 export const sealRound = (name: string, round: string) =>
-  post<Sealed>("/api/workspaces/rounds/seal", { name, round });
+  unwrap(client.POST("/api/workspaces/rounds/seal", { body: { name, round } }));
 
 export const discardRound = (name: string, round: string) =>
-  post("/api/workspaces/rounds/discard", { name, round });
+  unwrap(client.POST("/api/workspaces/rounds/discard", { body: { name, round } }));

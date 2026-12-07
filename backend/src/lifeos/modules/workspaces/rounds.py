@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -55,7 +56,7 @@ class RoundInfo:
     editable: bool  # a draft written by LifeOS that still matches the source
 
 
-def round_payload(r: Round, stale: bool) -> dict:
+def round_payload(r: Round, stale: bool) -> dict[str, Any]:
     return {**asdict(r), "stale": stale, "editable": r.state == "draft" and not stale}
 
 
@@ -125,7 +126,7 @@ class FeedbackRounds:
         out.sort(key=lambda i: i.round, reverse=True)
         return out
 
-    def round(self, source: str, round_id: str) -> dict:
+    def round(self, source: str, round_id: str) -> dict[str, Any]:
         path = self._source(source)
         file = self.round_file(source, round_id)
         if not file.is_file():
@@ -155,7 +156,7 @@ class FeedbackRounds:
             raise FeedbackError("the document changed since this round started; discard the draft")
         return file, r, raw
 
-    def start(self, source: str) -> dict:
+    def start(self, source: str) -> dict[str, Any]:
         """Resume the open LifeOS draft on ``source`` or start a new round."""
         with self._lock:
             raw = self._source(source).read_bytes()
@@ -187,7 +188,7 @@ class FeedbackRounds:
         feedback: str,
         quote: str | None = None,
         region: Region | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         _check_text("feedback", feedback)
         if scope == "rendered-region":
             _check_region(region)
@@ -222,7 +223,9 @@ class FeedbackRounds:
             write_atomic(file, render(r))
             return round_payload(r, stale=False)
 
-    def update_item(self, source: str, round_id: str, item_id: str, feedback: str) -> dict:
+    def update_item(
+        self, source: str, round_id: str, item_id: str, feedback: str
+    ) -> dict[str, Any]:
         _check_text("feedback", feedback)
         with self._lock:
             file, r, _ = self._open_draft(source, round_id)
@@ -233,14 +236,14 @@ class FeedbackRounds:
             write_atomic(file, render(r))
             return round_payload(r, stale=False)
 
-    def delete_item(self, source: str, round_id: str, item_id: str) -> dict:
+    def delete_item(self, source: str, round_id: str, item_id: str) -> dict[str, Any]:
         with self._lock:
             file, r, _ = self._open_draft(source, round_id)
             r.items = [i for i in r.items if i.id != item_id]  # IDs are never reused (next_id)
             write_atomic(file, render(r))
             return round_payload(r, stale=False)
 
-    def seal(self, source: str, round_id: str) -> dict:
+    def seal(self, source: str, round_id: str) -> dict[str, Any]:
         with self._lock:
             file, r, _ = self._open_draft(source, round_id)
             if not r.items:
