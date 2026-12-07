@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ClipboardCopy, ExternalLink, GraduationCap, Presentation, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { api } from "../../lib/api";
-import { type MirrorMeta, type MirrorReport, summarize, textForClaude } from "./mirror";
+import { client, unwrap } from "../../api/client";
+import { type MirrorMeta, summarize, textForClaude } from "./mirror";
 import { buttonBase } from "../../components/ui";
 
 const btn =
@@ -19,7 +19,7 @@ export function MirrorBar({ meta, body }: { meta: MirrorMeta; body: string }) {
   const [copied, setCopied] = useState(false);
   const style = STYLE[meta.kind === "presentation" ? "presentation" : "moodle"];
   const sync = useMutation({
-    mutationFn: () => api<MirrorReport>(meta.syncPath, { method: "POST" }),
+    mutationFn: () => unwrap(client.POST(meta.syncPath)),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["knowledge"] }),
   });
 

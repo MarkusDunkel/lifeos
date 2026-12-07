@@ -455,7 +455,18 @@ def test_skills_of_older_assessments_are_read_later(vault: Vault, store: JobStor
 # -- the dashboard by source ----------------------------------------------------------------------
 
 
-def test_dashboard_counts_per_source_and_the_learning_curve(vault, store) -> None:
+class _FrozenNow(datetime):
+    """``datetime`` whose ``now()`` is the test's NOW (decisions stamp themselves with it)."""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]  # fixed clock for the test
+        return NOW if tz is None else NOW.astimezone(tz)
+
+
+def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkeypatch) -> None:
+    # Decisions are stamped with the real clock; without this the test fails in every week
+    # after the one of NOW (the dashboard sorts picks into weeks relative to NOW).
+    monkeypatch.setattr("lifeos.modules.jobsearch.decisions.datetime", _FrozenNow)
     m = matcher(vault, store)
     m.fit.refresh(5)
     agent = m_agent(vault)
