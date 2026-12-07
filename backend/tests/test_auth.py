@@ -2,7 +2,9 @@ from fastapi.testclient import TestClient
 
 
 def test_health_is_public(anon: TestClient) -> None:
-    assert anon.get("/api/health").json()["status"] == "ok"
+    health = anon.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok" and set(health.json()) == {"status", "version"}
 
 
 def test_api_requires_login(anon: TestClient) -> None:
