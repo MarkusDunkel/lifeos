@@ -199,7 +199,7 @@ function Usage({ quota }: { quota: AgentQuota }) {
             {quota.usdToday > 0 && <span className="text-xs text-slate-500"> · {usd(quota.usdToday)} billed</span>}
           </div>
         </div>
-        {quota.tokens7d && (
+        {quota.tokens7d.length > 0 && (
           <div className="text-right">
             <Spark values={quota.tokens7d} />
             <div className="text-[10px] text-slate-400">7 days · {compact(quota.tokens7d.reduce((a, b) => a + b, 0))}</div>

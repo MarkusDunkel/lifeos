@@ -1946,6 +1946,100 @@ export interface components {
             address: string;
         };
         /**
+         * AgentProcessOut
+         * @description A process that calls the agent, with its schedule in plain words.
+         */
+        AgentProcessOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Ref */
+            ref: string;
+            /** Trigger */
+            trigger: string;
+        };
+        /**
+         * AgentQuotaOut
+         * @description An agent's processes, runs and tokens today, and its limits.
+         */
+        AgentQuotaOut: {
+            /** Dailylimit */
+            dailyLimit: number | null;
+            /** Exhausted */
+            exhausted: boolean;
+            /** Lastcall */
+            lastCall: string | null;
+            lastJob: components["schemas"]["LastJobOut"] | null;
+            /** Lastlog */
+            lastLog: string | null;
+            /**
+             * Limits
+             * @default []
+             */
+            limits: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Processes */
+            processes: components["schemas"]["AgentProcessOut"][];
+            /** Runstoday */
+            runsToday: number;
+            /**
+             * Tokens7D
+             * @default []
+             */
+            tokens7d: number[];
+            /**
+             * Tokenstoday
+             * @default 0
+             */
+            tokensToday: number;
+            /**
+             * Usdtoday
+             * @default 0
+             */
+            usdToday: number;
+        };
+        /** AgentSummaryOut */
+        AgentSummaryOut: {
+            /**
+             * Billing
+             * @enum {string}
+             */
+            billing: "api" | "subscription";
+            /** Board */
+            board: string | null;
+            /** Boardtitle */
+            boardTitle: string | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            quota: components["schemas"]["AgentQuotaOut"] | null;
+            /** Revision */
+            revision: string | null;
+            /** Runner */
+            runner: string;
+            /** Title */
+            title: string;
+        };
+        /** AgentsOverviewOut */
+        AgentsOverviewOut: {
+            /** Agents */
+            agents: components["schemas"]["AgentSummaryOut"][];
+            /** Billingoptions */
+            billingOptions: ("api" | "subscription")[];
+            /** Errors */
+            errors: string[];
+        };
+        /**
          * ApplicationAddressOut
          * @description Which sender address the documents of an application carry.
          */
@@ -3198,6 +3292,18 @@ export interface components {
              * @default
              */
             notes: string;
+        };
+        /**
+         * LastJobOut
+         * @description The newest run of the worker job the agent works in: often only a check for work.
+         */
+        LastJobOut: {
+            /** At */
+            at: string;
+            /** Message */
+            message: string;
+            /** Status */
+            status: string | null;
         };
         /**
          * LearnCountsOut
@@ -5360,9 +5466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AgentsOverviewOut"];
                 };
             };
         };
@@ -5388,9 +5492,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AgentSummaryOut"];
                 };
             };
             /** @description Validation Error */
