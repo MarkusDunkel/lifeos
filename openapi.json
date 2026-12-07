@@ -1582,6 +1582,63 @@
         "title": "CreateRequest",
         "type": "object"
       },
+      "DashboardOut": {
+        "properties": {
+          "demand": {
+            "items": {
+              "$ref": "#/components/schemas/DemandOut"
+            },
+            "title": "Demand",
+            "type": "array"
+          },
+          "funnel": {
+            "$ref": "#/components/schemas/FunnelOut"
+          },
+          "generatedAt": {
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "goodFit": {
+            "title": "Goodfit",
+            "type": "integer"
+          },
+          "learning": {
+            "$ref": "#/components/schemas/LearningOut"
+          },
+          "places": {
+            "$ref": "#/components/schemas/PlacesOut"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityAllOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRefOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "goodFit",
+          "sources",
+          "funnel",
+          "learning",
+          "demand",
+          "places",
+          "quality"
+        ],
+        "title": "DashboardOut",
+        "type": "object"
+      },
       "DecisionOut": {
         "description": "The owner's answer to a posting (``decision`` null: withdrawn).",
         "properties": {
@@ -1695,6 +1752,81 @@
           "queued"
         ],
         "title": "DecisionSavedOut",
+        "type": "object"
+      },
+      "DemandOut": {
+        "description": "Good postings of one profile: how many, how near, and against the profile's weight.",
+        "properties": {
+          "bySource": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DemandSourceOut"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "good": {
+            "title": "Good",
+            "type": "integer"
+          },
+          "near": {
+            "title": "Near",
+            "type": "integer"
+          },
+          "newWeek": {
+            "title": "Newweek",
+            "type": "integer"
+          },
+          "newWeekBefore": {
+            "title": "Newweekbefore",
+            "type": "integer"
+          },
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "good",
+          "near",
+          "share",
+          "weight",
+          "newWeek",
+          "newWeekBefore",
+          "bySource"
+        ],
+        "title": "DemandOut",
+        "type": "object"
+      },
+      "DemandSourceOut": {
+        "properties": {
+          "good": {
+            "title": "Good",
+            "type": "integer"
+          },
+          "near": {
+            "title": "Near",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "good",
+          "near"
+        ],
+        "title": "DemandSourceOut",
         "type": "object"
       },
       "DeviceCodeOut": {
@@ -2209,6 +2341,102 @@
           "title"
         ],
         "title": "ForkRequest",
+        "type": "object"
+      },
+      "FunnelOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "bySource": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StageCountsOut"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "daysLeft": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daysleft"
+          },
+          "matcher": {
+            "$ref": "#/components/schemas/MatcherStatusOut"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOpsOut"
+            },
+            "title": "Ops",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "reach": {
+            "title": "Reach",
+            "type": "integer"
+          },
+          "stages": {
+            "items": {
+              "enum": [
+                "active",
+                "reach",
+                "passed",
+                "screened",
+                "assessed",
+                "apply",
+                "yes",
+                "applied"
+              ],
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/StageCountsOut"
+          },
+          "verdicts": {
+            "$ref": "#/components/schemas/VerdictCountsOut"
+          }
+        },
+        "required": [
+          "stages",
+          "bySource",
+          "total",
+          "active",
+          "reach",
+          "passed",
+          "assessed",
+          "verdicts",
+          "applied",
+          "open",
+          "daysLeft",
+          "matcher",
+          "ops"
+        ],
+        "title": "FunnelOut",
         "type": "object"
       },
       "GoalIn": {
@@ -2776,6 +3004,166 @@
           }
         },
         "title": "JournalIn",
+        "type": "object"
+      },
+      "LearnCountsOut": {
+        "description": "What became of the AI's recommendations: the owner's answers.",
+        "properties": {
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "integer"
+          },
+          "undecided": {
+            "title": "Undecided",
+            "type": "integer"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recommended",
+          "yes",
+          "no",
+          "undecided"
+        ],
+        "title": "LearnCountsOut",
+        "type": "object"
+      },
+      "LearnSourceOut": {
+        "properties": {
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "picked": {
+            "title": "Picked",
+            "type": "integer"
+          },
+          "recommended": {
+            "title": "Recommended",
+            "type": "integer"
+          },
+          "sampleApply": {
+            "title": "Sampleapply",
+            "type": "integer"
+          },
+          "sampleYes": {
+            "title": "Sampleyes",
+            "type": "integer"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "undecided": {
+            "title": "Undecided",
+            "type": "integer"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          },
+          "yesRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yesrate"
+          }
+        },
+        "required": [
+          "recommended",
+          "yes",
+          "no",
+          "undecided",
+          "picked",
+          "yesRate",
+          "samples",
+          "sampleApply",
+          "sampleYes"
+        ],
+        "title": "LearnSourceOut",
+        "type": "object"
+      },
+      "LearnWeekOut": {
+        "properties": {
+          "bySource": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LearnCountsOut"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "picked": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Picked",
+            "type": "object"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          }
+        },
+        "required": [
+          "week",
+          "bySource",
+          "picked"
+        ],
+        "title": "LearnWeekOut",
+        "type": "object"
+      },
+      "LearningOut": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "bySource": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LearnSourceOut"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "picked": {
+            "items": {
+              "$ref": "#/components/schemas/PickedStageOut"
+            },
+            "title": "Picked",
+            "type": "array"
+          },
+          "watch": {
+            "title": "Watch",
+            "type": "integer"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/LearnWeekOut"
+            },
+            "title": "Weeks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "weeks",
+          "bySource",
+          "picked",
+          "watch",
+          "applied"
+        ],
+        "title": "LearningOut",
         "type": "object"
       },
       "Location": {
@@ -3769,6 +4157,101 @@
           "status"
         ],
         "title": "PcReport",
+        "type": "object"
+      },
+      "PickedStageOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "count"
+        ],
+        "title": "PickedStageOut",
+        "type": "object"
+      },
+      "PlaceRowOut": {
+        "properties": {
+          "bySource": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "counts",
+          "bySource"
+        ],
+        "title": "PlaceRowOut",
+        "type": "object"
+      },
+      "PlacesOut": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "commuteMedian": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Commutemedian",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioFunnelOut"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "scenarios",
+          "rows",
+          "commuteMedian"
+        ],
+        "title": "PlacesOut",
         "type": "object"
       },
       "PoolCountsOut": {
@@ -4903,6 +5386,28 @@
         "title": "ProfileRefOut",
         "type": "object"
       },
+      "ProfileVerdictsOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/VerdictCountsOut"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "counts"
+        ],
+        "title": "ProfileVerdictsOut",
+        "type": "object"
+      },
       "ProgressOut": {
         "description": "Readiness of a subject, overall and per topic.",
         "properties": {
@@ -5009,6 +5514,316 @@
           }
         },
         "title": "PublishRequest",
+        "type": "object"
+      },
+      "QualityAllOut": {
+        "properties": {
+          "aiMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aimean"
+          },
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "byProfile": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileVerdictsOut"
+            },
+            "title": "Byprofile",
+            "type": "array"
+          },
+          "bySource": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/QualityOut"
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "hitRate": {
+            "title": "Hitrate",
+            "type": "number"
+          },
+          "listEurMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listeurmean"
+          },
+          "listEurTotal": {
+            "title": "Listeurtotal",
+            "type": "number"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/QualityPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "prefilterMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefiltermean"
+          },
+          "sameProfile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sameprofile"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "tokensMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokensmean"
+          }
+        },
+        "required": [
+          "assessed",
+          "points",
+          "prefilterMean",
+          "aiMean",
+          "offset",
+          "sameProfile",
+          "hitRate",
+          "byProfile",
+          "stale",
+          "tokensMean",
+          "listEurMean",
+          "listEurTotal",
+          "failed",
+          "bySource"
+        ],
+        "title": "QualityAllOut",
+        "type": "object"
+      },
+      "QualityOut": {
+        "properties": {
+          "aiMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aimean"
+          },
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "byProfile": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileVerdictsOut"
+            },
+            "title": "Byprofile",
+            "type": "array"
+          },
+          "hitRate": {
+            "title": "Hitrate",
+            "type": "number"
+          },
+          "listEurMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listeurmean"
+          },
+          "listEurTotal": {
+            "title": "Listeurtotal",
+            "type": "number"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/QualityPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "prefilterMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefiltermean"
+          },
+          "sameProfile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sameprofile"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "tokensMean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokensmean"
+          }
+        },
+        "required": [
+          "assessed",
+          "points",
+          "prefilterMean",
+          "aiMean",
+          "offset",
+          "sameProfile",
+          "hitRate",
+          "byProfile",
+          "stale",
+          "tokensMean",
+          "listEurMean",
+          "listEurTotal"
+        ],
+        "title": "QualityOut",
+        "type": "object"
+      },
+      "QualityPointOut": {
+        "description": "One assessed posting: the prefilter's fit against the AI's.",
+        "properties": {
+          "ai": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "prefilter": {
+            "title": "Prefilter",
+            "type": "number"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "prefilter",
+          "ai",
+          "recommendation",
+          "kind"
+        ],
+        "title": "QualityPointOut",
         "type": "object"
       },
       "RecommendationsOut": {
@@ -5198,6 +6013,85 @@
           "content"
         ],
         "title": "SaveRequest",
+        "type": "object"
+      },
+      "ScenarioFunnelOut": {
+        "description": "Every online posting of a scenario, down the funnel.",
+        "properties": {
+          "apply": {
+            "title": "Apply",
+            "type": "integer"
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "condition": {
+            "title": "Condition",
+            "type": "string"
+          },
+          "homeofficeDays": {
+            "title": "Homeofficedays",
+            "type": "integer"
+          },
+          "how": {
+            "title": "How",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "drive",
+              "area",
+              "remote"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "number"
+          },
+          "reach": {
+            "title": "Reach",
+            "type": "integer"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "rank",
+          "area",
+          "condition",
+          "homeofficeDays",
+          "how",
+          "reach",
+          "passed",
+          "assessed",
+          "apply",
+          "yes"
+        ],
+        "title": "ScenarioFunnelOut",
         "type": "object"
       },
       "ScenarioReachOut": {
@@ -5612,6 +6506,95 @@
         "title": "SourceCountsOut",
         "type": "object"
       },
+      "SourceOpsOut": {
+        "description": "How a job board is collected and what it used of today's quotas.",
+        "properties": {
+          "collect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "server",
+                  "pc"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect"
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrun"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota"
+          },
+          "sampleSlots": {
+            "title": "Sampleslots",
+            "type": "integer"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "screenQuota": {
+            "title": "Screenquota",
+            "type": "integer"
+          },
+          "screened": {
+            "title": "Screened",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "collect",
+          "lastRun",
+          "pending",
+          "unscored",
+          "quota",
+          "used",
+          "screenQuota",
+          "screened",
+          "sampleSlots",
+          "samples"
+        ],
+        "title": "SourceOpsOut",
+        "type": "object"
+      },
       "SourceRefOut": {
         "properties": {
           "label": {
@@ -5704,6 +6687,70 @@
           "lastRun"
         ],
         "title": "SourceStatusOut",
+        "type": "object"
+      },
+      "StageCountsOut": {
+        "description": "Online postings per stage of the funnel, plus the AI's other verdicts and the queue.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "apply": {
+            "title": "Apply",
+            "type": "integer"
+          },
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "maybe": {
+            "title": "Maybe",
+            "type": "integer"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "reach": {
+            "title": "Reach",
+            "type": "integer"
+          },
+          "screened": {
+            "title": "Screened",
+            "type": "integer"
+          },
+          "yes": {
+            "title": "Yes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "reach",
+          "passed",
+          "screened",
+          "assessed",
+          "apply",
+          "yes",
+          "applied",
+          "maybe",
+          "no",
+          "open"
+        ],
+        "title": "StageCountsOut",
         "type": "object"
       },
       "StartRequest": {
@@ -6508,6 +7555,29 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerdictCountsOut": {
+        "properties": {
+          "apply": {
+            "title": "Apply",
+            "type": "integer"
+          },
+          "maybe": {
+            "title": "Maybe",
+            "type": "integer"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "apply",
+          "maybe",
+          "no"
+        ],
+        "title": "VerdictCountsOut",
         "type": "object"
       },
       "WeakCardOut": {
@@ -7972,9 +9042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Dashboard Api Jobsearch Dashboard Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DashboardOut"
                 }
               }
             },

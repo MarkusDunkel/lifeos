@@ -530,6 +530,195 @@ class PostingDetailOut(PostingRefOut):
     decision: DecisionOut | None = None
 
 
+# -- dashboard ---------------------------------------------------------------------------
+# Built by ``lifeos.modules.career.dashboard.build_dashboard``. Maps keyed by a source name,
+# a column or a home label stay maps; everything with fixed keys is a model.
+
+
+class StageCountsOut(BaseModel):
+    """Online postings per stage of the funnel, plus the AI's other verdicts and the queue."""
+
+    active: int
+    reach: int
+    passed: int
+    screened: int
+    assessed: int
+    apply: int
+    yes: int
+    applied: int
+    maybe: int
+    no: int
+    open: int
+
+
+class VerdictCountsOut(BaseModel):
+    apply: int
+    maybe: int
+    no: int
+
+
+class SourceOpsOut(BaseModel):
+    """How a job board is collected and what it used of today's quotas."""
+
+    source: str
+    collect: Literal["server", "pc"] | None
+    lastRun: str | None
+    pending: int
+    unscored: int
+    quota: int | None  # null: the boards share one quota
+    used: int
+    screenQuota: int
+    screened: int
+    sampleSlots: int
+    samples: int
+
+
+FunnelStage = Literal[
+    "active", "reach", "passed", "screened", "assessed", "apply", "yes", "applied"
+]
+
+
+class FunnelOut(BaseModel):
+    stages: list[FunnelStage]
+    bySource: dict[str, StageCountsOut]
+    total: StageCountsOut
+    active: int
+    reach: int
+    passed: int
+    assessed: int
+    verdicts: VerdictCountsOut
+    applied: int
+    open: int
+    daysLeft: int | None  # null: no daily limit
+    matcher: MatcherStatusOut
+    ops: list[SourceOpsOut]
+
+
+class LearnCountsOut(BaseModel):
+    """What became of the AI's recommendations: the owner's answers."""
+
+    recommended: int
+    yes: int
+    no: int
+    undecided: int
+
+
+class LearnSourceOut(LearnCountsOut):
+    picked: int
+    yesRate: float | None  # null: nothing answered yet
+    samples: int
+    sampleApply: int
+    sampleYes: int
+
+
+class LearnWeekOut(BaseModel):
+    week: str  # the Monday, ISO date
+    bySource: dict[str, LearnCountsOut]
+    picked: dict[str, int]  # by the stage the picked posting got stuck at
+
+
+class PickedStageOut(BaseModel):
+    stage: str
+    count: int
+
+
+class LearningOut(BaseModel):
+    weeks: list[LearnWeekOut]
+    bySource: dict[str, LearnSourceOut]
+    picked: list[PickedStageOut]
+    watch: int
+    applied: int
+
+
+class DemandSourceOut(BaseModel):
+    good: int
+    near: int
+
+
+class DemandOut(BaseModel):
+    """Good postings of one profile: how many, how near, and against the profile's weight."""
+
+    slug: str
+    title: str
+    good: int
+    near: int
+    share: float
+    weight: float
+    newWeek: int
+    newWeekBefore: int
+    bySource: dict[str, DemandSourceOut]
+
+
+class ScenarioFunnelOut(ScenarioReachOut):
+    """Every online posting of a scenario, down the funnel."""
+
+    assessed: int
+    apply: int
+    yes: int
+
+
+class PlaceRowOut(BaseModel):
+    slug: str
+    title: str
+    counts: dict[str, int]  # by column
+    bySource: dict[str, dict[str, int]]  # column → source → count
+
+
+class PlacesOut(BaseModel):
+    columns: list[str]
+    scenarios: list[ScenarioFunnelOut]
+    rows: list[PlaceRowOut]
+    commuteMedian: dict[str, float]  # home label → minutes; homes without a time are left out
+
+
+class QualityPointOut(BaseModel):
+    """One assessed posting: the prefilter's fit against the AI's."""
+
+    key: str
+    title: str
+    prefilter: float
+    ai: float | None
+    recommendation: Verdict | None
+    kind: str | None  # auto | manual | sample
+
+
+class ProfileVerdictsOut(BaseModel):
+    slug: str
+    title: str
+    counts: VerdictCountsOut
+
+
+class QualityOut(BaseModel):
+    assessed: int
+    points: list[QualityPointOut]
+    prefilterMean: float | None
+    aiMean: float | None
+    offset: float | None
+    sameProfile: float | None
+    hitRate: float
+    byProfile: list[ProfileVerdictsOut]
+    stale: int
+    tokensMean: float | None
+    listEurMean: float | None
+    listEurTotal: float
+
+
+class QualityAllOut(QualityOut):
+    failed: int
+    bySource: dict[str, QualityOut]
+
+
+class DashboardOut(BaseModel):
+    generatedAt: str
+    goodFit: int
+    sources: list[SourceRefOut]
+    funnel: FunnelOut
+    learning: LearningOut
+    demand: list[DemandOut]
+    places: PlacesOut
+    quality: QualityAllOut | None  # null: nothing assessed yet
+
+
 def build_router(
     store: JobStore,
     timezone: str,
@@ -941,10 +1130,10 @@ def build_router(
 
     # -- dashboard, matcher, options ----------------------------------------------------
 
-    dashboard_cache: dict[str, Any] = {}
+    dashboard_cache: dict[str, Any] = {}  # value: DashboardOut, at: datetime
 
     @router.get("/dashboard")
-    def dashboard(refresh: bool = False) -> dict:
+    def dashboard(refresh: bool = False) -> DashboardOut:
         """Funnel, learning curve, AI quality, demand per profile and profile × place, all
         per source (cached 5 min)."""
         if fit is None:
@@ -955,8 +1144,9 @@ def build_router(
         cached = dashboard_cache.get("value")
         if refresh or not cached or now - dashboard_cache["at"] > timedelta(minutes=5):
             _fresh()
-            cached = build_dashboard(store, fit, matcher, commute, decisions=decisions,
-                                     sources=sources, now=now, timezone=timezone)  # fmt: skip
+            built = build_dashboard(store, fit, matcher, commute, decisions=decisions,
+                                    sources=sources, now=now, timezone=timezone)  # fmt: skip
+            cached = DashboardOut.model_validate(built)
             dashboard_cache.update(value=cached, at=now)
         return cached
 

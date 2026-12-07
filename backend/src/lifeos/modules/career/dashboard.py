@@ -75,7 +75,7 @@ def build_dashboard(
     homes = [h.label for h in fit.homes()]
     scenarios = fit.scenarios()
     plan = matcher.plan() if matcher is not None else None
-    status = matcher.status() if matcher is not None else {}
+    status: dict[str, Any] = matcher.status() if matcher is not None else {"configured": False}
     version = matcher.version() if matcher is not None else None
 
     rows = store.rows(

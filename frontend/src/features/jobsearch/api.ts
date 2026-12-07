@@ -1,6 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { client, type Schemas, unwrap } from "../../api/client";
-import { api } from "../../lib/api";
 
 export type Salary = Schemas["SalaryOut"];
 
@@ -139,97 +138,21 @@ export const decide = (key: string, decision: "yes" | "no" | null, reason = "") 
 export const answerFinding = (id: string, status: "accepted" | "dismissed") =>
   unwrap(client.POST("/api/jobsearch/findings/{finding_id}", { params: { path: { finding_id: id } }, body: { status } }));
 
-export type Verdicts = { apply: number; maybe: number; no: number };
+export type Verdicts = Schemas["VerdictCountsOut"];
 
-export type Stage = "active" | "reach" | "passed" | "screened" | "assessed" | "apply" | "yes" | "applied";
-export type StageCounts = Record<Stage | "maybe" | "no" | "open", number>;
+export type Stage = Schemas["FunnelOut"]["stages"][number];
 
-export type QualityPoint = {
-  key: string;
-  title: string;
-  prefilter: number;
-  ai: number | null;
-  recommendation: Recommendation | null;
-  kind?: string | null;
-};
+export type Quality = Schemas["QualityOut"];
 
-export type Quality = {
-  assessed: number;
-  points: QualityPoint[];
-  prefilterMean: number | null;
-  aiMean: number | null;
-  offset: number | null;
-  sameProfile: number | null;
-  hitRate: number;
-  byProfile: { slug: string; title: string; counts: Verdicts }[];
-  stale: number;
-  tokensMean: number | null;
-  listEurMean: number | null;
-  listEurTotal: number;
-};
+export type LearnCounts = Schemas["LearnCountsOut"];
 
-export type LearnCounts = { recommended: number; yes: number; no: number; undecided: number };
-
-export type Dashboard = {
-  generatedAt: string;
-  goodFit: number;
-  sources: { name: string; label: string }[];
-  funnel: {
-    stages: Stage[];
-    bySource: Record<string, StageCounts>;
-    total: StageCounts;
-    open: number;
-    daysLeft: number | null;
-    matcher: MatcherStatus;
-    ops: {
-      source: string;
-      collect: "server" | "pc" | null;
-      lastRun: string | null;
-      pending: number;
-      unscored: number;
-      quota: number | null;
-      used: number;
-      screenQuota: number;
-      screened: number;
-      sampleSlots: number;
-      samples: number;
-    }[];
-  };
-  learning: {
-    weeks: { week: string; bySource: Record<string, LearnCounts>; picked: Record<string, number> }[];
-    bySource: Record<
-      string,
-      LearnCounts & { picked: number; yesRate: number | null; samples: number; sampleApply: number; sampleYes: number }
-    >;
-    picked: { stage: string; count: number }[];
-    watch: number;
-    applied: number;
-  };
-  demand: {
-    slug: string;
-    title: string;
-    good: number;
-    near: number;
-    share: number;
-    weight: number;
-    newWeek: number;
-    newWeekBefore: number;
-    bySource: Record<string, { good: number; near: number }>;
-  }[];
-  places: {
-    columns: string[];
-    /** Every online posting by its scenario, down the funnel. */
-    scenarios: (ScenarioInfo & { reach: number; passed: number; assessed: number; apply: number; yes: number })[];
-    rows: { slug: string; title: string; counts: Record<string, number>; bySource: Record<string, Record<string, number>> }[];
-    commuteMedian: Record<string, number | null>;
-  };
-  quality: (Quality & { failed: number; bySource: Record<string, Quality> }) | null;
-};
+export type Dashboard = Schemas["DashboardOut"];
 
 export const dashboardQuery = (refresh: boolean) =>
   queryOptions({
     queryKey: ["jobsearch", "dashboard", refresh],
-    queryFn: () => api<Dashboard>(`/api/jobsearch/dashboard${refresh ? "?refresh=true" : ""}`),
+    queryFn: () =>
+      unwrap(client.GET("/api/jobsearch/dashboard", { params: { query: { refresh: refresh || undefined } } })),
     staleTime: refresh ? 0 : 60_000,
   });
 
