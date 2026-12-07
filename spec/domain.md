@@ -18,7 +18,7 @@ Stand: nur die Begriffe aus Anforderung #65 (Control Room v2). Bezeichnungen wie
 | Ungültig | Ein Agenten-Contract, dessen Vorgänger seine Ausgabe geändert hat: grau mit Vermerk, bis der Agent neu läuft oder der Manager überstimmt. |
 | Sammelansicht | Die Pipeline zeigt je Contract Zähler über alle laufenden Bewerbungen; ein Klick listet die Bewerbungen. |
 | Agenten-Kreis | Darstellung und Arbeitsweise eines Agenten-Prozesses: Einstieg, Agenten im Uhrzeigersinn, Ausstieg, Kreis-Manager in der Mitte. |
-| Agent | Ein Glied des Kreises mit eigenem Contract (im Piloten: Recherche, Lebenslauf, Anschreiben). |
+| Agent | Ein Glied des Kreises mit eigenem Contract (im Piloten: Recherche, Strategie, Lebenslauf, Anschreiben). |
 | Kreis-Manager | Sitzt in der Mitte eines Kreises, bewertet die Ergebnisse der Agenten und entscheidet, ab welchem Agenten es weitergeht. Hat selbst einen Contract. |
 | Control-Room-Manager | Allgemeiner Manager des Raums (Nachfolger des LifeOS-Managers). Meldet Störungen, bewertet keine Inhalte. |
 | Lauf | Ein vollständiger Durchgang eines Kreises für einen Auftrag, vom Einstieg bis zum Ausstieg oder Stopp. Alle Läufe bleiben erhalten. |

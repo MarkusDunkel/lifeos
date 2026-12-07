@@ -331,6 +331,17 @@ class RoomStore:
             for r in rows
         ]  # fmt: skip
 
+    def events_of(self, ticket: int, kind: str) -> list[Event]:
+        """Events of one kind about one application, whether they belong to a run or not."""
+        rows = self._conn().execute(
+            "SELECT * FROM room_events WHERE ticket = ? AND kind = ? ORDER BY seq", (ticket, kind)
+        )
+        return [
+            Event(r["seq"], r["run"], r["ticket"], r["at"], r["step"], r["agent"], r["kind"],
+                  json.loads(r["detail"]))
+            for r in rows
+        ]  # fmt: skip
+
     # -- repairs ------------------------------------------------------------------------------
 
     def add_repair(self, action: str, ticket: int, at: str, *, run: int | None = None,

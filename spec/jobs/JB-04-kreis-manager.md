@@ -24,6 +24,11 @@ schwachen Brief mit allen Prüfpunkten bestehen lassen, weil er Regeln prüfte u
 - Werte der Grenzen: höchstens 3 Runden, 5,00 € je Lauf, „keine Verbesserung“ wie heute.
 - Ein rot beendeter Kreis geht trotzdem nach *In Review*, mit dem besten vorliegenden Stand und einem
   Kommentar am Ticket, der Stoppgrund und Lauf nennt; C3 ist dann rot (JB-02).
+- Er verfolgt ein Ziel, keine Liste: „Würde diese Bewerbung zu einem Gespräch führen, und kann der
+  Bewerber jede Aussage darin verteidigen?“ Diese Gesamtsicht bewertet er mit 1 bis 5; bestanden ist
+  ab 4.
+- Je Lauf bleiben gespeichert: die Bewertungen je Agent, die Gesamtsicht, die Zahl der Runden, die
+  Zahl der Kommentare des Betreibers nach dem Review und ob die Bewerbung abgeschickt wurde.
 - Bewertung in drei Schichten: (1) feste Prüfungen im Code (Wortzahl, Seitenzahl, Pflichtfelder);
   (2) ein eigener Maßstab pro Agent, gespeichert in dessen Contract, je Agent einzeln bewertet;
   (3) die Gesamtsicht, ob die Ergebnisse zusammenpassen.
@@ -46,11 +51,12 @@ schwachen Brief mit allen Prüfpunkten bestehen lassen, weil er Regeln prüfte u
   Manager „keiner“, sein Contract ist grün mit Stoppgrund „bestanden“, und das Ticket geht nach *In Review*.
 - AK-2: Angenommen, in Runde 1 besteht nur das Anschreiben den Maßstab nicht, wenn der Manager „ab
   Anschreiben“ entscheidet, dann läuft als Nächstes nur das Anschreiben und danach wieder der Manager
-  („4 Manager → 5 Anschreiben · 6 Manager“), und sein Contract nennt die Nacharbeit „Anschreiben“ mit
+  („5 Manager → 6 Anschreiben · 7 Manager“), und sein Contract nennt die Nacharbeit „Anschreiben“ mit
   Begründung.
 - AK-3: Angenommen, der Manager entscheidet in Runde 1 „ab Lebenslauf“, dann laufen danach Lebenslauf
-  und Anschreiben in dieser Reihenfolge, die Recherche nicht.
-- AK-4: Angenommen, der Manager entscheidet „ab dem ersten“, dann laufen Recherche, Lebenslauf und
+  und Anschreiben in dieser Reihenfolge, Recherche und Strategie nicht; bei „ab Strategie“ laufen
+  Strategie, Lebenslauf und Anschreiben, die Recherche nicht.
+- AK-4: Angenommen, der Manager entscheidet „ab dem ersten“, dann laufen Recherche, Strategie, Lebenslauf und
   Anschreiben in dieser Reihenfolge noch einmal, und an jedem Agenten steht der Zähler 2.
 - AK-5: Angenommen, der Lebenslauf hat nachgearbeitet und nur einen Tippfehler korrigiert, wenn der
   Manager die Ungültigkeit des Anschreiben-Contracts überstimmt, dann läuft das Anschreiben nicht noch
@@ -76,13 +82,29 @@ schwachen Brief mit allen Prüfpunkten bestehen lassen, weil er Regeln prüfte u
 - AK-12: Angenommen, #412 trägt die Kommentare Nr. 1 „Nutzen sie dbt?“, Nr. 2 „Station bei der
   Hafenlogistik weglassen“ und Nr. 3 „Absatz 2 kürzer“, wenn der Lauf bestanden endet und ich den
   Manager-Contract öffne, dann steht dort „Nr. 1 → Recherche, Nr. 2 → Lebenslauf, Nr. 3 → Anschreiben“
-  und kein Kommentar ist rot.
+  und kein Kommentar ist rot; „mehr Gewicht auf Python“ ginge an die Strategie.
 - AK-13: Angenommen wie AK-12, aber kein Agent hat Nr. 3 übernommen, wenn ich den Manager-Contract
   öffne, dann ist Nr. 3 als „unbehandelt“ rot markiert und der Manager-Contract ist rot.
 - AK-14: Angenommen, die Kosten von Lauf 8 stehen nach Runde 2 bei 4,20 € und es sind noch Prüfpunkte
   offen, dann läuft Runde 3; der Kreis endet nicht wegen des Budgets.
 
 ## Annahmen der KI
+- A-R42.7 (offen, Bau r42 vom 2026-12-07): Das Budget von 5,00 € zählt zum Listenpreis der Modelle,
+  auch wenn der Lauf über das Abo läuft. Sonst wären die Kosten immer 0 € und die Grenze griffe nie.
+- A-R42.8 (offen, Bau r42): „Keine Verbesserung“ vergleicht je Runde die Zahl der Agenten, die nicht
+  bestehen, und danach die Gesamtsicht. Ist beides nicht besser als in der Runde davor, endet der
+  Kreis. Das verfeinert A-65.20.
+- A-R42.9 (offen, Bau r42): Endet der Kreis rot, geht der am besten bewertete Entwurf nach
+  *In Review*, nicht der letzte.
+- A-R42.10 (offen, Bau r42): Endet der Kreis rot, liegen aber beide PDFs vor, ist C3 grün mit dem
+  Vermerk „Kreis rot beendet“; rot ist der Manager-Contract. Das weicht von „C3 ist dann rot“ ab:
+  C3 sagt, ob die Übergabe an den Betreiber stattfand, der Manager-Contract sagt, ob die Qualität
+  reicht. So zeigt die Pipeline eine Störung an genau einer Stelle.
+- A-R42.11 (offen, Bau r42): Schlägt bei der Bewertung eine feste Prüfung fehl, geht die Arbeit ohne
+  Modellaufruf des Managers zurück an den Agenten (ergänzt A-65.22).
+- A-R42.12 (offen, Bau r42): Die „gelesen“-Prüfung eines Agenten-Contracts ist das Urteil des
+  Managers („Manager: Bewertung n von 5“ oder sein Befund), die „geschrieben“-Prüfung sind die festen
+  Prüfungen.
 - A-65.20 (offen, PR #68): „Keine Verbesserung“ greift, wenn eine Runde mit gleich vielen oder mehr
   nicht bestandenen Prüfpunkten endet als die vorige (AK-8). Die Entscheidung lautet „wie heute“; der
   heutige Writer kennt aber keinen solchen Stopp (nur Rundenzahl und Budget). Ich lese „wie heute“ als

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, FileText, Wrench } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, RefreshCw, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge, Button, Notice, QueryState, SectionTitle } from "../../components/ui";
 import { formatAgo } from "../../lib/time";
@@ -41,6 +41,7 @@ function Row({ row, onOpen }: { row: ListRow; onOpen: () => void }) {
         {row.position}
         {row.boardStatus && ` · ${row.boardStatus}`}
       </div>
+      {row.run != null && <div className="mt-0.5 text-xs text-slate-400">newest run of the circle: {row.run}</div>}
       {(row.reason || row.note || row.deadline) && (
         <div className={`mt-1 text-xs ${style.text}`}>
           {row.reason || row.note}
@@ -58,31 +59,50 @@ export function ContractDetails({
   run,
   step,
   onBack,
+  backLabel = "All applications",
+  onRun,
 }: {
   contract: string;
   ticket: number;
   run?: number;
   step?: number;
   onBack?: () => void;
+  backLabel?: string;
+  /** Open a run of the circle (offered at contracts that name one). */
+  onRun?: (run: number) => void;
 }) {
   const query = useQuery(contractQuery(contract, ticket, run, step));
   if (!query.data) return <QueryState query={query} what="the contract" />;
-  return <Details view={query.data} onBack={onBack} frozen={step !== undefined} />;
+  return <Details view={query.data} onBack={onBack} backLabel={backLabel} onRun={onRun} frozen={step !== undefined} />;
 }
 
-function Details({ view, onBack, frozen }: { view: ContractView; onBack?: () => void; frozen: boolean }) {
+function Details({
+  view,
+  onBack,
+  backLabel,
+  onRun,
+  frozen,
+}: {
+  view: ContractView;
+  onBack?: () => void;
+  backLabel: string;
+  onRun?: (run: number) => void;
+  frozen: boolean;
+}) {
   const { subject, state, type } = view;
+  const run = typeof state.fields.run === "number" ? state.fields.run : null;
   const style = STATUS_STYLE[state.status];
   return (
     <div className="space-y-4">
       {onBack && (
         <Button icon={ArrowLeft} variant="ghost" size="sm" onClick={onBack}>
-          All applications
+          {backLabel}
         </Button>
       )}
       <div>
         <div className="text-xs font-medium tracking-wide text-slate-400 uppercase">
-          {type.id} · {type.label}
+          {type.id.length <= 2 ? `${type.id} · ` : ""}
+          {type.label}
         </div>
         <h2 className="text-lg font-semibold">{subject.company || `Ticket #${subject.ticket}`}</h2>
         <div className="text-sm text-slate-500">{subject.position}</div>
@@ -117,10 +137,22 @@ function Details({ view, onBack, frozen }: { view: ContractView; onBack?: () => 
             {state.error}
           </pre>
         )}
-        {state.at && <div className="text-xs text-slate-400">Written {formatAgo(state.at)}</div>}
+        {state.at && (
+          <div className="text-xs text-slate-400">
+            Written {formatAgo(state.at)}
+            {state.step != null && ` · step ${state.step}`}
+            {state.run != null && ` of run ${state.run}`}
+          </div>
+        )}
+        {!state.at && <div className="text-xs text-slate-400">Nothing was written yet{frozen ? " at this step" : ""}.</div>}
       </div>
 
       {state.repair && !frozen && <RepairButton view={view} />}
+      {onRun && run !== null && (
+        <Button icon={RefreshCw} size="sm" onClick={() => onRun(run)}>
+          Open run {run} of the circle
+        </Button>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <CheckBox title="Written" who={type.sender} check={state.written} />
@@ -281,12 +313,19 @@ function Value({ value }: { value: unknown }): ReactNode {
         </span>
       );
     }
+    const shown = Object.entries(entry).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
+    if (!shown.length) return <span className="text-slate-400">–</span>;
     return (
-      <span className="text-xs text-slate-600 dark:text-slate-300">
-        {Object.entries(entry)
-          .map(([key, v]) => `${key}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
-          .join(" · ")}
-      </span>
+      <dl className="space-y-0.5 text-xs">
+        {shown.map(([key, v]) => (
+          <div key={key} className="flex gap-1.5">
+            <dt className="shrink-0 text-slate-400">{key.replace(/_/g, " ")}:</dt>
+            <dd className="min-w-0 break-words">
+              <Value value={v} />
+            </dd>
+          </div>
+        ))}
+      </dl>
     );
   }
   return <span>{String(value)}</span>;

@@ -132,3 +132,80 @@ export const contractQuery = (contract: string, ticket: number, run?: number, st
 
 export const requestRepair = (body: { action: string; ticket: number; run?: number; agent?: string }) =>
   api<Repair>("/api/room/repair", { method: "POST", json: body });
+
+// -- the application circle ----------------------------------------------------------------------
+
+export type AgentId = "research" | "strategy" | "cv" | "letter";
+export type StepAgent = AgentId | "manager";
+
+export type RunSummary = {
+  number: number;
+  ticket: number;
+  company: string;
+  position: string;
+  started: string;
+  ended: string | null;
+  outcome: "running" | "passed" | "red" | "error" | "blocked" | "superseded";
+  stopReason: string;
+  costEur: number;
+  rounds: number | null;
+  interview: number | null;
+  scores: Partial<Record<AgentId, number>>;
+  sent: boolean;
+  comments: number;
+};
+
+export type Step = {
+  step: number;
+  agent: StepAgent;
+  round: number | null;
+  rework: boolean;
+  started: string;
+  ended: string | null;
+  status: Status;
+  problems: string[];
+  retries: number;
+  decision?: string;
+};
+
+export type Round = {
+  round: number;
+  step: number;
+  scores: Partial<Record<AgentId, number>>;
+  interview: number | null;
+  defensible: boolean | null;
+  summary: string;
+  start: AgentId | null;
+};
+
+export type RunView = {
+  run: RunSummary;
+  subject: Subject;
+  step: number;
+  lastStep: number;
+  live: boolean;
+  steps: Step[];
+  contracts: Partial<Record<StepAgent, ContractState>>;
+  working: Step | null;
+  tokens: number;
+  decisions: { step: number; at: string; decision: string; start?: AgentId; keep?: AgentId[] }[];
+  events: { seq: number; at: string; step: number | null; agent: string; kind: string; detail: Record<string, unknown> }[];
+  rounds: Round[];
+  repairs: Repair[];
+};
+
+export const runsQuery = (ticket?: number) =>
+  queryOptions({
+    queryKey: ["room", "runs", ticket ?? null],
+    queryFn: () => api<{ items: RunSummary[] }>(`/api/room/runs${ticket ? `?ticket=${ticket}` : ""}`),
+    refetchInterval: (query) => pace(Boolean(query.state.data?.items.some((r) => r.ended === null))),
+  });
+
+/** A run as it is now, or frozen after ``step``. Live runs are asked again every 3 seconds. */
+export const runQuery = (number: number, step?: number) =>
+  queryOptions({
+    queryKey: ["room", "run", number, step ?? null],
+    queryFn: () => api<RunView>(`/api/room/runs/${number}${step !== undefined ? `?step=${step}` : ""}`),
+    refetchInterval: (query) => (step === undefined && query.state.data?.live ? 3_000 : false),
+    retry: false,
+  });

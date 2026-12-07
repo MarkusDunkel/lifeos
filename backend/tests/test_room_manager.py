@@ -1,0 +1,135 @@
+"""The room manager: one open report per red contract, nothing else."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from test_application_circle import (  # noqa: F401 - fixtures
+    Script,
+    World,
+    vault,
+    verdict,
+    world,
+)
+from test_room import Setup, item
+
+from lifeos.modules.room.contracts import RED
+from lifeos.modules.room.manager import RoomManager
+
+BASE = "https://lifeos.example.test"
+
+
+class Board:
+    """Where reports go: it keeps the tickets and which of them are still open."""
+
+    def __init__(self, room: Any) -> None:
+        self.tickets: list[dict[str, Any]] = []
+        self.closed: set[int] = set()
+        self.manager = RoomManager(room, self.open_ticket, self.is_open, BASE)
+
+    def open_ticket(self, title: str, body: str) -> dict[str, Any]:
+        number = len(self.tickets) + 1
+        ticket = {"number": number, "url": f"https://example.test/issues/{number}",
+                  "title": title, "body": body}  # fmt: skip
+        self.tickets.append(ticket)
+        return ticket
+
+    def is_open(self, number: int) -> bool:
+        return number not in self.closed
+
+
+def red_order(vault_root: Path, tmp_path: Path) -> Setup:
+    """An application whose order nobody took: C2 is red after 30 minutes."""
+    setup = Setup(vault_root, tmp_path, circle=True)
+    setup.start()
+    setup.rooms.active(item(status="Active"))
+    setup.clock.forward(31)
+    setup.room.sweep()
+    assert setup.room.current("C2", 7).status == RED
+    return setup
+
+
+def test_a_red_contract_is_reported_once_with_reason_and_link(
+    vault_root: Path, tmp_path: Path
+) -> None:
+    setup = red_order(vault_root, tmp_path)
+    board = Board(setup.room)
+    events = board.manager.run()
+    assert events == ["reported C2 of #7: https://example.test/issues/1"]
+    report = board.tickets[0]
+    assert "C2" in report["title"] and "#7 Nordwind Analytics GmbH" in report["title"]
+    assert "30 minutes" in report["body"] and "missing (the deadline passed" in report["body"]
+    assert "Restart the circle" in report["body"]  # the entry point for the repair
+    assert f"{BASE}/control-room?process=applications&contract=C2&ticket=7" in report["body"]
+    setup.clock.forward(5)
+    assert board.manager.run() == []  # still red: no second report
+    assert len(board.tickets) == 1
+
+
+def test_nothing_red_means_no_report(vault_root: Path, tmp_path: Path) -> None:
+    setup = Setup(vault_root, tmp_path, circle=True)
+    setup.start()
+    setup.rooms.active(item(status="Active"))  # C2 is running, C1 green, the rest grey
+    board = Board(setup.room)
+    assert board.manager.run() == []
+    assert board.tickets == []
+
+
+def test_a_closed_report_is_not_repeated_for_the_same_red_but_for_a_new_one(
+    vault_root: Path, tmp_path: Path
+) -> None:
+    setup = red_order(vault_root, tmp_path)
+    board = Board(setup.room)
+    board.manager.run()
+    board.closed.add(1)  # the owner has seen it and closed the ticket
+    assert board.manager.run() == []
+    # the order is taken, then a new order is missed again: a new red
+    setup.room.circle_started(7, 1)
+    setup.clock.forward(31)
+    setup.rooms.active(item(status="Active"))
+    setup.clock.forward(31)
+    setup.room.sweep()
+    assert setup.room.current("C2", 7).status == RED
+    assert len(board.manager.run()) == 1
+    assert len(board.tickets) == 2
+
+
+def test_an_open_report_covers_a_new_red_of_the_same_contract(
+    vault_root: Path, tmp_path: Path
+) -> None:
+    setup = red_order(vault_root, tmp_path)
+    board = Board(setup.room)
+    board.manager.run()
+    setup.room.circle_started(7, 1)
+    setup.clock.forward(31)
+    setup.rooms.active(item(status="Active"))
+    setup.clock.forward(31)
+    setup.room.sweep()
+    assert board.manager.run() == []  # the first report is still open
+    assert len(board.tickets) == 1
+
+
+def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(world: World) -> None:  # noqa: F811
+    world.run(Script(Verdict=[verdict("letter", interview=3, letter=3)]))  # no improvement
+    assert world.last.outcome == "red"
+    before = [s.seq for s in world.room.store.of_run(world.last.number)]
+    board = Board(world.room)
+    events = board.manager.run()
+    assert len(events) == 1 and "reported manager of #1" in events[0]
+    body = board.tickets[0]["body"]
+    assert "Circle manager contract, run 1" in body and "quality" in body
+    assert f"{BASE}/control-room?process=applications-circle&run=1&contract=manager" in body
+    # it starts no agent and changes no contract
+    assert [s.seq for s in world.room.store.of_run(world.last.number)] == before
+    assert board.manager.run() == []
+
+
+def test_a_broken_run_is_reported_where_it_broke_with_its_error(world: World) -> None:  # noqa: F811
+    world.run(Script(CircleLetter=[RuntimeError("usage limit reached")]))
+    board = Board(world.room)
+    assert len(board.manager.run()) == 1
+    report = board.tickets[0]
+    assert "Cover letter contract is red for #1" in report["title"]
+    assert "technical" in report["body"] and "usage limit reached" in report["body"]
+    assert "Resume the run at this agent" in report["body"] and "`resume-run`" in report["body"]

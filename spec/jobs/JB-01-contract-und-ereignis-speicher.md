@@ -23,11 +23,11 @@ Manager auf demselben Weg lesen. Daraus folgt, dass der Betreiber dasselbe sieht
 - AK-1: Angenommen, ein Agent trägt in einen Contract nur drei von vier Pflichtfeldern ein, wenn der
   Contract gespeichert wird, dann ist sein Status „gestört“ mit dem Namen des fehlenden Feldes als Grund –
   ohne dass die Oberfläche geöffnet war.
-- AK-2: Angenommen, Lauf 7 ist abgeschlossen (sechs Schritte), wenn ich die Ereignisse von Lauf 7 über
+- AK-2: Angenommen, Lauf 7 ist abgeschlossen (sieben Schritte), wenn ich die Ereignisse von Lauf 7 über
   die Schnittstelle abrufe, dann erhalte ich sie in zeitlicher Reihenfolge, beginnend mit „gestartet“
   (Recherche) und endend mit „fertig“ (Manager), jedes mit Zeit, Schritt-Nummer und Agent.
-- AK-3: Angenommen, Lauf 7 wie in AK-2, wenn ich den Contract des Anschreibens „nach Schritt 3“ und
-  „nach Schritt 5“ abrufe, dann erhalte ich zwei verschiedene Stände (412 Wörter, gestört; 378 Wörter,
+- AK-3: Angenommen, Lauf 7 wie in AK-2, wenn ich den Contract des Anschreibens „nach Schritt 4“ und
+  „nach Schritt 6“ abrufe, dann erhalte ich zwei verschiedene Stände (412 Wörter, gestört; 378 Wörter,
   erfüllt).
 - AK-4: Angenommen, der Contract des Anschreibens von Lauf 7 ist gespeichert, wenn ich ihn über die
   Schnittstelle abrufe, dann enthält er keinen Satz aus dem Anschreiben, sondern einen Verweis auf die

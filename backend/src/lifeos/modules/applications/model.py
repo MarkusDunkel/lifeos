@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -251,7 +251,7 @@ def _bullets(chosen: list[ChosenBullet], master: list[Bullet], where: str) -> li
     return out
 
 
-def resolve_cv(cv: CvSelection, master: MasterCv, language: str = "de") -> dict:
+def resolve_cv(cv: CvSelection, master: MasterCv, language: str = "de") -> dict[str, Any]:
     """The CV as the template needs it; fails on anything not backed by the master.
 
     For ``language="en"`` the periods are localized and the ``*_en`` values of the master

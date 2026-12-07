@@ -121,6 +121,18 @@ DEFAULT_TEXTS: dict[str, str] = {
     "review_sent_link": "[Open the review]({url})",
     "review_region": "area on page {page}",  # a comment on an area of the PDF
     # the agent's answer per review comment in its report
+    "report_circle_passed": (
+        "**Application circle:** accepted by the manager after {rounds} round(s) · "
+        "interview {interview}/5"
+    ),
+    "report_circle_stopped": (
+        "**Application circle:** stopped with open findings ({reason}) · interview {interview}/5"
+    ),
+    "report_circle_scores": (
+        "Research {research} · Strategy {strategy} · CV {cv} · Cover letter {letter} (of 5)"
+    ),
+    "report_circle_open": "**Still open**",
+    "report_circle_link": "🔎 [This run in the control room]({url})",
     "report_review_answers": "**Your review comments**",
     "report_review_done": "- {label} {id} “{quote}” → ✅ done: {answer}",
     "report_review_declined": "- {label} {id} “{quote}” → ↩️ not done: {answer}",

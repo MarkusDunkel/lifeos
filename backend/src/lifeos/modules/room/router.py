@@ -34,6 +34,14 @@ def build_router(room: Room) -> APIRouter:
                  step: int | None = Query(default=None, ge=0)) -> dict[str, Any]:  # fmt: skip
         return room.contract(contract, ticket, run, step)
 
+    @router.get("/runs")
+    def runs(ticket: int | None = Query(default=None, ge=1)) -> dict[str, Any]:
+        return {"items": room.runs(ticket)}
+
+    @router.get("/runs/{number}")
+    def run(number: int, step: int | None = Query(default=None, ge=0)) -> dict[str, Any]:
+        return room.run_view(number, step)
+
     @router.get("/reds")
     def reds() -> dict[str, Any]:
         return {"items": room.reds()}

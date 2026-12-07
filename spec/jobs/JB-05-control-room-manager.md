@@ -20,6 +20,9 @@ dass der Betreiber von Störungen erfährt, ohne selbst in den Raum schauen zu m
   Raum zuständig und behält bis dahin alle seine übrigen Aufgaben; der Control-Room-Manager liest nur v2.
   Für den Bewerbungsprozess meldet ab dann nur noch der Control-Room-Manager.
 - Über das Ablösen des LifeOS-Managers entscheidet der Betreiber in einem eigenen Ticket.
+- Jede Meldung nennt zusätzlich die Art der Störung (technisch, Qualität, ausgeblieben) und den
+  Einstiegspunkt für die Reparatur. Dieselben Einstiegspunkte löst der Betreiber in der
+  Contract-Ansicht per Knopf aus; ein überwachender Agent nutzt `POST /api/room/repair`.
 
 ## Akzeptanzbeispiele
 - AK-1: Angenommen, C2 von #412 ist seit 10:30 rot (Kreis nicht begonnen), wenn der Control-Room-Manager
@@ -42,6 +45,14 @@ dass der Betreiber von Störungen erfährt, ohne selbst in den Raum schauen zu m
   meldet nur der Control-Room-Manager.
 
 ## Annahmen der KI
+- A-R42.13 (offen, Bau r42 vom 2026-12-07): AK-5 und AK-6 (Ursache im Code → `factory-todo`-Issue)
+  sind nicht gebaut. Sie brauchen die Factory und ein Urteil durch ein Modell; beides stand beim Bau
+  nicht zur Verfügung.
+- A-R42.14 (offen, Bau r42): Der Control-Room-Manager läuft im Worker nach jeder Prüfung des
+  Bewerbungs-Boards, nicht im Web-Prozess. Er meldet auch rote Agenten-Contracts des letzten Laufs,
+  sobald der Lauf steht. Ein Fehler, eine Meldung: Hat der Kreis-Manager rot gestoppt, meldet er nur
+  dessen Contract; fehlt C3, weil der Lauf abgebrochen ist, meldet er nur die Abbruchstelle. Wird
+  ein Contract wieder grün, bleibt das Ticket offen, bis der Betreiber es schließt.
 - A-65.23 (offen, PR #68): Eine Meldung ist wie heute ein Ticket auf dem Board „LifeOS Tasks“; je
   rotem Contract höchstens eine offene Meldung.
 - A-65.32 (offen, PR #68): Der Control-Room-Manager läuft im Takt der heutigen Wache (alle paar

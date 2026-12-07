@@ -98,3 +98,17 @@ sequenceDiagram
 - **Alter Raum:** Umgezogene Bausteine zeigen dort keine Ampel mehr, sondern den Verweis auf den neuen Raum.
 - **Später schwerer:** Web-Prozess und Worker schreiben beide in den Raum. Das trägt SQLite mit WAL; ein dritter
   schreibender Prozess auf einer anderen Maschine ginge so nicht.
+
+## Der Kreis, wie er gebaut ist
+
+- **Vier Agenten:** Recherche, Strategie, Lebenslauf, Anschreiben (`modules/applications/circle.py`). Die
+  Strategie legt Anforderungen, Belege, Kernbotschaft und Umgang mit Lücken fest, bevor Text entsteht.
+- **Der Manager** ordnet zuerst die Kommentare des Betreibers je einem Agenten zu (Schritt 0), prüft am Ende
+  jeder Runde fest im Code und bewertet dann je Agent nach dessen Maßstab und das Ganze nach einem Ziel:
+  Führt diese Bewerbung zu einem Gespräch, und ist jede Aussage verteidigbar?
+- **Der Stand eines Laufs** liegt in `room_runs.data`. Ein abgebrochener Lauf setzt über den Einstiegspunkt
+  „Lauf fortsetzen“ beim abgebrochenen Agenten wieder an.
+- **Grenzen:** 3 Runden, 5 € zum Listenpreis, keine Verbesserung. Sie stehen in der Agentendatei unter `circle`.
+- **Der Control-Room-Manager** (`modules/room/manager.py`) ist Code ohne Modell. Er legt je rotem Contract
+  höchstens ein offenes Ticket an, mit Grund, Art der Störung, Einstiegspunkt und Link.
+- Was vom Anforderungsbaum abweicht, steht dort als Annahme A-R42.1 bis A-R42.16.

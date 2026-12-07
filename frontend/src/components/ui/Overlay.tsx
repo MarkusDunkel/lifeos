@@ -64,17 +64,32 @@ export function Drawer({ label, onClose, children }: { label: string; onClose: (
   );
 }
 
-/** A small window in the middle of the screen that has to be answered or dismissed; ``wide`` for a table. */
-export function Dialog({ title, wide = false, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+/**
+ * A small window in the middle of the screen that has to be answered or dismissed; ``wide`` for a
+ * table, ``full`` for a view of its own that needs most of the screen.
+ */
+export function Dialog({
+  title,
+  wide = false,
+  full = false,
+  onClose,
+  children,
+}: {
+  title: string;
+  wide?: boolean;
+  full?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   useEscape(onClose);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[12vh]">
+    <div className={`fixed inset-0 z-50 flex items-start justify-center ${full ? "p-2 pt-[3vh] md:p-4 md:pt-[4vh]" : "p-4 pt-[12vh]"}`}>
       <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative max-h-[80vh] w-full overflow-y-auto ${wide ? "max-w-3xl" : "max-w-md"} space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900`}
+        className={`relative w-full overflow-y-auto ${full ? "max-h-[93vh] max-w-6xl" : wide ? "max-h-[80vh] max-w-3xl" : "max-h-[80vh] max-w-md"} space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900`}
       >
         <h2 className="text-lg font-semibold">{title}</h2>
         {children}

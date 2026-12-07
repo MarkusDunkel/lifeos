@@ -136,6 +136,67 @@ TYPES: dict[str, ContractType] = {
     )
 }
 
+AGENT_LABELS = {RESEARCH: "Research", STRATEGY: "Strategy", CV: "CV", LETTER: "Cover letter",
+                MANAGER: "Circle manager"}  # fmt: skip
+_COMMENTS = FieldSpec("comments", "Owner's comments taken", required=False)
+_ASSESSMENT = FieldSpec("assessment", "Manager's assessment", required=False)
+
+# Inside the circle: each agent hands its work to the next one, clockwise, and the manager
+# judges all of it. These contracts exist per run and per step.
+TYPES.update({
+    t.id: t
+    for t in (
+        ContractType(
+            RESEARCH, "Research notes", AGENT_LABELS[RESEARCH], AGENT_LABELS[STRATEGY],
+            (FieldSpec("notes", "Research notes", reference=True),
+             FieldSpec("searches", "Web searches", required=False),
+             FieldSpec("sources", "Sources named", required=False),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            STRATEGY, "Strategy", AGENT_LABELS[STRATEGY], AGENT_LABELS[CV],
+            (FieldSpec("document", "Strategy", reference=True),
+             FieldSpec("requirements", "Requirements that count, with their evidence"),
+             FieldSpec("gaps", "Gaps and how the application deals with them", required=False),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            CV, "CV", AGENT_LABELS[CV], AGENT_LABELS[LETTER],
+            (FieldSpec("document", "CV", reference=True),
+             FieldSpec("pages", "Pages", required=False),
+             FieldSpec("entries", "Entries chosen from the master CV"),
+             FieldSpec("evidence", "Evidence of the strategy shown", required=False),
+             FieldSpec("master_updates", "Master CV updates from the owner's comments",
+                       required=False),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            LETTER, "Cover letter", AGENT_LABELS[LETTER], AGENT_LABELS[MANAGER],
+            (FieldSpec("document", "Cover letter", reference=True),
+             FieldSpec("words", "Words (without address, subject and greeting)"),
+             FieldSpec("pages", "Pages", required=False),
+             FieldSpec("coverage", "Requirement → paragraph → evidence", required=False),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            MANAGER, "Manager's decision", AGENT_LABELS[MANAGER], "Agents of the circle",
+            (FieldSpec("decision", "Decision"),
+             FieldSpec("round", "Round"),
+             FieldSpec("scores", "Assessment per agent", required=False),
+             FieldSpec("goal", "Overall goal: interview, and every claim defensible",
+                       required=False),
+             FieldSpec("rubrics", "Rubrics used (state)", required=False),
+             FieldSpec("comments", "Owner's comments and who took them", required=False),
+             FieldSpec("limits", "Stop limits", required=False)),
+            repair=REPAIR_RESUME,
+        ),
+    )
+})  # fmt: skip
+
 
 def ref(path: str, store: str, root: Path | None = None) -> dict[str, Any]:
     """A reference to a document: where it lies (``vault`` or ``files``) and, when ``root``

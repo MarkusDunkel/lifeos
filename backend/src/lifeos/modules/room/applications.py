@@ -18,7 +18,14 @@ from lifeos.core.vault import Vault
 from lifeos.modules.applications.board import CLOSING, NEW, SENT, BoardItem
 from lifeos.modules.applications.profile import EXAMPLE_CVS_DIR, EXAMPLES_DIR
 from lifeos.modules.applications.service import Applications
-from lifeos.modules.room.contracts import REPAIR_FREEZE, REPAIR_SNAPSHOT, State, ref
+from lifeos.modules.room.contracts import (
+    REPAIR_FREEZE,
+    REPAIR_RESTART,
+    REPAIR_RESUME,
+    REPAIR_SNAPSHOT,
+    State,
+    ref,
+)
 from lifeos.modules.room.service import APPLICATIONS, Room
 from lifeos.modules.room.store import Repair, Subject
 
@@ -227,3 +234,39 @@ def owner_comments(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "url": str(note.get("url") or ""),
         })  # fmt: skip
     return out
+
+
+def circle_repairs(room: Room, github: Callable[[], Any], project_ref: str) -> None:
+    """Register the two entry points into the circle. Both free the ticket (the ``AI`` field
+    is cleared, the ticket goes back to Active), so the agents take it at their next round:
+    ``resume-run`` continues the broken run at the agent it broke in, ``restart-circle``
+    begins a new run. They run in the worker, next to the agents."""
+    from lifeos.agents.config import AI_FIELD
+    from lifeos.agents.mirror import STATUS
+    from lifeos.modules.applications.board import ACTIVE, board_items, split_project
+    from lifeos.modules.room.service import CIRCLE
+
+    def free(repair: Repair, fresh: bool) -> str:
+        last = next(iter(room.store.runs(CIRCLE, repair.ticket, limit=1)), None)
+        if last is not None and fresh:
+            room.store.update_run(last.number, last.data | {"fresh": True}, last.cost_eur)
+        gh = github()
+        owner, number = split_project(project_ref)
+        project = gh.project(owner, number)
+        items = board_items(gh.project_items(project.id), project.fields)
+        item = next((i for i in items if i.number == repair.ticket), None)
+        if item is None:
+            raise LookupError(f"ticket #{repair.ticket} is not on the applications board")
+        gh.set_field(project.id, item.item_id, project.fields[AI_FIELD], None)
+        if item.status != ACTIVE:
+            gh.set_field(project.id, item.item_id, project.fields[STATUS], ACTIVE)
+        state: dict[str, Any] = (last.data.get("state") or {}) if last else {}
+        queue: list[str] = state.get("queue") or []
+        if fresh or last is None or last.outcome not in ("running", "error"):
+            return "ticket freed: the circle begins a new run at the next round of the agents"
+        where = queue[0] if queue else "the manager"
+        return (f"ticket freed: run {last.number} continues at {where} at the next round of "
+                "the agents")  # fmt: skip
+
+    room.actions[REPAIR_RESUME] = lambda repair: free(repair, fresh=False)
+    room.actions[REPAIR_RESTART] = lambda repair: free(repair, fresh=True)

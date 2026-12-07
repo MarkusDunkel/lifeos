@@ -29,7 +29,7 @@ from lifeos.modules.room.contracts import (
     check_written,
     settle,
 )
-from lifeos.modules.room.store import Repair, RoomStore, Run, Subject, now_iso
+from lifeos.modules.room.store import Event, Repair, RoomStore, Run, Subject, now_iso
 
 APPLICATIONS = "applications"  # the process of the pilot
 CIRCLE = "applications-circle"  # its agent process (the id in deep links)
@@ -96,10 +96,43 @@ class Room:
                 self.put(State(contract, ticket, fields=fields if contract == "C2" else {},
                                note=CIRCLE_OFF), fulfilled=False)  # fmt: skip
             return self.current("C2", ticket)
+        if self._order_taken(ticket):  # the circle was faster than the board check
+            return self.current("C2", ticket)
         state = State("C2", ticket, written=check_written(kind, fields), fields=fields,
                       deadline=self._later(kind.deadline_minutes or 0))  # fmt: skip
         self.put(State("C3", ticket), fulfilled=False)  # a new order: the old result is void
         return self.put(state, fulfilled=False)
+
+    def _order_taken(self, ticket: int) -> bool:
+        """The circle already works on this order: a run is live, or one took the order
+        within the deadline of C2 (the agents and the board are checked independently)."""
+        runs = self.store.runs(CIRCLE, ticket, limit=1)
+        if runs and runs[0].ended is None:
+            return True
+        order = self.store.current("C2", ticket)
+        recent = now_iso(self.clock() - timedelta(minutes=TYPES["C2"].deadline_minutes or 0))
+        return order is not None and order.status == GREEN and order.at > recent
+
+    def circle_started(self, ticket: int, run: int, resumed: bool = False) -> None:
+        """The circle took the order: C2 is read, and its result (C3) is due."""
+        order = self.store.current("C2", ticket)
+        fields = order.fields if order else {"ticket": {"number": ticket, "status": "Active"}}
+        note = f"taken by run {run}" + (" (resumed)" if resumed else "")
+        self.put(State("C2", ticket, written=Check(GREEN), read=Check(GREEN, note),
+                       fields=fields), fulfilled=True)  # fmt: skip
+        result = self.store.current("C3", ticket)
+        if resumed and result is not None and result.deadline:
+            return  # the first deadline still counts
+        kind = TYPES["C3"]
+        self.put(State("C3", ticket, deadline=self._later(kind.deadline_minutes or 0),
+                       note=f"run {run} is working"), fulfilled=False)  # fmt: skip
+
+    def result(self, ticket: int, run: int, fields: dict[str, Any], note: str = "") -> State:
+        """C3: the circle hands over the PDFs of ``run``."""
+        kind = TYPES["C3"]
+        written = check_written(kind, fields)
+        state = State("C3", ticket, written=written, fields=fields | {"run": run}, note=note)
+        return self.put(state, fulfilled=written.status == GREEN)
 
     def archive_due(self, ticket: int, fields: dict[str, Any]) -> State:
         """C4 becomes due: the ticket arrived in Sent."""
@@ -309,9 +342,90 @@ class Room:
                             "state": state_json(state, TYPES[state.contract])})  # fmt: skip
         return out
 
+    # -- runs of the circle ------------------------------------------------------------------------
+
+    def runs(self, ticket: int | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        """The runs of the circle, newest first; of one application when ``ticket`` is given."""
+        return [self.run_json(r) for r in self.store.runs(CIRCLE, ticket, limit)]
+
+    def run_view(self, number: int, step: int | None = None) -> dict[str, Any]:
+        """One run as it was after ``step`` (now, when None): its timeline, the contracts
+        inside the circle, what the manager decided and what it cost."""
+        run = self.store.run(number)
+        if run is None or run.process != CIRCLE:
+            raise RoomError(f"no run {number}", 404)
+        events = self.store.events(number)
+        steps = _steps(events)
+        last = steps[-1]["step"] if steps else 0
+        at = last if step is None else max(0, min(step, last))
+        seen = [e for e in events if (e.step or 0) <= at]
+        contracts = {
+            s.contract: state_json(s, TYPES[s.contract]) for s in self.store.of_run(number, at)
+        }
+        open_step = next((s for s in reversed(steps) if s["ended"] is None), None)
+        live = run.ended is None
+        state: dict[str, Any] = run.data.get("state") or {}
+        verdicts: list[dict[str, Any]] = state.get("verdicts") or []
+        return {
+            "run": self.run_json(run),
+            "subject": _subject_json(self.store.subject(run.ticket) or Subject(run.ticket, "")),
+            "step": at,
+            "lastStep": last,
+            "live": live,
+            "steps": steps,
+            "contracts": contracts,
+            # the agent that is working right now (only while the run is live)
+            "working": open_step if live and open_step is not None else None,
+            "tokens": sum(int(e.detail.get("tokens") or 0) for e in seen if e.kind == "tokens"),
+            "decisions": [
+                {"step": e.step, "at": e.at, **e.detail}
+                for e in seen
+                if e.kind == "manager_decision"
+            ],  # fmt: skip
+            "events": [
+                {
+                    "seq": e.seq,
+                    "at": e.at,
+                    "step": e.step,
+                    "agent": e.agent,
+                    "kind": e.kind,
+                    "detail": e.detail,
+                }
+                for e in seen
+                if e.kind not in ("tokens", "call_started")
+            ],  # fmt: skip
+            "rounds": [
+                {
+                    "round": v.get("round"),
+                    "step": v.get("step"),
+                    "scores": v.get("scores") or {},
+                    "interview": v.get("interview"),
+                    "defensible": v.get("defensible"),
+                    "summary": v.get("summary") or "",
+                    "start": v.get("start"),
+                }
+                for v in verdicts
+                if int(v.get("step") or 0) <= at
+            ],  # fmt: skip
+            "repairs": [
+                _repair_json(r)
+                for r in self.store.repairs(ticket=run.ticket)
+                if r.run in (None, number)
+            ][-5:],  # fmt: skip
+        }
+
     def run_json(self, run: Run) -> dict[str, Any]:
         subject = self.store.subject(run.ticket)
+        state: dict[str, Any] = run.data.get("state") or {}
+        result: dict[str, Any] = state.get("result") or {}
+        archive = self.store.current("C4", run.ticket)
         return {
+            "rounds": result.get("rounds") or state.get("round"),
+            "interview": result.get("interview"),
+            "scores": result.get("scores") or {},
+            # what came of it: the measure of whether the circle writes better applications
+            "sent": archive is not None and archive.status == GREEN,
+            "comments": len(state.get("assign") or {}),
             "number": run.number,
             "ticket": run.ticket,
             "company": subject.company if subject else "",
@@ -409,3 +523,30 @@ def _repair_json(repair: Repair) -> dict[str, Any]:
         "result": repair.result,
         "done": repair.done,
     }
+
+
+def _steps(events: list[Event]) -> list[dict[str, Any]]:
+    """The timeline of a run: one entry per step, in order, with who worked and how it ended."""
+    steps: dict[int, dict[str, Any]] = {}
+    for e in events:
+        if e.step is None:
+            continue
+        if e.kind == "step_started":
+            steps[e.step] = {
+                "step": e.step, "agent": e.agent, "round": e.detail.get("round"),
+                "rework": bool(e.detail.get("rework")), "started": e.at, "ended": None,
+                "status": RUNNING, "problems": [], "retries": 0,
+            }  # fmt: skip
+        entry = steps.get(e.step)
+        if entry is None:
+            continue
+        if e.kind == "retry":
+            entry["retries"] += 1
+        elif e.kind == "step_done":
+            entry |= {"ended": e.at, "status": e.detail.get("status") or GREEN,
+                      "problems": e.detail.get("problems") or []}  # fmt: skip
+        elif e.kind == "manager_decision":
+            entry |= {"ended": e.at, "status": GREEN, "decision": e.detail.get("decision") or ""}
+        elif e.kind == "error":
+            entry |= {"ended": e.at, "status": RED, "problems": [e.detail.get("error") or ""]}
+    return [steps[n] for n in sorted(steps)]

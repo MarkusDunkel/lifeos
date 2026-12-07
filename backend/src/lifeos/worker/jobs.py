@@ -240,6 +240,7 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
             events += applications.reconcile({item.item_id for item in watcher.items})
             rooms.observe(watcher.items)
             events += room.run_repairs()
+            events += _room_manager(settings, vault, room, gh).run()
         except (GitHubError, BoardError) as exc:
             return JobResult("error", f"applications board: {exc}")
         return JobResult("ok", "; ".join(events) if events else "no changes")
@@ -247,13 +248,38 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
     return run
 
 
+def _room_manager(settings: Settings, vault: Vault, room: Any, gh: Any) -> Any:
+    """The room manager with its way to the inbox board: one ticket per red contract."""
+    from lifeos.agents.config import load_config
+    from lifeos.agents.inbox import create_board_ticket
+    from lifeos.modules.room.manager import AUTHOR, RoomManager
+
+    repo = next(iter(settings.github_repo_list), None)
+
+    def open_ticket(title: str, body: str) -> dict[str, Any] | None:
+        return create_board_ticket(gh, load_config(vault), repo, title, body, author=AUTHOR)
+
+    def is_open(number: int) -> bool:
+        return bool(repo and number) and gh.issue(repo, number).get("state") == "OPEN"
+
+    return RoomManager(room, open_ticket, is_open, settings.public_url)
+
+
 def agents_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """Mirror the board contracts to GitHub and let the AI teammates take their tickets."""
     from lifeos.agents.service import run_round
     from lifeos.agents.workflows import build_llm_factory, build_release, build_workflows
     from lifeos.connectors.github.client import GitHubClient
+    from lifeos.core.db import Database
+    from lifeos.modules.room.applications import circle_repairs
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
 
     vault = Vault.open(settings.vault_root)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    if settings.applications_project:
+        circle_repairs(room, lambda: GitHubClient(settings.github_token or ""),
+                       settings.applications_project)  # fmt: skip
 
     def run() -> JobResult:
         if not settings.github_token:
@@ -261,11 +287,15 @@ def agents_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
         gh = GitHubClient(settings.github_token)
         repo = next(iter(settings.github_repo_list), None)
         queue, app = build_release(settings)
+        # repairs of the application circle asked for in the control room: they free the
+        # ticket, and the round below takes it
+        repaired = room.run_repairs() if settings.applications_project else []
         events, failed = run_round(
             gh, vault, build_workflows(settings), repo, git=git, timezone=settings.timezone,
             llm_factory=build_llm_factory(settings), eur_per_usd=settings.agents_eur_per_usd,
             queue=queue, app=app,
         )  # fmt: skip
+        events = [*repaired, *events]
         message = "; ".join(events) if events else "no changes"
         return JobResult("error" if failed else "ok", message)
 

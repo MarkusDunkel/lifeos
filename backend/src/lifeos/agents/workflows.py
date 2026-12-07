@@ -51,9 +51,27 @@ def build_workflows(settings: Settings) -> dict[str, Workflow]:
 
     model_settings = llm_settings(settings)
     return {
-        "application-writer": writer.make_application_writer(model_settings),
+        "application-writer": _application_workflow(settings, model_settings)
+        or writer.make_application_writer(model_settings),
         "profile-designer": make_profile_designer(model_settings),
         "assistant": make_assistant_workflow(
             model_settings, app_repo=settings.app_repo, deploy_branch=settings.deploy_branch
         ),
     }
+
+
+def _application_workflow(settings: Settings, model_settings: LlmSettings) -> Workflow | None:
+    """The application circle when it is switched on (``LIFEOS_APPLICATION_CIRCLE``): tickets
+    in Active go to its four agents and their manager instead of the application writer."""
+    if not settings.application_circle:
+        return None
+    from lifeos.core.db import Database
+    from lifeos.core.files import FileStore
+    from lifeos.core.vault import Vault
+    from lifeos.modules.applications.circle import make_application_circle
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
+
+    vault = Vault.open(settings.vault_root)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=True)
+    return make_application_circle(model_settings, room, FileStore.open(settings.files_dir))

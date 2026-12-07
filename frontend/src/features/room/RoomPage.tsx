@@ -6,6 +6,7 @@ import { Badge, Button, Card, Drawer, Notice, Page, PageHeader, QueryState } fro
 import { formatAgo } from "../../lib/time";
 import { pipelineQuery } from "./api";
 import type { Pipeline, PipelineContract, PipelineNode } from "./api";
+import { CIRCLE, CircleModal } from "./CircleModal";
 import { ContractDetails, ContractList } from "./ContractPanel";
 import { counters, STATUS_STYLE } from "./status";
 
@@ -32,15 +33,17 @@ export function RoomPage({ search, onSearch }: { search: RoomSearch; onSearch: (
       {!data ? (
         <QueryState query={query} what="the pipeline" />
       ) : (
-        <PipelineCard data={data} onContract={(contract) => onSearch({ contract })} onCircle={() => onSearch({ process: "applications-circle" })} />
+        <PipelineCard data={data} onContract={(contract) => onSearch({ contract })} onCircle={() => onSearch({ process: CIRCLE })} />
       )}
-      {search.contract && (
+      {search.process === CIRCLE && <CircleModal search={search} onSearch={onSearch} />}
+      {search.contract && search.process !== CIRCLE && (
         <Drawer label={`Contract ${search.contract}`} onClose={() => onSearch({})}>
           {search.ticket ? (
             <ContractDetails
               contract={search.contract}
               ticket={search.ticket}
               onBack={() => onSearch({ contract: search.contract })}
+              onRun={(run) => onSearch({ process: CIRCLE, run })}
             />
           ) : (
             <ContractList contract={search.contract} onOpen={(ticket) => onSearch({ contract: search.contract, ticket })} />
