@@ -200,3 +200,32 @@ def test_the_contract_names_the_answers_of_the_job_pages(browser: TestClient) ->
     assert answer("/api/jobsearch/postings/{source}/{posting_id}/decision", "post") == (
         "DecisionSavedOut"
     )
+    assert answer("/api/jobsearch/postings") == "PostingsPageOut"
+    assert answer("/api/jobsearch/recommendations") == "RecommendationsOut"
+    assert answer("/api/jobsearch/postings/{source}/{posting_id}") == "PostingDetailOut"
+    assert answer("/api/applications", "post") == "ApplicationStartedOut"
+
+
+def test_catalogue_and_detail_name_every_field_without_profiles_or_matcher(
+    machine: TestClient, browser: TestClient
+) -> None:
+    machine.post("/api/jobsearch/import/postings", json={"postings": [posting(ID1)]})
+    page = browser.get("/api/jobsearch/postings").json()
+    assert page["total"] == 1 and page["offset"] == 0
+    row = page["items"][0]
+    assert row["key"] == f"devjobs:{ID1}" and row["sourceLabel"] == "devjobs.at"
+    assert row["place"] == "" and row["locations"] == [] and row["salary"] is None
+    assert row["goneAt"] is None and row["application"] is None and row["duplicateCount"] == 0
+    # what a stage has not produced yet is null, not left out
+    assert row["assessment"] is None and row["decision"] is None
+    assert row["fit"]["fit"] == 0 and row["fit"]["profile"] is None  # no profiles in the vault
+    assert row["fit"]["homes"] == [] and row["fit"]["nearest"] is None
+
+    detail = browser.get(f"/api/jobsearch/postings/devjobs/{ID1}").json()
+    assert detail["title"] == "Developer" and detail["description"] == ""
+    assert detail["related"] == [] and detail["trace"] == [] and detail["facts"] == {}
+    assert detail["assessment"] is None and detail["screen"] is None
+    assert detail["queued"] is False and detail["decision"] is None
+    assert detail["diagnosis"]["stage"] == "prefilter"
+    assert detail["commute"] == {"homes": {}, "minutes": None, "factor": 1.0}
+    assert browser.get("/api/jobsearch/postings/devjobs/unknown").status_code == 404

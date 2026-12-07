@@ -1972,12 +1972,150 @@ export interface components {
             /** Sheet */
             sheet: string;
         };
+        /**
+         * ApplicationStartedOut
+         * @description The ticket and the vault folder of a newly started application.
+         */
+        ApplicationStartedOut: {
+            /** Folder */
+            folder: string;
+            /** Issue */
+            issue: number;
+            /** Url */
+            url: string;
+        };
         /** AssessQueuedOut */
         AssessQueuedOut: {
             /** Position */
             position: number;
             /** Queued */
             queued: boolean;
+        };
+        /** AssessmentDetailOut */
+        AssessmentDetailOut: {
+            /** At */
+            at: string | null;
+            /** Bestprofile */
+            bestProfile: string | null;
+            detail: components["schemas"]["AssessmentRecordOut"] | null;
+            /** Error */
+            error: string | null;
+            /** Fit */
+            fit: number | null;
+            /** Kind */
+            kind: string | null;
+            /** Recommendation */
+            recommendation: ("apply" | "maybe" | "no") | null;
+            /**
+             * Research
+             * @default
+             */
+            research: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            usage: components["schemas"]["UsageOut"] | null;
+        };
+        /**
+         * AssessmentRecordOut
+         * @description The stored assessment as the AI wrote it; older ones miss the later fields.
+         */
+        AssessmentRecordOut: {
+            /**
+             * Best Profile
+             * @default
+             */
+            best_profile: string;
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /** Fit */
+            fit: number;
+            /**
+             * Gaps
+             * @default []
+             */
+            gaps: string[];
+            /**
+             * Home Office
+             * @default
+             */
+            home_office: string;
+            /**
+             * Missing Skills
+             * @default []
+             */
+            missing_skills: string[];
+            /**
+             * Profiles
+             * @default []
+             */
+            profiles: components["schemas"]["ProfileRatingOut"][];
+            /**
+             * Questions
+             * @default []
+             */
+            questions: string[];
+            /**
+             * Recommendation
+             * @enum {string}
+             */
+            recommendation: "apply" | "maybe" | "no";
+            /**
+             * Red Flags
+             * @default []
+             */
+            red_flags: string[];
+            /**
+             * Requirements
+             * @default []
+             */
+            requirements: components["schemas"]["RequirementOut"][];
+            /**
+             * Strengths
+             * @default []
+             */
+            strengths: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
+        /**
+         * AssessmentSummaryOut
+         * @description What the AI said about a posting, in short (``stale``: the profiles changed since).
+         */
+        AssessmentSummaryOut: {
+            /** At */
+            at: string | null;
+            /** Bestprofile */
+            bestProfile: string | null;
+            /** Fit */
+            fit: number | null;
+            /** Kind */
+            kind: string | null;
+            /** Recommendation */
+            recommendation: ("apply" | "maybe" | "no") | null;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
         };
         /** BacklinkOut */
         BacklinkOut: {
@@ -2268,6 +2406,152 @@ export interface components {
             /** Start */
             start: string;
         };
+        /** CardAssessmentOut */
+        CardAssessmentOut: {
+            /** At */
+            at: string | null;
+            /** Bestprofile */
+            bestProfile: string | null;
+            /** Error */
+            error: string | null;
+            /** Fit */
+            fit: number | null;
+            /**
+             * Gaps
+             * @default []
+             */
+            gaps: string[];
+            /**
+             * Homeoffice
+             * @default
+             */
+            homeOffice: string;
+            /** Kind */
+            kind: string | null;
+            /** Recommendation */
+            recommendation: ("apply" | "maybe" | "no") | null;
+            /**
+             * Redflags
+             * @default []
+             */
+            redFlags: string[];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Strengths
+             * @default []
+             */
+            strengths: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
+        /**
+         * CardOut
+         * @description A posting as the recommendations show it. ``missing``: the posting is gone for good and
+         *     only what the decision remembers is left.
+         */
+        CardOut: {
+            /** Application */
+            application: string | null;
+            assessment: components["schemas"]["CardAssessmentOut"] | null;
+            commute: components["schemas"]["CommuteOut"] | null;
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /** Date Posted */
+            date_posted: string | null;
+            decision: components["schemas"]["DecisionOut"] | null;
+            /** Duplicateof */
+            duplicateOf: string | null;
+            /**
+             * Employment Type
+             * @default []
+             */
+            employment_type: string[];
+            /** Firstseen */
+            firstSeen: string | null;
+            fit: components["schemas"]["FitOut"] | null;
+            /** Goneat */
+            goneAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Industry
+             * @default
+             */
+            industry: string;
+            /** Key */
+            key: string;
+            /** Lastseen */
+            lastSeen: string | null;
+            /**
+             * Locations
+             * @default []
+             */
+            locations: components["schemas"]["LocationOut"][];
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /**
+             * Place
+             * @default
+             */
+            place: string;
+            /**
+             * Queued
+             * @default false
+             */
+            queued: boolean;
+            /** Repostof */
+            repostOf: string | null;
+            salary: components["schemas"]["SalaryOut"] | null;
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /** Source */
+            source: string;
+            /** Sourcelabel */
+            sourceLabel: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Valid Through */
+            valid_through: string | null;
+        };
+        /** CommuteHomeOut */
+        CommuteHomeOut: {
+            /** Car */
+            car: number | null;
+            /** Estimated */
+            estimated: boolean;
+        };
+        /**
+         * CommuteOut
+         * @description Driving minutes per home in reach, those that count, and the factor on the ranking.
+         */
+        CommuteOut: {
+            /** Factor */
+            factor: number;
+            /** Homes */
+            homes: {
+                [key: string]: components["schemas"]["CommuteHomeOut"];
+            };
+            /** Minutes */
+            minutes: number | null;
+        };
         /** ConnectPollOut */
         ConnectPollOut: {
             /**
@@ -2490,6 +2774,70 @@ export interface components {
             scenarios: components["schemas"]["ScenarioReachOut"][];
             /** Sources */
             sources: components["schemas"]["SourceRefOut"][];
+        };
+        /**
+         * FitOut
+         * @description The prefilter's result for a posting (``lifeos.modules.career.prefilter.Fit``).
+         */
+        FitOut: {
+            /** At */
+            at: number[] | null;
+            /** Fit */
+            fit: number;
+            /**
+             * Homeoffice Days
+             * @default 0
+             */
+            homeoffice_days: number;
+            /**
+             * Homes
+             * @default []
+             */
+            homes: components["schemas"]["NearOut"][];
+            /** Minutes */
+            minutes: number | null;
+            nearest: components["schemas"]["NearOut"] | null;
+            /**
+             * Passed
+             * @default false
+             */
+            passed: boolean;
+            /**
+             * Penalty
+             * @default 1
+             */
+            penalty: number;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
+            /** Profile */
+            profile: string | null;
+            /** Profile Title */
+            profile_title: string | null;
+            /**
+             * Profiles
+             * @default []
+             */
+            profiles: components["schemas"]["ProfileFitOut"][];
+            /**
+             * Reach
+             * @default false
+             */
+            reach: boolean;
+            /**
+             * Remote
+             * @default false
+             */
+            remote: boolean;
+            /** Scenario */
+            scenario: string | null;
+            /**
+             * Scenario Label
+             * @default
+             */
+            scenario_label: string;
         };
         /** ForkRequest */
         ForkRequest: {
@@ -2765,6 +3113,28 @@ export interface components {
             lat?: number | null;
             /** Lon */
             lon?: number | null;
+            /**
+             * Region
+             * @default
+             */
+            region: string;
+        };
+        /** LocationOut */
+        LocationOut: {
+            /**
+             * City
+             * @default
+             */
+            city: string;
+            /**
+             * Country
+             * @default
+             */
+            country: string;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
             /**
              * Region
              * @default
@@ -3054,6 +3424,27 @@ export interface components {
              */
             updated: string[];
         };
+        /**
+         * NearOut
+         * @description A home in reach of a posting; ``minutes`` by car, one way (null: not fetched yet).
+         */
+        NearOut: {
+            /**
+             * Estimated
+             * @default false
+             */
+            estimated: boolean;
+            /** Km */
+            km: number;
+            /** Label */
+            label: string;
+            /** Lat */
+            lat: number | null;
+            /** Lon */
+            lon: number | null;
+            /** Minutes */
+            minutes: number | null;
+        };
         /** NoteDeleted */
         NoteDeleted: {
             /** Deleted */
@@ -3170,6 +3561,243 @@ export interface components {
             /** Valid Through */
             valid_through?: string | null;
         };
+        /**
+         * PostingDetailOut
+         * @description One posting in full, with everything the stages recorded about it.
+         */
+        PostingDetailOut: {
+            /** Application */
+            application: string | null;
+            assessment: components["schemas"]["AssessmentDetailOut"] | null;
+            /** Benefits */
+            benefits: string[];
+            commute: components["schemas"]["CommuteOut"] | null;
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /** Date Posted */
+            date_posted: string | null;
+            decision: components["schemas"]["DecisionOut"] | null;
+            /** Description */
+            description: string;
+            diagnosis: components["schemas"]["DiagnosisOut"] | null;
+            /** Duplicateof */
+            duplicateOf: string | null;
+            /**
+             * Employment Type
+             * @default []
+             */
+            employment_type: string[];
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+            /** Firstseen */
+            firstSeen: string | null;
+            fit: components["schemas"]["FitOut"] | null;
+            /** Goneat */
+            goneAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Industry
+             * @default
+             */
+            industry: string;
+            /** Key */
+            key: string;
+            /** Lastseen */
+            lastSeen: string | null;
+            /**
+             * Locations
+             * @default []
+             */
+            locations: components["schemas"]["LocationOut"][];
+            /**
+             * Place
+             * @default
+             */
+            place: string;
+            /**
+             * Queued
+             * @default false
+             */
+            queued: boolean;
+            /** Related */
+            related: components["schemas"]["PostingRefOut"][];
+            /** Repostof */
+            repostOf: string | null;
+            salary: components["schemas"]["SalaryOut"] | null;
+            screen: components["schemas"]["ScreenOut"] | null;
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /** Source */
+            source: string;
+            /** Sourcelabel */
+            sourceLabel: string;
+            /** Title */
+            title: string;
+            /** Trace */
+            trace: components["schemas"]["TraceOut"][];
+            /** Url */
+            url: string;
+            /** Valid Through */
+            valid_through: string | null;
+        };
+        /**
+         * PostingRefOut
+         * @description A posting as every list shows it. Dates are null until known; ``application`` is the
+         *     ticket of the application once one was started.
+         */
+        PostingRefOut: {
+            /** Application */
+            application: string | null;
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /** Date Posted */
+            date_posted: string | null;
+            /** Duplicateof */
+            duplicateOf: string | null;
+            /**
+             * Employment Type
+             * @default []
+             */
+            employment_type: string[];
+            /** Firstseen */
+            firstSeen: string | null;
+            /** Goneat */
+            goneAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Industry
+             * @default
+             */
+            industry: string;
+            /** Key */
+            key: string;
+            /** Lastseen */
+            lastSeen: string | null;
+            /**
+             * Locations
+             * @default []
+             */
+            locations: components["schemas"]["LocationOut"][];
+            /**
+             * Place
+             * @default
+             */
+            place: string;
+            /** Repostof */
+            repostOf: string | null;
+            salary: components["schemas"]["SalaryOut"] | null;
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /** Source */
+            source: string;
+            /** Sourcelabel */
+            sourceLabel: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Valid Through */
+            valid_through: string | null;
+        };
+        /**
+         * PostingRowOut
+         * @description A row of the catalogue: with the prefilter fit, the AI's verdict and the decision.
+         */
+        PostingRowOut: {
+            /** Application */
+            application: string | null;
+            assessment: components["schemas"]["AssessmentSummaryOut"] | null;
+            commute: components["schemas"]["CommuteOut"] | null;
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /** Date Posted */
+            date_posted: string | null;
+            decision: components["schemas"]["DecisionOut"] | null;
+            /**
+             * Duplicatecount
+             * @default 0
+             */
+            duplicateCount: number;
+            /** Duplicateof */
+            duplicateOf: string | null;
+            /**
+             * Employment Type
+             * @default []
+             */
+            employment_type: string[];
+            /** Firstseen */
+            firstSeen: string | null;
+            fit: components["schemas"]["FitOut"] | null;
+            /** Goneat */
+            goneAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Industry
+             * @default
+             */
+            industry: string;
+            /** Key */
+            key: string;
+            /** Lastseen */
+            lastSeen: string | null;
+            /**
+             * Locations
+             * @default []
+             */
+            locations: components["schemas"]["LocationOut"][];
+            /**
+             * Place
+             * @default
+             */
+            place: string;
+            /** Repostof */
+            repostOf: string | null;
+            salary: components["schemas"]["SalaryOut"] | null;
+            /**
+             * Skills
+             * @default []
+             */
+            skills: string[];
+            /** Source */
+            source: string;
+            /** Sourcelabel */
+            sourceLabel: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Valid Through */
+            valid_through: string | null;
+        };
+        /** PostingsPageOut */
+        PostingsPageOut: {
+            /** Items */
+            items: components["schemas"]["PostingRowOut"][];
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** PostingsRequest */
         PostingsRequest: {
             /** Postings */
@@ -3242,6 +3870,42 @@ export interface components {
              */
             updated: string[];
         };
+        /** ProfileFitOut */
+        ProfileFitOut: {
+            /** Fit */
+            fit: number;
+            /**
+             * Matched
+             * @default []
+             */
+            matched: string[];
+            /** Skills */
+            skills: number;
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Title Match */
+            title_match: number;
+        };
+        /** ProfileRatingOut */
+        ProfileRatingOut: {
+            /**
+             * Fit
+             * @default 0
+             */
+            fit: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+        };
         /** ProfileRefOut */
         ProfileRefOut: {
             /** Slug */
@@ -3289,6 +3953,21 @@ export interface components {
              */
             note: string;
         };
+        /** RecommendationsOut */
+        RecommendationsOut: {
+            /** Findings */
+            findings: components["schemas"]["WishFindingOut"][];
+            /** No */
+            no: components["schemas"]["CardOut"][];
+            /** Open */
+            open: components["schemas"]["CardOut"][];
+            /** Picked */
+            picked: components["schemas"]["CardOut"][];
+            /** Wishesfile */
+            wishesFile: string;
+            /** Yes */
+            yes: components["schemas"]["CardOut"][];
+        };
         /** RegionIn */
         RegionIn: {
             /** H */
@@ -3301,6 +3980,24 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** RequirementOut */
+        RequirementOut: {
+            /**
+             * Group
+             * @default
+             */
+            group: string;
+            /**
+             * Importance
+             * @default should
+             */
+            importance: string;
+            /**
+             * Skill
+             * @default
+             */
+            skill: string;
         };
         /**
          * Salary
@@ -3318,6 +4015,18 @@ export interface components {
              * Unit
              * @default YEAR
              */
+            unit: string;
+        };
+        /**
+         * SalaryOut
+         * @description Minimum salary as published; ``unit`` is YEAR, MONTH or HOUR.
+         */
+        SalaryOut: {
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Unit */
             unit: string;
         };
         /** SaveRequest */
@@ -3357,6 +4066,18 @@ export interface components {
             rank: number;
             /** Reach */
             reach: number;
+        };
+        /**
+         * ScreenOut
+         * @description The prescreen's score for a posting.
+         */
+        ScreenOut: {
+            /** At */
+            at: string | null;
+            /** Note */
+            note: string;
+            /** Score */
+            score: number;
         };
         /** SearchHitOut */
         SearchHitOut: {
@@ -3725,6 +4446,24 @@ export interface components {
             seen: number;
         };
         /**
+         * TraceOut
+         * @description One step a posting took through the AI stages or the owner's review.
+         */
+        TraceOut: {
+            /** At */
+            at: string;
+            /** Detail */
+            detail: string;
+            /** Outcome */
+            outcome: string;
+            /** Score */
+            score: number | null;
+            /** Stage */
+            stage: string;
+            /** Version */
+            version: string;
+        };
+        /**
          * TreeNodeOut
          * @description A folder or file of the knowledge tree; folders carry their children.
          */
@@ -3769,6 +4508,29 @@ export interface components {
             /** Tokens */
             tokens: number;
         };
+        /** UsageOut */
+        UsageOut: {
+            /**
+             * Eur
+             * @default 0
+             */
+            eur: number;
+            /**
+             * Listeur
+             * @default 0
+             */
+            listEur: number;
+            /**
+             * Searches
+             * @default 0
+             */
+            searches: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+        };
         /** UsageReport */
         UsageReport: {
             /** Buckets */
@@ -3797,6 +4559,35 @@ export interface components {
             title: string;
             /** Wrong */
             wrong: number;
+        };
+        /**
+         * WishFindingOut
+         * @description A wish the decisions suggest, waiting for the owner's answer.
+         */
+        WishFindingOut: {
+            /** At */
+            at: string;
+            /**
+             * Because
+             * @default
+             */
+            because: string;
+            /** Id */
+            id: string;
+            /**
+             * Keys
+             * @default []
+             */
+            keys: string[];
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
         };
         /** WishIn */
         WishIn: {
@@ -4047,9 +4838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApplicationStartedOut"];
                 };
             };
             /** @description Validation Error */
@@ -5049,9 +5838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PostingsPageOut"];
                 };
             };
             /** @description Validation Error */
@@ -5083,9 +5870,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PostingDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -5182,9 +5967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RecommendationsOut"];
                 };
             };
         };

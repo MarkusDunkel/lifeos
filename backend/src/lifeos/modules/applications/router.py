@@ -69,6 +69,14 @@ class ApplicationAddressOut(BaseModel):
     sent: bool
 
 
+class ApplicationStartedOut(BaseModel):
+    """The ticket and the vault folder of a newly started application."""
+
+    issue: int
+    url: str
+    folder: str
+
+
 def build_router(service: Applications) -> APIRouter:
     router = APIRouter(prefix="/api/applications", tags=["applications"])
 
@@ -77,8 +85,8 @@ def build_router(service: Applications) -> APIRouter:
         return {"missing": service.missing(), "items": service.list()}
 
     @router.post("")
-    def start(body: StartRequest) -> dict:
-        return service.start(body.posting, body.manual)
+    def start(body: StartRequest) -> ApplicationStartedOut:
+        return ApplicationStartedOut.model_validate(service.start(body.posting, body.manual))
 
     @router.get("/sheet")
     def sheet(folder: str = Query(...)) -> ApplicationSheetOut:

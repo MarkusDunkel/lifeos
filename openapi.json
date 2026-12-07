@@ -112,6 +112,30 @@
         "title": "ApplicationSheetOut",
         "type": "object"
       },
+      "ApplicationStartedOut": {
+        "description": "The ticket and the vault folder of a newly started application.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue",
+          "url",
+          "folder"
+        ],
+        "title": "ApplicationStartedOut",
+        "type": "object"
+      },
       "AssessQueuedOut": {
         "properties": {
           "position": {
@@ -128,6 +152,328 @@
           "position"
         ],
         "title": "AssessQueuedOut",
+        "type": "object"
+      },
+      "AssessmentDetailOut": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "bestProfile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bestprofile"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentRecordOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "research": {
+            "default": "",
+            "title": "Research",
+            "type": "string"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "recommendation",
+          "fit",
+          "bestProfile",
+          "summary",
+          "at",
+          "kind",
+          "stale",
+          "detail",
+          "research",
+          "error",
+          "usage"
+        ],
+        "title": "AssessmentDetailOut",
+        "type": "object"
+      },
+      "AssessmentRecordOut": {
+        "description": "The stored assessment as the AI wrote it; older ones miss the later fields.",
+        "properties": {
+          "best_profile": {
+            "default": "",
+            "title": "Best Profile",
+            "type": "string"
+          },
+          "company": {
+            "default": "",
+            "title": "Company",
+            "type": "string"
+          },
+          "fit": {
+            "title": "Fit",
+            "type": "integer"
+          },
+          "gaps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "home_office": {
+            "default": "",
+            "title": "Home Office",
+            "type": "string"
+          },
+          "missing_skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Skills",
+            "type": "array"
+          },
+          "profiles": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProfileRatingOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "questions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "recommendation": {
+            "enum": [
+              "apply",
+              "maybe",
+              "no"
+            ],
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "red_flags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Red Flags",
+            "type": "array"
+          },
+          "requirements": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RequirementOut"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "strengths": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Strengths",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recommendation",
+          "fit",
+          "best_profile",
+          "summary",
+          "profiles",
+          "strengths",
+          "gaps",
+          "red_flags",
+          "questions",
+          "company",
+          "missing_skills",
+          "requirements",
+          "home_office"
+        ],
+        "title": "AssessmentRecordOut",
+        "type": "object"
+      },
+      "AssessmentSummaryOut": {
+        "description": "What the AI said about a posting, in short (``stale``: the profiles changed since).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "bestProfile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bestprofile"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recommendation",
+          "fit",
+          "bestProfile",
+          "summary",
+          "at",
+          "kind",
+          "stale"
+        ],
+        "title": "AssessmentSummaryOut",
         "type": "object"
       },
       "BacklinkOut": {
@@ -728,6 +1074,442 @@
         "title": "CalendarWindowOut",
         "type": "object"
       },
+      "CardAssessmentOut": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "bestProfile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bestprofile"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "gaps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "homeOffice": {
+            "default": "",
+            "title": "Homeoffice",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "apply",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "redFlags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Redflags",
+            "type": "array"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "strengths": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Strengths",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recommendation",
+          "fit",
+          "bestProfile",
+          "summary",
+          "at",
+          "kind",
+          "stale",
+          "strengths",
+          "gaps",
+          "redFlags",
+          "homeOffice",
+          "error"
+        ],
+        "title": "CardAssessmentOut",
+        "type": "object"
+      },
+      "CardOut": {
+        "description": "A posting as the recommendations show it. ``missing``: the posting is gone for good and\nonly what the decision remembers is left.",
+        "properties": {
+          "application": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAssessmentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommuteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company": {
+            "default": "",
+            "title": "Company",
+            "type": "string"
+          },
+          "date_posted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Posted"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duplicateOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicateof"
+          },
+          "employment_type": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Employment Type",
+            "type": "array"
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstseen"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goneAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goneat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "industry": {
+            "default": "",
+            "title": "Industry",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastseen"
+          },
+          "locations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LocationOut"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          },
+          "queued": {
+            "default": false,
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "repostOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repostof"
+          },
+          "salary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SalaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sourceLabel": {
+            "title": "Sourcelabel",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "valid_through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Through"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "sourceLabel",
+          "id",
+          "url",
+          "title",
+          "company",
+          "place",
+          "locations",
+          "salary",
+          "employment_type",
+          "skills",
+          "industry",
+          "date_posted",
+          "valid_through",
+          "firstSeen",
+          "lastSeen",
+          "goneAt",
+          "duplicateOf",
+          "repostOf",
+          "application",
+          "missing",
+          "queued",
+          "fit",
+          "commute",
+          "assessment",
+          "decision"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
+      "CommuteHomeOut": {
+        "properties": {
+          "car": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Car"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "car",
+          "estimated"
+        ],
+        "title": "CommuteHomeOut",
+        "type": "object"
+      },
+      "CommuteOut": {
+        "description": "Driving minutes per home in reach, those that count, and the factor on the ranking.",
+        "properties": {
+          "factor": {
+            "title": "Factor",
+            "type": "number"
+          },
+          "homes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CommuteHomeOut"
+            },
+            "title": "Homes",
+            "type": "object"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          }
+        },
+        "required": [
+          "homes",
+          "minutes",
+          "factor"
+        ],
+        "title": "CommuteOut",
+        "type": "object"
+      },
       "ConnectPollOut": {
         "properties": {
           "status": {
@@ -1258,6 +2040,154 @@
           "sources"
         ],
         "title": "FitOptionsOut",
+        "type": "object"
+      },
+      "FitOut": {
+        "description": "The prefilter's result for a posting (``lifeos.modules.career.prefilter.Fit``).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "fit": {
+            "title": "Fit",
+            "type": "integer"
+          },
+          "homeoffice_days": {
+            "default": 0,
+            "title": "Homeoffice Days",
+            "type": "integer"
+          },
+          "homes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NearOut"
+            },
+            "title": "Homes",
+            "type": "array"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "nearest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NearOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passed": {
+            "default": false,
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "penalty": {
+            "default": 1.0,
+            "title": "Penalty",
+            "type": "number"
+          },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "profile_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Title"
+          },
+          "profiles": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProfileFitOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "reach": {
+            "default": false,
+            "title": "Reach",
+            "type": "boolean"
+          },
+          "remote": {
+            "default": false,
+            "title": "Remote",
+            "type": "boolean"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "scenario_label": {
+            "default": "",
+            "title": "Scenario Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fit",
+          "profile",
+          "profile_title",
+          "profiles",
+          "homes",
+          "nearest",
+          "remote",
+          "passed",
+          "scenario",
+          "scenario_label",
+          "homeoffice_days",
+          "minutes",
+          "at",
+          "reach",
+          "penalty",
+          "pending"
+        ],
+        "title": "FitOut",
         "type": "object"
       },
       "ForkRequest": {
@@ -1889,6 +2819,56 @@
           }
         },
         "title": "Location",
+        "type": "object"
+      },
+      "LocationOut": {
+        "properties": {
+          "city": {
+            "default": "",
+            "title": "City",
+            "type": "string"
+          },
+          "country": {
+            "default": "",
+            "title": "Country",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "region": {
+            "default": "",
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "city",
+          "region",
+          "country",
+          "lat",
+          "lon"
+        ],
+        "title": "LocationOut",
         "type": "object"
       },
       "LoginRequest": {
@@ -2530,6 +3510,67 @@
         "title": "MoodleSyncReportOut",
         "type": "object"
       },
+      "NearOut": {
+        "description": "A home in reach of a posting; ``minutes`` by car, one way (null: not fetched yet).",
+        "properties": {
+          "estimated": {
+            "default": false,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "km": {
+            "title": "Km",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          }
+        },
+        "required": [
+          "label",
+          "km",
+          "lat",
+          "lon",
+          "minutes",
+          "estimated"
+        ],
+        "title": "NearOut",
+        "type": "object"
+      },
       "NoteDeleted": {
         "properties": {
           "deleted": {
@@ -2861,6 +3902,762 @@
         "title": "Posting",
         "type": "object"
       },
+      "PostingDetailOut": {
+        "description": "One posting in full, with everything the stages recorded about it.",
+        "properties": {
+          "application": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "benefits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Benefits",
+            "type": "array"
+          },
+          "commute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommuteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company": {
+            "default": "",
+            "title": "Company",
+            "type": "string"
+          },
+          "date_posted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Posted"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duplicateOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicateof"
+          },
+          "employment_type": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Employment Type",
+            "type": "array"
+          },
+          "facts": {
+            "additionalProperties": true,
+            "title": "Facts",
+            "type": "object"
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstseen"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goneAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goneat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "industry": {
+            "default": "",
+            "title": "Industry",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastseen"
+          },
+          "locations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LocationOut"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          },
+          "queued": {
+            "default": false,
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/PostingRefOut"
+            },
+            "title": "Related",
+            "type": "array"
+          },
+          "repostOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repostof"
+          },
+          "salary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SalaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sourceLabel": {
+            "title": "Sourcelabel",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trace": {
+            "items": {
+              "$ref": "#/components/schemas/TraceOut"
+            },
+            "title": "Trace",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "valid_through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Through"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "sourceLabel",
+          "id",
+          "url",
+          "title",
+          "company",
+          "place",
+          "locations",
+          "salary",
+          "employment_type",
+          "skills",
+          "industry",
+          "date_posted",
+          "valid_through",
+          "firstSeen",
+          "lastSeen",
+          "goneAt",
+          "duplicateOf",
+          "repostOf",
+          "application",
+          "description",
+          "benefits",
+          "related",
+          "trace",
+          "facts",
+          "fit",
+          "commute",
+          "assessment",
+          "queued",
+          "diagnosis",
+          "screen",
+          "decision"
+        ],
+        "title": "PostingDetailOut",
+        "type": "object"
+      },
+      "PostingRefOut": {
+        "description": "A posting as every list shows it. Dates are null until known; ``application`` is the\nticket of the application once one was started.",
+        "properties": {
+          "application": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application"
+          },
+          "company": {
+            "default": "",
+            "title": "Company",
+            "type": "string"
+          },
+          "date_posted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Posted"
+          },
+          "duplicateOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicateof"
+          },
+          "employment_type": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Employment Type",
+            "type": "array"
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstseen"
+          },
+          "goneAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goneat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "industry": {
+            "default": "",
+            "title": "Industry",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastseen"
+          },
+          "locations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LocationOut"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          },
+          "repostOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repostof"
+          },
+          "salary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SalaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sourceLabel": {
+            "title": "Sourcelabel",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "valid_through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Through"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "sourceLabel",
+          "id",
+          "url",
+          "title",
+          "company",
+          "place",
+          "locations",
+          "salary",
+          "employment_type",
+          "skills",
+          "industry",
+          "date_posted",
+          "valid_through",
+          "firstSeen",
+          "lastSeen",
+          "goneAt",
+          "duplicateOf",
+          "repostOf",
+          "application"
+        ],
+        "title": "PostingRefOut",
+        "type": "object"
+      },
+      "PostingRowOut": {
+        "description": "A row of the catalogue: with the prefilter fit, the AI's verdict and the decision.",
+        "properties": {
+          "application": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommuteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company": {
+            "default": "",
+            "title": "Company",
+            "type": "string"
+          },
+          "date_posted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Posted"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duplicateCount": {
+            "default": 0,
+            "title": "Duplicatecount",
+            "type": "integer"
+          },
+          "duplicateOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicateof"
+          },
+          "employment_type": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Employment Type",
+            "type": "array"
+          },
+          "firstSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstseen"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goneAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goneat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "industry": {
+            "default": "",
+            "title": "Industry",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastseen"
+          },
+          "locations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LocationOut"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          },
+          "repostOf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repostof"
+          },
+          "salary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SalaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skills": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "sourceLabel": {
+            "title": "Sourcelabel",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "valid_through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Through"
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "sourceLabel",
+          "id",
+          "url",
+          "title",
+          "company",
+          "place",
+          "locations",
+          "salary",
+          "employment_type",
+          "skills",
+          "industry",
+          "date_posted",
+          "valid_through",
+          "firstSeen",
+          "lastSeen",
+          "goneAt",
+          "duplicateOf",
+          "repostOf",
+          "application",
+          "duplicateCount",
+          "fit",
+          "commute",
+          "assessment",
+          "decision"
+        ],
+        "title": "PostingRowOut",
+        "type": "object"
+      },
+      "PostingsPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostingRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "title": "PostingsPageOut",
+        "type": "object"
+      },
       "PostingsRequest": {
         "properties": {
           "postings": {
@@ -3020,6 +4817,74 @@
         "title": "PresentationsSyncReportOut",
         "type": "object"
       },
+      "ProfileFitOut": {
+        "properties": {
+          "fit": {
+            "title": "Fit",
+            "type": "integer"
+          },
+          "matched": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched",
+            "type": "array"
+          },
+          "skills": {
+            "title": "Skills",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_match": {
+            "title": "Title Match",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "fit",
+          "skills",
+          "title_match",
+          "matched"
+        ],
+        "title": "ProfileFitOut",
+        "type": "object"
+      },
+      "ProfileRatingOut": {
+        "properties": {
+          "fit": {
+            "default": 0,
+            "title": "Fit",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "slug": {
+            "default": "",
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "fit",
+          "reason"
+        ],
+        "title": "ProfileRatingOut",
+        "type": "object"
+      },
       "ProfileRefOut": {
         "properties": {
           "slug": {
@@ -3146,6 +5011,59 @@
         "title": "PublishRequest",
         "type": "object"
       },
+      "RecommendationsOut": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/WishFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "no": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "No",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "picked": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Picked",
+            "type": "array"
+          },
+          "wishesFile": {
+            "title": "Wishesfile",
+            "type": "string"
+          },
+          "yes": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Yes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "open",
+          "yes",
+          "picked",
+          "no",
+          "findings",
+          "wishesFile"
+        ],
+        "title": "RecommendationsOut",
+        "type": "object"
+      },
       "RegionIn": {
         "properties": {
           "h": {
@@ -3179,6 +5097,32 @@
         "title": "RegionIn",
         "type": "object"
       },
+      "RequirementOut": {
+        "properties": {
+          "group": {
+            "default": "",
+            "title": "Group",
+            "type": "string"
+          },
+          "importance": {
+            "default": "should",
+            "title": "Importance",
+            "type": "string"
+          },
+          "skill": {
+            "default": "",
+            "title": "Skill",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill",
+          "importance",
+          "group"
+        ],
+        "title": "RequirementOut",
+        "type": "object"
+      },
       "Salary": {
         "description": "Minimum salary as published (devjobs.at shows \"ab …\").",
         "properties": {
@@ -3201,6 +5145,30 @@
           "amount"
         ],
         "title": "Salary",
+        "type": "object"
+      },
+      "SalaryOut": {
+        "description": "Minimum salary as published; ``unit`` is YEAR, MONTH or HOUR.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "unit",
+          "currency"
+        ],
+        "title": "SalaryOut",
         "type": "object"
       },
       "SaveRequest": {
@@ -3294,6 +5262,37 @@
           "passed"
         ],
         "title": "ScenarioReachOut",
+        "type": "object"
+      },
+      "ScreenOut": {
+        "description": "The prescreen's score for a posting.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "score",
+          "note",
+          "at"
+        ],
+        "title": "ScreenOut",
         "type": "object"
       },
       "SearchHitOut": {
@@ -4281,6 +6280,52 @@
         "title": "TopicProgressOut",
         "type": "object"
       },
+      "TraceOut": {
+        "description": "One step a posting took through the AI stages or the owner's review.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "outcome",
+          "score",
+          "detail",
+          "version",
+          "at"
+        ],
+        "title": "TraceOut",
+        "type": "object"
+      },
       "TreeNodeOut": {
         "description": "A folder or file of the knowledge tree; folders carry their children.",
         "properties": {
@@ -4376,6 +6421,38 @@
         "title": "UsageBucket",
         "type": "object"
       },
+      "UsageOut": {
+        "properties": {
+          "eur": {
+            "default": 0,
+            "title": "Eur",
+            "type": "number"
+          },
+          "listEur": {
+            "default": 0,
+            "title": "Listeur",
+            "type": "number"
+          },
+          "searches": {
+            "default": 0,
+            "title": "Searches",
+            "type": "integer"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "eur",
+          "tokens",
+          "searches",
+          "listEur"
+        ],
+        "title": "UsageOut",
+        "type": "object"
+      },
       "UsageReport": {
         "properties": {
           "buckets": {
@@ -4459,6 +6536,56 @@
           "partial"
         ],
         "title": "WeakCardOut",
+        "type": "object"
+      },
+      "WishFindingOut": {
+        "description": "A wish the decisions suggest, waiting for the owner's answer.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "because": {
+            "default": "",
+            "title": "Because",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "keys": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "at",
+          "text",
+          "because",
+          "keys"
+        ],
+        "title": "WishFindingOut",
         "type": "object"
       },
       "WishIn": {
@@ -4944,9 +7071,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Start Api Applications Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApplicationStartedOut"
                 }
               }
             },
@@ -6364,9 +8489,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Postings Api Jobsearch Postings Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PostingsPageOut"
                 }
               }
             },
@@ -6417,9 +8540,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Posting Api Jobsearch Postings  Source   Posting Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PostingDetailOut"
                 }
               }
             },
@@ -6565,9 +8686,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Recommendations Api Jobsearch Recommendations Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecommendationsOut"
                 }
               }
             },

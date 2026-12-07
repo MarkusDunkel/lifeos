@@ -172,7 +172,9 @@ class Applications:
         rows = [{"issue": int(n), **entry} for n, entry in self.index().items()]
         return sorted(rows, key=lambda r: r.get("created", ""), reverse=True)
 
-    def start(self, posting_key: str | None = None, manual: ManualPosting | None = None) -> dict:
+    def start(
+        self, posting_key: str | None = None, manual: ManualPosting | None = None
+    ) -> dict[str, Any]:
         if self.missing():
             raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
         if (posting_key is None) == (manual is None):
