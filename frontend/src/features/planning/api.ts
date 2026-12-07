@@ -146,6 +146,8 @@ export type PlannerStatus = {
   now: string;
   running: { since: string; reason: string } | null;
   pendingNotes: string[];
+  /** agents/calendar-planner.md exists; without it the planner is off */
+  configured: boolean;
   runsToday: number;
   dailyLimit: number;
   limitReached: boolean;

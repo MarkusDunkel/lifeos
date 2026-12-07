@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { DayView, Goal, GoalInput, PlanBlock } from "./api";
-import { addDays, amountText, dayLabel, layoutDay, ownTitle, progress, renameGoal, resolveGoals, timeline } from "./format";
+import {
+  addDays,
+  amountText,
+  dayLabel,
+  layoutDay,
+  ownTitle,
+  plannerOff,
+  progress,
+  renameGoal,
+  resolveGoals,
+  timeline,
+} from "./format";
 
 const block = (start: string, end: string, status: PlanBlock["status"] = "planned"): PlanBlock => ({
   id: start,
@@ -108,5 +119,14 @@ describe("planning format", () => {
     expect(r.get("Sport")).toMatchObject({ target: 6, unit: "sessions" });
     goals[4] = goal("Bewerben", 10, "percent", "Arbeit");
     expect(resolveGoals(goals, 0).get("Arbeit")?.warnings[0]).toMatch(/only 50 %/);
+  });
+});
+
+describe("plannerOff", () => {
+  it("is off only when the backend reports no agent file", () => {
+    expect(plannerOff({ configured: false })).toBe(true);
+    // daily_limit: 0 in an existing agent file is a pause, not a missing file
+    expect(plannerOff({ configured: true })).toBe(false);
+    expect(plannerOff(undefined)).toBe(false);
   });
 });

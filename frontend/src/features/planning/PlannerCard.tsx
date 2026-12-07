@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { calendarStatusQuery, plannerStatusQuery, replan } from "./api";
 import { Button, Card, Notice, SectionTitle } from "../../components/ui";
+import { plannerOff } from "./format";
 
 /** What the planner last did and why, whether it is running, and the "Plan again" button. */
 export function PlannerCard() {
@@ -19,7 +20,7 @@ export function PlannerCard() {
   const s = status.data;
   const calendar = useQuery(calendarStatusQuery).data;
   // no agents/calendar-planner.md: the planner is off, there is no limit to reach
-  const off = s?.dailyLimit === 0;
+  const off = plannerOff(s);
   const waiting = !!s?.queue.length;
   const blocked = waiting && !!s?.limitReached && !s?.running;
   const busy = !!s?.running || (waiting && !blocked);

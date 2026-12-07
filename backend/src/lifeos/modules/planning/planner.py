@@ -310,12 +310,19 @@ class Planner:
         return self._read(STATE_FILE, {})
 
     def limits(self) -> dict[str, Any]:
-        """Runs today and the daily limit from the agent file (0 = no agent file)."""
+        """Runs today and the daily limit from the agent file. ``configured`` says whether the
+        agent file exists; without it the planner is off (limit 0, nothing runs). A file with
+        ``daily_limit: 0`` is configured: the owner paused the planner on purpose."""
         agent = load_config(self.vault).agents.get(AGENT)
         limit = int(agent.raw.get("daily_limit", 8)) if agent else 0
         today = self.now().date().isoformat()
         runs = self.state().get("runs", {}).get(today, 0)
-        return {"runsToday": runs, "dailyLimit": limit, "limitReached": runs >= limit}
+        return {
+            "configured": agent is not None,
+            "runsToday": runs,
+            "dailyLimit": limit,
+            "limitReached": runs >= limit,
+        }
 
     def complaint_options(self) -> list[str]:
         """What the journal offers to tick as a complaint of the day (``complaints`` in the
