@@ -56,10 +56,14 @@ def stage_of(application: Any, decision: str | None, verdict: str | None) -> str
 
 class Decisions:
     def __init__(
-        self, vault: Vault, committer: Callable[[list[str], str], None] | None = None
+        self,
+        vault: Vault,
+        committer: Callable[[list[str], str], None] | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.vault = vault
         self.committer = committer
+        self.clock = clock
         self._lock = threading.Lock()
 
     def all(self) -> list[dict[str, Any]]:
@@ -89,7 +93,7 @@ class Decisions:
         return out
 
     def add(self, record: dict[str, Any]) -> dict[str, Any]:
-        record = {"at": datetime.now(UTC).isoformat(timespec="seconds"), **record}
+        record = {"at": self.clock().isoformat(timespec="seconds"), **record}
         record["reason"] = str(record.get("reason") or "").strip()[:MAX_REASON]
         path = self.vault.resolve(DECISIONS_FILE)
         path.parent.mkdir(parents=True, exist_ok=True)
