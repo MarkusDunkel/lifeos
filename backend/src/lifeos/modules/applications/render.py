@@ -6,7 +6,9 @@ machine. The photo is copied next to the template for the compile run.
 
 The CV is spread evenly over its pages: every vertical gap in the template is scaled by
 ``spread``, and the code raises it as far as the page count allows, so the last page is
-filled instead of ending with empty space.
+filled instead of ending with empty space. It never goes beyond :data:`MAX_SPREAD`: a short
+CV keeps its natural gaps and ends early on its last page rather than with gaps so wide that
+the pages fall apart.
 """
 
 from __future__ import annotations
@@ -27,8 +29,8 @@ from lifeos.modules.applications.profile import Profile
 TEMPLATES = Path(__file__).resolve().parents[2] / "templates" / "typst"
 FONTS = TEMPLATES / "fonts"
 MAX_PAGES = {"letter": 1, "cv": 2}
-MAX_SPREAD = 3.0  # at most three times the normal gaps
-SPREAD_STEPS = 7  # bisection steps: precise to about 1 %
+MAX_SPREAD = 1.5  # at most one and a half times the normal gaps
+SPREAD_STEPS = 6  # bisection steps: precise to about 1 %
 IMAGE_PPI = 80  # page images for the reviewer: readable, small
 
 

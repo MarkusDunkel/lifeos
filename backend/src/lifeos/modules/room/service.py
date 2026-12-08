@@ -15,8 +15,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from lifeos.modules.room.contracts import (
+    AGENTS,
+    CENTER,
+    EARLIER_AGENTS,
     GREEN,
     GREY,
+    MANAGER,
     PIPELINE,
     RED,
     REPAIRS,
@@ -365,6 +369,7 @@ class Room:
         open_step = next((s for s in reversed(steps) if s["ended"] is None), None)
         live = run.ended is None
         state: dict[str, Any] = run.data.get("state") or {}
+        ring, center = _ring(state, {s.contract for s in self.store.of_run(number)})
         verdicts: list[dict[str, Any]] = state.get("verdicts") or []
         return {
             "run": self.run_json(run),
@@ -373,6 +378,10 @@ class Room:
             "lastStep": last,
             "live": live,
             "steps": steps,
+            # the agents of this run clockwise, and who sits in the middle: runs of the
+            # earlier circle had four agents and the manager alone
+            "ring": ring,
+            "center": center,
             "contracts": contracts,
             # the agent that is working right now (only while the run is live)
             "working": open_step if live and open_step is not None else None,
@@ -400,6 +409,7 @@ class Room:
                     "step": v.get("step"),
                     "scores": v.get("scores") or {},
                     "interview": v.get("interview"),
+                    "quality": v.get("quality"),
                     "defensible": v.get("defensible"),
                     "summary": v.get("summary") or "",
                     "start": v.get("start"),
@@ -422,6 +432,7 @@ class Room:
         return {
             "rounds": result.get("rounds") or state.get("round"),
             "interview": result.get("interview"),
+            "quality": result.get("quality"),
             "scores": result.get("scores") or {},
             # what came of it: the measure of whether the circle writes better applications
             "sent": archive is not None and archive.status == GREEN,
@@ -436,6 +447,17 @@ class Room:
             "stopReason": run.stop_reason,
             "costEur": round(run.cost_eur, 2),
         }
+
+
+def _ring(state: dict[str, Any], contracts: set[str]) -> tuple[list[str], list[str]]:
+    """The circle a run was made with: stored with the run, or for a run from before that
+    told by its contracts."""
+    ring: list[str] = state.get("ring") or []
+    if ring:
+        return ring, list(CENTER)
+    if contracts & (set(EARLIER_AGENTS) - set(AGENTS)):
+        return list(EARLIER_AGENTS), [MANAGER]
+    return list(AGENTS), list(CENTER)
 
 
 def _worst(counts: dict[str, int]) -> str:

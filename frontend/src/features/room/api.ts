@@ -135,8 +135,11 @@ export const requestRepair = (body: { action: string; ticket: number; run?: numb
 
 // -- the application circle ----------------------------------------------------------------------
 
-export type AgentId = "research" | "strategy" | "cv" | "letter";
-export type StepAgent = AgentId | "manager";
+/** Agents of the ring: research, writer, editor; strategy, CV and letter were the earlier circle. */
+export type AgentId = "research" | "writer" | "editor" | "strategy" | "cv" | "letter";
+/** Who sits in the middle: the reader (since 2026-12-08) and the manager. */
+export type CenterId = "reader" | "manager";
+export type StepAgent = AgentId | CenterId;
 
 export type RunSummary = {
   number: number;
@@ -149,7 +152,10 @@ export type RunSummary = {
   stopReason: string;
   costEur: number;
   rounds: number | null;
+  /** Would the reader invite? (In the earlier circle: the manager's guess.) */
   interview: number | null;
+  /** As good as the sent applications? (Of 5; not in the earlier circle.) */
+  quality?: number | null;
   scores: Partial<Record<AgentId, number>>;
   sent: boolean;
   comments: number;
@@ -173,6 +179,7 @@ export type Round = {
   step: number;
   scores: Partial<Record<AgentId, number>>;
   interview: number | null;
+  quality?: number | null;
   defensible: boolean | null;
   summary: string;
   start: AgentId | null;
@@ -185,6 +192,9 @@ export type RunView = {
   lastStep: number;
   live: boolean;
   steps: Step[];
+  /** The agents of this run clockwise, and who sits in the middle. */
+  ring: AgentId[];
+  center: CenterId[];
   contracts: Partial<Record<StepAgent, ContractState>>;
   working: Step | null;
   tokens: number;

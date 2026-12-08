@@ -6,7 +6,7 @@ import type { Tone } from "../../components/ui";
 import { formatAgo } from "../../lib/time";
 import { runQuery, runsQuery } from "./api";
 import type { AgentId, RunSummary, RunView, Status, StepAgent } from "./api";
-import { AGENT_LABEL, AGENTS, CENTER, circleAt, position, shownStep, stepLabel } from "./circle";
+import { AGENT_LABEL, CENTER, circleAt, MIDDLE, middlePosition, position, RING, shownStep, stepLabel } from "./circle";
 import type { Picture } from "./circle";
 import { ContractDetails } from "./ContractPanel";
 import type { RoomSearch } from "./RoomPage";
@@ -136,14 +136,22 @@ function CirclePicture({
   selected: string | undefined;
   onSelect: (contract: StepAgent) => void;
 }) {
-  const picture: Picture = circleAt(view.steps, at);
+  const ring = view.ring?.length ? view.ring : RING;
+  const middle = view.center?.length ? view.center : MIDDLE;
+  const picture: Picture = circleAt(view.steps, at, ring);
   const working = view.working && view.working.step <= at ? view.working.agent : null;
   const status = (agent: StepAgent): Status => view.contracts[agent]?.status ?? "grey";
-  const entry = picture.entry ?? "research";
-  const entryAt = position(entry);
-  const letterAt = position("letter");
+  const entry = picture.entry ?? ring[0];
+  const entryAt = position(entry, ring);
+  const exitAt = position(ring[ring.length - 1], ring);
+  const exitY = Math.min(exitAt.y + 62, 410);
   const done = !view.live && at === view.lastStep && view.run.outcome !== "error";
   const last = picture.lastSpoke;
+  // the work goes to the first node of the middle (the reader) and comes back from the manager
+  const small = middle.length > 1;
+  const middleRadius = small ? 34 : 46;
+  const inAt = middlePosition(middle[0], middle);
+  const outAt = middlePosition("manager", middle);
   return (
     <svg viewBox="0 0 600 420" className="w-full rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40" role="img" aria-label="The application circle">
       <defs>
@@ -161,23 +169,24 @@ function CirclePicture({
         Active
       </text>
       <line x1={22} y1={entryAt.y - 38} x2={entryAt.x - NODE - 10} y2={entryAt.y - 8} markerEnd="url(#room-arrow)" className={picture.entry ? "stroke-slate-500" : "stroke-slate-300 dark:stroke-slate-700"} strokeWidth={1.5} />
-      <text x={18} y={letterAt.y + 62} className={`text-[13px] ${done ? "fill-slate-600 dark:fill-slate-300" : "fill-slate-400"}`}>
+      <text x={18} y={exitY} className={`text-[13px] ${done ? "fill-slate-600 dark:fill-slate-300" : "fill-slate-400"}`}>
         In Review
       </text>
-      {done && <line x1={letterAt.x - NODE - 4} y1={letterAt.y + 10} x2={62} y2={letterAt.y + 46} markerEnd="url(#room-arrow)" className="stroke-slate-500" strokeWidth={1.5} />}
+      {done && <line x1={exitAt.x - NODE - 4} y1={exitAt.y + 10} x2={62} y2={exitY - 16} markerEnd="url(#room-arrow)" className="stroke-slate-500" strokeWidth={1.5} />}
 
       {/* arrows between neighbours appear once the work has passed them */}
       {picture.arcs.map((arc) => {
         const [from, to] = arc.split(">") as [AgentId, AgentId];
-        const line = between(position(from), position(to));
+        const line = between(position(from, ring), position(to, ring));
         return <line key={arc} {...line} markerEnd="url(#room-arrow)" className="stroke-slate-500" strokeWidth={1.75} />;
       })}
 
       {/* spokes to and from the manager; the one used last stands out */}
       {dedupe(picture).map((spoke) => {
         const on = last !== null && last.agent === spoke.agent && last.direction === spoke.direction;
-        const agentAt = position(spoke.agent);
-        const line = spoke.direction === "to-manager" ? between(agentAt, CENTER, NODE + 4, 56) : between(CENTER, agentAt, 50, NODE + 10);
+        const agentAt = position(spoke.agent, ring);
+        const line =
+          spoke.direction === "to-manager" ? between(agentAt, inAt, NODE + 4, middleRadius + 10) : between(outAt, agentAt, middleRadius + 4, NODE + 10);
         return (
           <line
             key={`${spoke.agent}-${spoke.direction}`}
@@ -190,30 +199,37 @@ function CirclePicture({
         );
       })}
 
-      {AGENTS.map((agent) => (
+      {ring.map((agent) => (
         <Node
           key={agent}
-          at={position(agent)}
+          at={position(agent, ring)}
           label={AGENT_LABEL[agent]}
           status={status(agent)}
-          count={picture.counts[agent]}
+          count={picture.counts[agent] ?? 0}
           working={working === agent}
           selected={selected === agent}
           sub={working === agent ? `step ${view.working?.step}` : (view.contracts[agent]?.note ?? "")}
           onClick={() => onSelect(agent)}
         />
       ))}
-      <Node
-        at={CENTER}
-        radius={46}
-        label="Manager"
-        status={status("manager")}
-        count={picture.judged}
-        working={working === "manager"}
-        selected={selected === "manager"}
-        sub={working === "manager" ? `step ${view.working?.step}` : ""}
-        onClick={() => onSelect("manager")}
-      />
+      {/* the middle: the reader hands its judgement to the manager */}
+      {small && picture.read > 0 && (
+        <line {...between(inAt, outAt, middleRadius + 2, middleRadius + 6)} markerEnd="url(#room-arrow)" className="stroke-slate-500" strokeWidth={1.5} />
+      )}
+      {middle.map((who) => (
+        <Node
+          key={who}
+          at={middlePosition(who, middle)}
+          radius={middleRadius}
+          label={AGENT_LABEL[who]}
+          status={status(who)}
+          count={who === "manager" ? picture.judged : picture.read}
+          working={working === who}
+          selected={selected === who}
+          sub={working === who ? `step ${view.working?.step}` : ""}
+          onClick={() => onSelect(who)}
+        />
+      ))}
       {working && (
         <text x={588} y={404} textAnchor="end" className="fill-sky-600 text-[12px]">
           {AGENT_LABEL[working]} is working · {view.tokens.toLocaleString("en")} tokens so far
@@ -348,9 +364,11 @@ function Timeline({
 
 function RunSummaryPanel({ view }: { view: RunView }) {
   const decision = view.decisions[view.decisions.length - 1];
+  const ring = view.ring?.length ? view.ring : RING;
+  const newer = (view.center ?? MIDDLE).includes("reader");
   return (
     <div className="space-y-4 text-sm">
-      <p className="text-slate-500">Click an agent or the manager to see its contract; click a step to see the run as it was then.</p>
+      <p className="text-slate-500">Click an agent, the reader or the manager to see its contract; click a step to see the run as it was then.</p>
       {view.working && (
         <Notice tone="accent">
           {AGENT_LABEL[view.working.agent]} is working on step {view.working.step} since {formatAgo(view.working.started).replace(" ago", "")}.
@@ -364,29 +382,33 @@ function RunSummaryPanel({ view }: { view: RunView }) {
       )}
       {view.rounds.length > 0 && (
         <div>
-          <SectionTitle hint="Scores of 5; from 4 on an agent's work is good enough to send.">Rounds</SectionTitle>
+          <SectionTitle hint="Scores of 5; from 4 on an agent's work is good enough to send. Reader: would invite. Sent: as good as your sent applications.">
+            Rounds
+          </SectionTitle>
           <table className="w-full text-left text-xs">
             <thead className="text-slate-500">
               <tr>
                 <th className="py-1 font-medium">Round</th>
-                {AGENTS.map((a) => (
+                {ring.map((a) => (
                   <th key={a} className="py-1 font-medium">
                     {AGENT_LABEL[a]}
                   </th>
                 ))}
-                <th className="py-1 font-medium">Interview</th>
+                <th className="py-1 font-medium">{newer ? "Reader" : "Interview"}</th>
+                {newer && <th className="py-1 font-medium">Sent</th>}
               </tr>
             </thead>
             <tbody>
               {view.rounds.map((round) => (
                 <tr key={round.step} className="border-t border-slate-100 dark:border-slate-800">
                   <td className="py-1.5">{round.round}</td>
-                  {AGENTS.map((a) => (
+                  {ring.map((a) => (
                     <td key={a} className={`py-1.5 ${(round.scores[a] ?? 5) < 4 ? "font-semibold text-red-600" : ""}`}>
                       {round.scores[a] ?? "–"}
                     </td>
                   ))}
-                  <td className="py-1.5">{round.interview ?? "–"}</td>
+                  <td className={`py-1.5 ${(round.interview ?? 5) < 4 ? "font-semibold text-red-600" : ""}`}>{round.interview ?? "–"}</td>
+                  {newer && <td className={`py-1.5 ${(round.quality ?? 5) < 4 ? "font-semibold text-red-600" : ""}`}>{round.quality ?? "–"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -441,7 +463,7 @@ function RunPicker({ ticket, current, onPick }: { ticket?: number; current?: num
                   {run.company || `Ticket #${run.ticket}`} · #{run.ticket}
                 </span>
                 <Badge tone={outcome.tone}>{outcome.label}</Badge>
-                {run.interview != null && <span className="text-xs text-slate-500">interview {run.interview}/5</span>}
+                {run.interview != null && <span className="text-xs text-slate-500">{run.quality != null ? "reader" : "interview"} {run.interview}/5</span>}
                 <span className="text-xs text-slate-400">{formatAgo(run.started)}</span>
               </button>
             </li>

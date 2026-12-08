@@ -112,3 +112,38 @@ sequenceDiagram
 - **Der Control-Room-Manager** (`modules/room/manager.py`) ist Code ohne Modell. Er legt je rotem Contract
   höchstens ein offenes Ticket an, mit Grund, Art der Störung, Einstiegspunkt und Link.
 - Was vom Anforderungsbaum abweicht, steht dort als Annahme A-R42.1 bis A-R42.16.
+
+## Umbau nach dem Probelauf (8.12.)
+
+Der erste echte Lauf (#113) wurde vom eigenen Manager angenommen und war trotzdem deutlich schlechter als der
+bisherige Writer: schwache Sprache, ein Checklisten-Argument, ein gestreckter Lebenslauf. Die Ursachen:
+
+- **Die Strategie band zu stark.** Sie legte vor dem Schreiben Anforderungen fest, und eine feste Prüfung verlangte für jede
+  einen Absatz mit Beleg. So entstand eine Aufzählung statt eines Arguments.
+- **Die Lehren aus den versendeten Bewerbungen kamen nicht an.** Strategie und Manager sahen die Beispiele mit den
+  Korrekturen des Betreibers nicht, und die Strategie überstimmte, was die Schreiber daraus gelernt hätten.
+- **Der Manager ließ Sprache und Layout aus.** Seine Maßstäbe gewichteten Verteidigbarkeit über alles.
+- **Ein kurzer Lebenslauf wurde fast auf das Dreifache gestreckt.**
+
+Der neue Kreis:
+
+```
+Active → Recherche → Schreiber (Lebenslauf, dann Anschreiben) → Lektor → In Review
+                 Mitte: Leser aus Firmensicht → Manager
+```
+
+- **Der Schreiber** nutzt die Prompts des bisherigen Writers unverändert, mit den versendeten Beispielen. Sein Entwurf ist
+  der Ausgangspunkt; alles danach soll ihn verbessern. Der rote Faden (`plan`) ist seine Notiz, keine Vorgabe.
+- **Der Lektor** verbessert nur die Sprache: Absätze, Headline, Profil, Wortlaut der Punkte. Der Code übernimmt nur diese
+  Texte (`apply_edit`); Auswahl, Belege, Betreff und Anrede kann er nicht ändern.
+- **Der Leser** liest wie die Person, die einstellt: ohne Master-Lebenslauf, Leitfaden und Beispiele, mit den Seitenbildern.
+  Er nutzt standardmäßig ein anderes Modell als der Schreiber.
+- **Der Manager** sieht alles, auch die Beispiele mit den Korrekturen des Betreibers, und vergleicht mit ihnen. Er sagt zu
+  jedem Punkt des Lesers, ob er ihm folgt. Angenommen wird nur, wenn alles verteidigbar ist, jeder Agent mindestens 4 von 5
+  hat, der Vergleich mit den versendeten Bewerbungen mindestens 4 von 5 ergibt und der Leser mit mindestens 4 einladen
+  würde.
+- **Der Lebenslauf** wird höchstens auf das 1,5-Fache der normalen Abstände gestreckt (`render.MAX_SPREAD`).
+- **Läufe des ersten Kreises** bleiben ansehbar: Der Lauf speichert seinen Ring, und die alten Contract-Typen sind weiter
+  registriert.
+
+Die Annahmen dazu stehen im Baum als A-R43.1 bis A-R43.9.

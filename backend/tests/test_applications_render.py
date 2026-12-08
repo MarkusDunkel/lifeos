@@ -229,11 +229,13 @@ def test_the_draft_names_sections_and_rows_and_sets_the_font_size(vault: Vault) 
 
 
 def test_the_cv_is_spread_over_the_page_and_pictured_for_the_reviewer(vault: Vault) -> None:
-    from lifeos.modules.applications.render import render
+    from lifeos.modules.applications.render import MAX_SPREAD, render
 
     d = draft()
     filled = render(d, load_profile(vault), images=True)
-    assert filled.spread > 1.5  # a short CV: much larger gaps fill the page
+    # a short CV: the gaps grow, but never beyond one and a half times (wider gaps make the
+    # page fall apart; the page ends early instead)
+    assert filled.spread == pytest.approx(MAX_SPREAD, abs=0.02) and MAX_SPREAD == 1.5
     assert filled.pages["cv"] == 1 and len(filled.images["cv"]) == 1
     assert filled.images["letter"][0].startswith(bytes([0x89]) + b"PNG")
     d.cv.layout.fill_pages = False

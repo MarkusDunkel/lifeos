@@ -50,9 +50,14 @@ REPAIRS: dict[str, str] = {
 # pipeline contracts of the application process
 C1, C2, C3, C4 = "C1", "C2", "C3", "C4"
 PIPELINE = (C1, C2, C3, C4)
-# agents of the application circle, clockwise, and its manager
-RESEARCH, STRATEGY, CV, LETTER, MANAGER = "research", "strategy", "cv", "letter", "manager"
-AGENTS = (RESEARCH, STRATEGY, CV, LETTER)
+# agents of the application circle, clockwise, and in its middle the reader and the manager
+RESEARCH, WRITER, EDITOR = "research", "writer", "editor"
+READER, MANAGER = "reader", "manager"
+AGENTS = (RESEARCH, WRITER, EDITOR)
+CENTER = (READER, MANAGER)
+# the agents of the first circle (until 2026-12-08): their runs can still be looked at
+STRATEGY, CV, LETTER = "strategy", "cv", "letter"
+EARLIER_AGENTS = (RESEARCH, STRATEGY, CV, LETTER)
 
 
 @dataclass(frozen=True)
@@ -136,18 +141,20 @@ TYPES: dict[str, ContractType] = {
     )
 }
 
-AGENT_LABELS = {RESEARCH: "Research", STRATEGY: "Strategy", CV: "CV", LETTER: "Cover letter",
-                MANAGER: "Circle manager"}  # fmt: skip
+AGENT_LABELS = {RESEARCH: "Research", WRITER: "Writer", EDITOR: "Editor", READER: "Reader",
+                MANAGER: "Circle manager", STRATEGY: "Strategy", CV: "CV",
+                LETTER: "Cover letter"}  # fmt: skip
 _COMMENTS = FieldSpec("comments", "Owner's comments taken", required=False)
 _ASSESSMENT = FieldSpec("assessment", "Manager's assessment", required=False)
 
-# Inside the circle: each agent hands its work to the next one, clockwise, and the manager
-# judges all of it. These contracts exist per run and per step.
+# Inside the circle: each agent hands its work to the next one, clockwise; the reader judges
+# the result as the company would read it, and the manager judges all of it. These contracts
+# exist per run and per step.
 TYPES.update({
     t.id: t
     for t in (
         ContractType(
-            RESEARCH, "Research notes", AGENT_LABELS[RESEARCH], AGENT_LABELS[STRATEGY],
+            RESEARCH, "Research notes", AGENT_LABELS[RESEARCH], AGENT_LABELS[WRITER],
             (FieldSpec("notes", "Research notes", reference=True),
              FieldSpec("searches", "Web searches", required=False),
              FieldSpec("sources", "Sources named", required=False),
@@ -155,7 +162,53 @@ TYPES.update({
             repair=REPAIR_RESUME,
         ),
         ContractType(
-            STRATEGY, "Strategy", AGENT_LABELS[STRATEGY], AGENT_LABELS[CV],
+            WRITER, "Draft: CV and cover letter", AGENT_LABELS[WRITER], AGENT_LABELS[EDITOR],
+            (FieldSpec("cv", "CV", reference=True),
+             FieldSpec("letter", "Cover letter", reference=True),
+             FieldSpec("plan", "The thread of the application", required=False),
+             FieldSpec("pages", "Pages"),
+             FieldSpec("words", "Words of the letter (without address, subject and greeting)"),
+             FieldSpec("entries", "Entries chosen from the master CV"),
+             FieldSpec("master_updates", "Master CV updates from the owner's comments",
+                       required=False),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            EDITOR, "Edited draft", AGENT_LABELS[EDITOR], AGENT_LABELS[READER],
+            (FieldSpec("cv", "CV", reference=True),
+             FieldSpec("letter", "Cover letter", reference=True),
+             FieldSpec("changes", "Changes (where, before, after, why)", reference=True),
+             FieldSpec("changed", "Number of changes", required=False),
+             FieldSpec("pages", "Pages"),
+             FieldSpec("words", "Words of the letter (without address, subject and greeting)"),
+             _COMMENTS, _ASSESSMENT),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            READER, "Reader's judgement", AGENT_LABELS[READER], AGENT_LABELS[MANAGER],
+            (FieldSpec("judgement", "Judgement", reference=True),
+             FieldSpec("invite", "Would invite (1 to 5)"),
+             FieldSpec("impression", "After twenty seconds", required=False),
+             FieldSpec("weak", "Where interest drops", required=False),
+             FieldSpec("followed", "Followed by the manager", required=False)),
+            repair=REPAIR_RESUME,
+        ),
+        ContractType(
+            MANAGER, "Manager's decision", AGENT_LABELS[MANAGER], "Agents of the circle",
+            (FieldSpec("decision", "Decision"),
+             FieldSpec("round", "Round"),
+             FieldSpec("scores", "Assessment per agent", required=False),
+             FieldSpec("goal", "Overall goal: invited, as good as the sent ones, defensible",
+                       required=False),
+             FieldSpec("rubrics", "Rubrics used (state)", required=False),
+             FieldSpec("comments", "Owner's comments and who took them", required=False),
+             FieldSpec("limits", "Stop limits", required=False)),
+            repair=REPAIR_RESUME,
+        ),
+        # the first circle (until 2026-12-08): kept so that its runs can still be shown
+        ContractType(
+            STRATEGY, "Strategy (earlier circle)", AGENT_LABELS[STRATEGY], AGENT_LABELS[CV],
             (FieldSpec("document", "Strategy", reference=True),
              FieldSpec("requirements", "Requirements that count, with their evidence"),
              FieldSpec("gaps", "Gaps and how the application deals with them", required=False),
@@ -163,7 +216,7 @@ TYPES.update({
             repair=REPAIR_RESUME,
         ),
         ContractType(
-            CV, "CV", AGENT_LABELS[CV], AGENT_LABELS[LETTER],
+            CV, "CV (earlier circle)", AGENT_LABELS[CV], AGENT_LABELS[LETTER],
             (FieldSpec("document", "CV", reference=True),
              FieldSpec("pages", "Pages", required=False),
              FieldSpec("entries", "Entries chosen from the master CV"),
@@ -174,24 +227,12 @@ TYPES.update({
             repair=REPAIR_RESUME,
         ),
         ContractType(
-            LETTER, "Cover letter", AGENT_LABELS[LETTER], AGENT_LABELS[MANAGER],
+            LETTER, "Cover letter (earlier circle)", AGENT_LABELS[LETTER], AGENT_LABELS[MANAGER],
             (FieldSpec("document", "Cover letter", reference=True),
              FieldSpec("words", "Words (without address, subject and greeting)"),
              FieldSpec("pages", "Pages", required=False),
              FieldSpec("coverage", "Requirement → paragraph → evidence", required=False),
              _COMMENTS, _ASSESSMENT),
-            repair=REPAIR_RESUME,
-        ),
-        ContractType(
-            MANAGER, "Manager's decision", AGENT_LABELS[MANAGER], "Agents of the circle",
-            (FieldSpec("decision", "Decision"),
-             FieldSpec("round", "Round"),
-             FieldSpec("scores", "Assessment per agent", required=False),
-             FieldSpec("goal", "Overall goal: interview, and every claim defensible",
-                       required=False),
-             FieldSpec("rubrics", "Rubrics used (state)", required=False),
-             FieldSpec("comments", "Owner's comments and who took them", required=False),
-             FieldSpec("limits", "Stop limits", required=False)),
             repair=REPAIR_RESUME,
         ),
     )

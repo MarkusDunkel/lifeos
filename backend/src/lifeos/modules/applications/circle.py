@@ -1,12 +1,17 @@
-"""The application circle: four agents write an application, a manager judges their work.
+"""The application circle: three agents write an application, a reader and a manager judge it.
 
-Research → strategy → CV → cover letter, clockwise; each hands its work to the next one in
-a contract of control room v2 (``lifeos.modules.room``). After the letter the manager judges
-all of it against a rubric per agent and against the goal of the whole – an interview in
-which the owner can defend every claim – and sends the work back to the first agent that
-has to change something; its successors run again after it. The circle ends when the
-manager accepts, after :data:`ROUNDS` rounds, when the budget is used up, or when a round
-brought no improvement. However it ends, the ticket goes to review with the best draft.
+Research → writer → editor, clockwise; each hands its work to the next one in a contract of
+control room v2 (``lifeos.modules.room``). The writer writes the CV and then the cover letter
+the way the application writer always did, from the sent examples and the owner's
+corrections in them; the editor improves the language of both and changes nothing that is
+said. In the middle, a reader reads the result the way the person who hires for the role
+would, and the manager judges all of it: against a rubric per agent, against the owner's
+sent applications, and against the goal of the whole – an application the owner would send
+as it is, that gets him invited, and in which he can defend every claim. The manager sends
+the work back to the first agent that has to change something; the agents after it run
+again. The circle ends when the manager accepts, after :data:`ROUNDS` rounds, when the
+budget is used up, or when a round brought no improvement. However it ends, the ticket goes
+to review with the best draft.
 
 Every step is stored before the next one begins. A run that breaks (an error, a usage
 limit, a deploy) is red at the agent it broke in and continues there when the ticket is
@@ -41,28 +46,26 @@ from lifeos.modules.applications import writer as w
 from lifeos.modules.applications.circle_parts import (
     BRIEF_SYSTEM,
     BUDGET_EUR,
-    CV_STRATEGY,
     DEFAULT_RUBRICS,
+    EDITOR_SYSTEM,
     GOOD,
-    LETTER_STRATEGY,
     MANAGER_SYSTEM,
+    READER_SYSTEM,
     ROUNDS,
     RUBRICS_DIR,
-    STRATEGY_SYSTEM,
     WORDS,
     Assessment,
     Brief,
-    CircleLetter,
-    Strategy,
+    Edit,
+    Reading,
     Verdict,
-    check_coverage,
-    check_cv,
-    check_strategy,
+    WriterLetter,
+    apply_edit,
+    changes_markdown,
     check_words,
     clockwise,
     count_words,
-    missing_evidence,
-    strategy_markdown,
+    reading_markdown,
 )
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
 from lifeos.modules.applications.model import Draft, DraftError, Letter, resolve_cv
@@ -79,14 +82,14 @@ from lifeos.modules.applications.review import cv_markdown, letter_markdown
 from lifeos.modules.room.contracts import (
     AGENT_LABELS,
     AGENTS,
-    CV,
+    EDITOR,
     GREEN,
-    LETTER,
     MANAGER,
+    READER,
     RED,
     RESEARCH,
-    STRATEGY,
     TYPES,
+    WRITER,
     Check,
     State,
     check_written,
@@ -97,11 +100,25 @@ from lifeos.modules.room.store import Subject
 
 log = logging.getLogger("lifeos.applications.circle")
 
-STRATEGY_FILE = "Strategy.md"
-STRATEGY_DATA = "strategy.json"
 RETRIES = 2  # an agent corrects its own failed fixed checks this often before handing over
 ACCEPTED = "accepted"
+SEQUENCE = (*AGENTS, READER)  # who works in one pass; the manager decides after it
+FIXED = [2, 0, 0]  # the measure of a round that failed the fixed checks: worse than any judged
+# stands in while only the CV exists, so the CV can be rendered on its own
 PLACEHOLDER = Letter(recipient=["-"], subject="-", salutation="-", paragraphs=["-"])
+
+Todo = list[dict[str, str]]  # what an agent has to fix: {"document": cv|letter|both, "text"}
+
+
+def _document(problem: str) -> str:
+    """The document a problem of the fixed checks is about."""
+    if problem.startswith("comment "):  # a comment of the owner that was not applied
+        return "both"
+    return "letter" if problem.startswith(("cover letter", "letter:")) else "cv"
+
+
+def _texts(todo: Todo, *documents: str) -> list[str]:
+    return [t["text"] for t in todo if not documents or t.get("document") in documents]
 
 
 class Circle:
@@ -115,7 +132,8 @@ class Circle:
         raw = ctx.agent.raw
         options: dict[str, Any] = raw.get("circle") or {}
         self.effort: dict[str, str] = {
-            "research": "medium", "strategy": "high", "write": "high", "manager": "high",
+            "research": "medium", "write": "high", "editor": "high", "reader": "high",
+            "manager": "high",
         } | (raw.get("effort") or {})  # fmt: skip
         self.names: dict[str, str] = w.DEFAULT_FILES | (raw.get("files") or {})
         self.max_searches = int(raw.get("max_searches", 5))
@@ -146,6 +164,9 @@ class Circle:
         self.master_raw = w.read_text(ctx, MASTER_FILE)
         self.master_text = self.master_raw
         self.master_data: dict[str, Any] = yaml.safe_load(self.master_raw) or {}
+        # the owner's sent applications: what every agent that writes or judges learns from
+        self.examples = w.examples(ctx)
+        self.example_cvs = w.examples(ctx, EXAMPLE_CVS_DIR)
 
         feedback = ctx.owner_feedback()
         self.plain = len(feedback)  # comments on the ticket; review-page comments follow
@@ -172,9 +193,11 @@ class Circle:
         self.fit = w.fit_assessment(ctx)
         self.name = self.folder.rsplit("/", 1)[-1]
 
-        self.strategy: Strategy | None = None
-        self.cv: w.CvPart | None = None
-        self.letter: CircleLetter | None = None
+        self.cv: w.CvPart | None = None  # the writer's CV
+        self.letter: WriterLetter | None = None  # the writer's letter
+        self.edit: Edit | None = None  # the editor's last edit
+        self.edited: Draft | None = None  # the draft after the editor: what is judged and sent
+        self.reading: Reading | None = None
         self.rendered: Rendered | None = None
         self.state: dict[str, Any] = {}
         self.run_no = 0
@@ -183,7 +206,7 @@ class Circle:
     # -- model access and bookkeeping -----------------------------------------------------------
 
     def _llm(self, step: str) -> Llm:
-        fallbacks = {"strategy": "write", "cv": "write", "letter": "write",
+        fallbacks = {"cv": "write", "letter": "write", "editor": "write", "reader": "review",
                      "manager": "review", "brief": "manager"}  # fmt: skip
         model = self.models.get(step) or self.models.get(fallbacks.get(step, ""))
         if not model and step == "brief":
@@ -230,17 +253,26 @@ class Circle:
         return out
 
     def _save(self) -> None:
-        self.state["strategy"] = self.strategy.model_dump() if self.strategy else None
         self.state["cv"] = self.cv.model_dump() if self.cv else None
         self.state["letter"] = self.letter.model_dump() if self.letter else None
+        self.state["edit"] = self.edit.model_dump() if self.edit else None
+        self.state["edited"] = self.edited.model_dump() if self.edited else None
+        self.state["reading"] = self.reading.model_dump() if self.reading else None
         self.state["updates"] = [u.model_dump() for u in self.updates]
         self.room.store.update_run(self.run_no, {"state": self.state}, self.cost_eur)
 
-    def _doc(self, agent: str, text: str, suffix: str = "md") -> dict[str, Any]:
+    def _load(self, data: dict[str, Any]) -> None:
+        self.cv = w.CvPart.model_validate(data["cv"]) if data.get("cv") else None
+        self.letter = WriterLetter.model_validate(data["letter"]) if data.get("letter") else None
+        self.edit = Edit.model_validate(data["edit"]) if data.get("edit") else None
+        self.edited = Draft.model_validate(data["edited"]) if data.get("edited") else None
+        self.reading = Reading.model_validate(data["reading"]) if data.get("reading") else None
+
+    def _doc(self, agent: str, text: str, part: str = "") -> dict[str, Any]:
         """Store what an agent wrote in this step; the reference its contract carries."""
-        rel = (
-            f"applications/{self.name}/runs/{self.run_no}/{self.state['step']:02d}-{agent}.{suffix}"
-        )
+        suffix = f"-{part}" if part else ""
+        rel = (f"applications/{self.name}/runs/{self.run_no}/"
+               f"{self.state['step']:02d}-{agent}{suffix}.md")  # fmt: skip
         write_atomic(self.files.resolve(rel), text)
         return ref(rel, "files", self.files.root)
 
@@ -280,8 +312,8 @@ class Circle:
         brief = cast(Brief, self._parse("brief", MANAGER, BRIEF_SYSTEM, self.owner, Brief))
         assign = {str(a.number): a.agent for a in brief.assignments if a.number in self.numbered}
         why = {a.number: a.why for a in brief.assignments}
-        for number in self.numbered:  # a comment the routing forgot goes to the letter
-            assign.setdefault(str(number), LETTER)
+        for number in self.numbered:  # a comment the routing forgot goes to the writer
+            assign.setdefault(str(number), WRITER)
         self.state["assign"] = assign
         self.state["why"] = {str(n): why.get(n, "") for n in self.numbered}
         self._event("step_done", MANAGER, status="green", what="comments routed")
@@ -319,12 +351,12 @@ class Circle:
         old: dict[str, Any] = (last.data.get("state") or {}) if last else {}
         same = bool(old) and old.get("order") == self._order_key()
         broken = last is not None and last.outcome in ("running", "error")
-        if last is not None and broken and same and not last.data.get("fresh"):
+        # a run of the earlier circle (strategy, CV, letter) is not continued: it starts anew
+        current = old.get("ring") == list(AGENTS)
+        if last is not None and broken and same and current and not last.data.get("fresh"):
             self.run_no, self.state = last.number, old
             store.reopen_run(last.number)
-            self.strategy = Strategy.model_validate(old["strategy"]) if old["strategy"] else None
-            self.cv = w.CvPart.model_validate(old["cv"]) if old["cv"] else None
-            self.letter = CircleLetter.model_validate(old["letter"]) if old["letter"] else None
+            self._load(old)
             self._absorb([MasterUpdate.model_validate(u) for u in old["updates"]])
             waiting = self.state["queue"][0] if self.state["queue"] else MANAGER
             self._event("run_resumed", waiting, at=waiting)
@@ -335,11 +367,13 @@ class Circle:
             store.end_run(last.number, self.room.now(), "superseded", "a new run began",
                           last.cost_eur)  # fmt: skip
         self.state = {
-            "order": self._order_key(), "assign": {}, "why": {}, "round": 1, "step": 0,
-            "queue": [], "todo": {}, "taken": {}, "problems": {}, "verdicts": [],
-            "measure": None, "best": None, "revision": bool(self.previous and self.numbered),
+            "ring": list(AGENTS), "order": self._order_key(), "assign": {}, "why": {},
+            "round": 1, "step": 0, "queue": [], "todo": {}, "taken": {}, "problems": {},
+            "verdicts": [], "measure": None, "best": None, "fresh_writer": False,
+            "revision": bool(self.previous and self.numbered),
             "spent": {"usd": 0.0, "list_usd": 0.0, "tokens": 0, "searches": 0},
-            "strategy": None, "cv": None, "letter": None, "updates": [],
+            "cv": None, "letter": None, "edit": None, "edited": None, "reading": None,
+            "updates": [],
         }  # fmt: skip
         self.run_no = store.start_run(CIRCLE, self.ticket, self.room.now(), {}).number
         self._event("run_started", comments=len(self.numbered),
@@ -348,7 +382,7 @@ class Circle:
         if self.numbered:
             self._brief()
         start = self._start()
-        self.state["queue"] = clockwise(start)
+        self.state["queue"] = [*clockwise(start), READER]
         self._take_over(start)
         decision = f"order taken: {AGENT_LABELS[start]} begins"
         self._manager_contract(decision, GREEN, comments=self._comment_rows())
@@ -361,19 +395,10 @@ class Circle:
         if not self.state["revision"]:
             return RESEARCH
         assigned = set(cast("dict[str, str]", self.state["assign"]).values())
-        start = next((a for a in AGENTS if a in assigned), LETTER)
+        start = next((a for a in AGENTS if a in assigned), WRITER)
         if start != RESEARCH and not w.read_text(self.ctx, self.research_rel):
             return RESEARCH
-        if start in (CV, LETTER) and self._stored_strategy() is None:
-            return STRATEGY
         return start
-
-    def _stored_strategy(self) -> Strategy | None:
-        text = w.read_text(self.ctx, f"{self.folder}/{STRATEGY_DATA}")
-        try:
-            return Strategy.model_validate_json(text) if text else None
-        except ValueError:
-            return None
 
     def _take_over(self, start: str) -> None:
         """What the agents before ``start`` wrote in an earlier run stays: load it and say so
@@ -383,21 +408,19 @@ class Circle:
         if RESEARCH in before:
             fields = {"notes": ref(self.research_rel, "vault", self.ctx.vault.root)}
             self._put(RESEARCH, fields, [], note=note)
-        if STRATEGY in before:
-            self.strategy = self._stored_strategy()
-            if self.strategy is not None:
-                self._put(STRATEGY, self._strategy_fields(
-                    ref(f"{self.folder}/{STRATEGY_FILE}", "vault", self.ctx.vault.root)
-                ), [], note=note)  # fmt: skip
-        if CV in before and self.previous:
+        if WRITER in before:
             draft = Draft.model_validate_json(self.previous)
-            self.cv = w.CvPart(language=draft.language, cv=draft.cv,
-                               notes=w.Notes(decisions=[], uncertain=[], please_check=[]),
-                               feedback=[])  # fmt: skip
-            fields = self._cv_fields(
-                ref(f"{self.folder}/{self.names['cv_text']}", "vault", self.ctx.vault.root), None
+            empty = w.Notes(decisions=[], uncertain=[], please_check=[])
+            self.cv = w.CvPart(language=draft.language, cv=draft.cv, notes=empty, feedback=[])
+            self.letter = WriterLetter(letter=draft.letter, notes=empty, feedback=[], plan="")
+            self.state["fresh_writer"] = True  # the editor starts from this draft
+            vault = self.ctx.vault.root
+            fields = self._writer_fields(
+                ref(f"{self.folder}/{self.names['cv_text']}", "vault", vault),
+                ref(f"{self.folder}/{self.names['letter_text']}", "vault", vault),
+                self._pages_of(self._writer_draft()),
             )
-            self._put(CV, fields, [], note=note)
+            self._put(WRITER, fields, [], note=note)
 
     # -- contracts ------------------------------------------------------------------------------
 
@@ -454,13 +477,14 @@ class Circle:
         return {"rules": w.RULES, "agent": self.body, "guide": self.guide,
                 "master": self.master_text}  # fmt: skip
 
-    def _base(self, *, draft: bool = True) -> list[str]:
-        """What every writing agent sees: ticket, posting, research, and the owner's order."""
+    def _base(self) -> list[str]:
+        """What the writer sees: ticket, posting, research, and the owner's order. The
+        previous draft only in a revision: a new run without comments writes afresh."""
         parts = [w.tag("ticket", self.ctx.ticket.body), w.tag("posting", self.posting),
                  w.tag("research", w.read_text(self.ctx, self.research_rel))]  # fmt: skip
         if self.fit:
             parts.append(w.tag("fit_assessment", self.fit))
-        if draft and self.previous:
+        if self.state["revision"]:
             parts.append(w.tag("previous_draft", self.previous))
         if self.owner:
             parts.append(self.owner)
@@ -474,18 +498,46 @@ class Circle:
                 f"{who} found these problems in <current_draft>; fix them there and keep "
                 "everything else:\n" + "\n".join(f"- {p}" for p in todo)]  # fmt: skip
 
-    # -- the four agents --------------------------------------------------------------------------
+    # -- drafts and pages -------------------------------------------------------------------------
 
-    def _research(self, todo: list[str]) -> tuple[dict[str, Any], list[str]]:
+    def _writer_draft(self) -> Draft:
+        part, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
+        return Draft(language=part.language, cv=part.cv, letter=letter.letter)
+
+    def _render(self, draft: Draft, images: bool = False) -> tuple[Rendered | None, list[str]]:
+        try:
+            resolve_cv(draft.cv, self.profile.master, draft.language)
+            return render(draft, self.profile, date.today(), images=images), []
+        except (DraftError, RenderError) as exc:
+            return None, [part for part in str(exc).split("; ") if part]
+
+    def _pages_of(self, draft: Draft) -> dict[str, int] | None:
+        rendered, _ = self._render(draft)
+        return dict(rendered.pages) if rendered else None
+
+    def _cv_text(self, draft: Draft) -> str:
+        try:
+            return cv_markdown(resolve_cv(draft.cv, self.profile.master, draft.language))
+        except DraftError:  # the checks report it; readers still see the choice
+            return draft.cv.model_dump_json(indent=1)
+
+    @staticmethod
+    def _letter_text(draft: Draft) -> str:
+        return letter_markdown(draft)
+
+    # -- the agents -------------------------------------------------------------------------------
+
+    def _research(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
         existing = w.read_text(self.ctx, self.research_rel)
-        if existing and (self.previous or todo or self.state["round"] > 1):
+        found = _texts(todo)
+        if existing and (self.previous or found or self.state["round"] > 1):
             system = w.RESEARCH_UPDATE_SYSTEM.format(searches=self.max_searches)
             parts = [w.tag("posting", self.posting), w.tag("research", existing), self.owner,
                      self._mine_line(RESEARCH)]  # fmt: skip
-            if todo:
+            if found:
                 system += ("\n<manager_findings> lists what the manager of this application "
                            "found missing in the notes: close these gaps first.")  # fmt: skip
-                parts.append(w.tag("manager_findings", "\n".join(f"- {t}" for t in todo)))
+                parts.append(w.tag("manager_findings", "\n".join(f"- {t}" for t in found)))
             prompt = "\n\n".join(p for p in parts if p)
         else:
             system = w.RESEARCH_SYSTEM.format(searches=self.max_searches)
@@ -514,97 +566,120 @@ class Circle:
     def _short(self, number: int) -> str:
         return " ".join(self.numbered[number].split("\n", 1)[-1].split())[:80]
 
-    def _strategy_fields(self, document: dict[str, Any]) -> dict[str, Any]:
-        strategy = cast(Strategy, self.strategy)
-        return {
-            "document": document,
-            "requirements": [
-                {
-                    "rank": r.rank,
-                    "text": r.text,
-                    "evidence": r.evidence,
-                    "gap": r.gap,
-                    "in_letter": r.in_letter,
-                }
-                for r in sorted(strategy.requirements, key=lambda r: r.rank)
-            ],  # fmt: skip
-            "gaps": [
-                {"rank": r.rank, "handling": r.handling} for r in strategy.requirements if r.gap
-            ],  # fmt: skip
-        }
+    def _tasks(self) -> tuple[str, str]:
+        """What the writer's two calls are asked to do: write, follow a briefing, or revise."""
+        if self.state["revision"]:
+            return (
+                "Revise the CV of the previous draft: apply every comment of the owner that is "
+                "yours, put the facts the comments state into master_updates, and leave "
+                "everything nobody commented on as it is.",
+                "Revise the cover letter of the previous draft: apply every comment of the "
+                "owner that is yours and leave everything nobody commented on as it is (unless "
+                "a comment asks to rewrite the letter).",
+            )
+        if self.owner:
+            return (
+                "Write the CV for this application. The owner's comments are the briefing for "
+                "it: follow those that are yours, and put the facts the comments state into "
+                "master_updates.",
+                "Write the cover letter for this application. The owner's comments are the "
+                "briefing for it: follow those that are yours.",
+            )
+        return ("Write the CV for this application.",
+                "Write the cover letter for this application.")  # fmt: skip
 
-    def _strategy(self, todo: list[str]) -> tuple[dict[str, Any], list[str]]:
-        system = STRATEGY_SYSTEM.format(**self._common())
-        task = ("Set the strategy for this application." if not self.state["revision"] else
-                "Revise the strategy for this application as the owner's comments ask; keep "
-                "what nobody commented on.")  # fmt: skip
-        parts = self._base(draft=False)
-        stored = self.strategy or self._stored_strategy()
-        if stored is not None and self.state["revision"] and not todo:
-            parts.append(w.tag("previous_strategy", stored.model_dump_json(indent=1)))
-        current = self.strategy.model_dump_json(indent=1) if self.strategy else ""
+    def _write_cv(self, todo: list[str]) -> tuple[int | None, list[str]]:
+        task, _ = self._tasks()
+        mine = self._mine_line(WRITER)
+        if mine:
+            mine += " Facts about the owner in any comment still go into master_updates."
+        system = w.CV_SYSTEM.format(**self._common(), example_cvs=self.example_cvs)
+        current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
+        pages: int | None = None
         problems: list[str] = []
         for attempt in range(RETRIES + 1):
             extra = self._rework(current, todo) if current else []
-            prompt = "\n\n".join([*parts, self._mine_line(STRATEGY), task, *extra])
-            self.strategy = cast(Strategy, self._parse("strategy", STRATEGY, system, prompt,
-                                                       Strategy))  # fmt: skip
-            problems = check_strategy(self.strategy, self.profile.master)
+            prompt = "\n\n".join(p for p in [*self._base(), mine, task, *extra] if p)
+            self.cv = cast(w.CvPart, self._parse("cv", WRITER, system, prompt, w.CvPart))
+            self._absorb(self.cv.master_updates)
+            letter = self.letter.letter if self.letter else PLACEHOLDER
+            rendered, found = self._render(Draft(language=self.cv.language, cv=self.cv.cv,
+                                                 letter=letter))  # fmt: skip
+            pages = rendered.pages.get("cv") if rendered else None
+            problems = [p for p in found if _document(p) == "cv"]
             if not problems:
                 break
-            self._event("retry", STRATEGY, attempt=attempt + 1, problems=problems)
-            current, todo = self.strategy.model_dump_json(indent=1), problems
-        strategy = cast(Strategy, self.strategy)
-        text = strategy_markdown(strategy)
-        write_atomic(self.ctx.vault.resolve(f"{self.folder}/{STRATEGY_FILE}"), text)
-        write_atomic(self.ctx.vault.resolve(f"{self.folder}/{STRATEGY_DATA}"),
-                     strategy.model_dump_json(indent=1) + "\n")  # fmt: skip
-        fields = self._strategy_fields(self._doc(STRATEGY, text))
-        fields["comments"] = self._taken(STRATEGY, strategy.feedback)
+            self._event("retry", WRITER, attempt=attempt + 1, document="cv", problems=problems)
+            current, todo = self.cv.model_dump_json(indent=1), problems
+        return pages, problems
+
+    def _write_letter(self, todo: list[str]) -> list[str]:
+        part = cast(w.CvPart, self.cv)
+        language = {"de": "German", "en": "English"}[part.language]
+        _, task = self._tasks()
+        system = w.LETTER_SYSTEM.format(**self._common(), examples=self.examples)
+        cv = self._cv_text(Draft(language=part.language, cv=part.cv, letter=PLACEHOLDER))
+        words = (f"The paragraphs of the letter together have {self.words[0]} to {self.words[1]} "
+                 "words. `plan` is the thread you follow: decide it before you write.")  # fmt: skip
+        current = self.letter.letter.model_dump_json(indent=1) if self.letter and todo else ""
+        problems: list[str] = []
+        for attempt in range(RETRIES + 1):
+            extra = self._rework(current, todo) if current else []
+            pieces = [*self._base(), w.tag("cv", cv), self._mine_line(WRITER),
+                      f"{task} Write it in {language}. {words}", *extra]  # fmt: skip
+            prompt = "\n\n".join(p for p in pieces if p)
+            self.letter = cast(WriterLetter, self._parse("letter", WRITER, system, prompt,
+                                                         WriterLetter))  # fmt: skip
+            _, found = self._render(self._writer_draft())
+            problems = [p for p in found if _document(p) == "letter"]
+            problems += check_words(self.letter.letter, self.words)
+            if not problems:
+                break
+            self._event("retry", WRITER, attempt=attempt + 1, document="letter",
+                        problems=problems)  # fmt: skip
+            current, todo = self.letter.letter.model_dump_json(indent=1), problems
+        return problems
+
+    def _writer(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
+        """The CV, then the cover letter that builds on it. Reworked, only the document the
+        manager's fixes name is written again."""
+        rework = bool(todo) and self.cv is not None and self.letter is not None
+        cv_todo, letter_todo = _texts(todo, "cv", "both"), _texts(todo, "letter", "both")
+        problems: list[str] = []
+        if not rework or cv_todo:
+            _, problems = self._write_cv(cv_todo if rework else [])
+        if not rework or letter_todo or self.letter is None:
+            problems += self._write_letter(letter_todo if rework else [])
+        self.state["fresh_writer"] = True
+        draft = self._writer_draft()
+        rendered, found = self._render(draft)
+        problems = sorted(set(problems) | set(found))
+        fields = self._writer_fields(self._doc(WRITER, self._cv_text(draft), "cv"),
+                                     self._doc(WRITER, self._letter_text(draft), "letter"),
+                                     dict(rendered.pages) if rendered else None)  # fmt: skip
+        fields["comments"] = self._taken(WRITER, self._writer_feedback())
         return fields, problems
 
-    def _strategy_tag(self) -> str:
-        return w.tag("strategy", cast(Strategy, self.strategy).model_dump_json(
-            indent=1, exclude={"notes", "feedback"}))  # fmt: skip
+    def _writer_feedback(self) -> list[w.FeedbackItem]:
+        """How the writer read its comments: the letter call answers for what both did."""
+        cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
+        return w.combine(cv, letter).feedback
 
-    def _cv_text(self) -> str:
-        part = cast(w.CvPart, self.cv)
-        try:
-            return cv_markdown(resolve_cv(part.cv, self.profile.master, part.language))
-        except DraftError:  # the checks report it; readers still see the choice
-            return part.cv.model_dump_json(indent=1)
-
-    def _pages(self, which: str) -> tuple[int | None, list[str]]:
-        """Render what there is and return the pages of ``which`` (``cv`` or ``letter``) with
-        the problems that belong to it."""
-        part = cast(w.CvPart, self.cv)
-        draft = Draft(language=part.language, cv=part.cv,
-                      letter=self.letter.letter if self.letter else PLACEHOLDER)  # fmt: skip
-        try:
-            resolve_cv(draft.cv, self.profile.master, draft.language)
-            self.rendered = render(draft, self.profile, date.today())
-            return self.rendered.pages.get(which), []
-        except (DraftError, RenderError) as exc:
-            self.rendered = None
-            cv_problems, letter_problems = w.split_problems([str(exc)])
-            return None, cv_problems if which == CV else letter_problems
-
-    def _cv_fields(self, document: dict[str, Any], pages: int | None) -> dict[str, Any]:
-        part = cast(w.CvPart, self.cv)
+    def _writer_fields(self, cv: dict[str, Any], letter: dict[str, Any],
+                       pages: dict[str, int] | None) -> dict[str, Any]:  # fmt: skip
+        part, written = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
         entries = [*part.cv.positions, *part.cv.education]
-        wanted = (
-            [e for r in self.strategy.requirements for e in r.evidence] if self.strategy else []
-        )
-        missing = missing_evidence(self.strategy, part.cv) if self.strategy else []
         return {
-            "document": document,
+            "cv": cv,
+            "letter": letter,
+            "plan": written.plan,
             "pages": pages,
+            "words": count_words(written.letter),
             "entries": {
                 "positions": len(part.cv.positions),
                 "education": len(part.cv.education),
                 "points": sum(len(e.bullets) for e in entries),
-            },  # fmt: skip
-            "evidence": {"shown": len(set(wanted)) - len(missing), "missing": missing},
+            },
             # facts from the owner's comments for the master CV: taken, or refused with the reason
             "master_updates": {
                 "done": list(self.applied.done),
@@ -612,102 +687,121 @@ class Circle:
             },
         }
 
-    def _cv(self, todo: list[str]) -> tuple[dict[str, Any], list[str]]:
-        revision = bool(self.state["revision"])
-        if revision:
-            task = ("Revise the CV of the previous draft: apply every comment of the owner "
-                    "that is yours, put the facts the comments state into master_updates, and "
-                    "leave everything nobody commented on as it is.")  # fmt: skip
-        elif self.owner:
-            task = ("Write the CV for this application. The owner's comments are the briefing "
-                    "for it: follow those that are yours, and put the facts the comments "
-                    "state into master_updates.")  # fmt: skip
-        else:
-            task = "Write the CV for this application."
-        mine = self._mine_line(CV)
-        if mine:
-            mine += " Facts about the owner in any comment still go into master_updates."
-        current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
-        problems: list[str] = []
-        pages: int | None = None
-        cvs = w.examples(self.ctx, EXAMPLE_CVS_DIR)
-        for attempt in range(RETRIES + 1):
-            system = w.CV_SYSTEM.format(**self._common(), example_cvs=cvs)
-            extra = self._rework(current, todo) if current else []
-            prompt = "\n\n".join(p for p in [*self._base(), self._strategy_tag(), CV_STRATEGY,
-                                             mine, task, *extra] if p)  # fmt: skip
-            self.cv = cast(w.CvPart, self._parse("cv", CV, system, prompt, w.CvPart))
-            self._absorb(self.cv.master_updates)
-            pages, problems = self._pages(CV)
-            problems = problems + check_cv(cast(Strategy, self.strategy), self.cv.cv)
-            if not problems:
-                break
-            self._event("retry", CV, attempt=attempt + 1, problems=problems)
-            current, todo = self.cv.model_dump_json(indent=1), problems
-        fields = self._cv_fields(self._doc(CV, self._cv_text()), pages)
-        fields["comments"] = self._taken(CV, cast(w.CvPart, self.cv).feedback)
-        return fields, problems
-
-    def _letter(self, todo: list[str]) -> tuple[dict[str, Any], list[str]]:
-        part = cast(w.CvPart, self.cv)
-        language = {"de": "German", "en": "English"}[part.language]
+    def _editor(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
+        """The language of both documents; what is said stays as the writer left it. After a
+        new draft of the writer the editor starts from it, otherwise from its own last edit."""
+        fresh = bool(self.state["fresh_writer"]) or self.edited is None
+        source = self._writer_draft() if fresh else cast(Draft, self.edited)
+        system = EDITOR_SYSTEM.format(rules=w.RULES, guide=self.guide, examples=self.examples,
+                                      low=self.words[0], high=self.words[1])  # fmt: skip
+        entries = [*source.cv.positions, *source.cv.education]
+        points = [{"base": b.base, "text": b.text} for e in entries for b in e.bullets]
+        editable = json.dumps({"headline": source.cv.headline, "profile": source.cv.profile,
+                               "points": points}, ensure_ascii=False, indent=1)  # fmt: skip
+        numbered = "\n\n".join(f"[{i}] {p}" for i, p in enumerate(source.letter.paragraphs, 1))
+        parts = [w.tag("posting", self.posting), self.owner, self._mine_line(EDITOR)]
         if self.state["revision"]:
-            task = ("Revise the cover letter of the previous draft: apply every comment of the "
-                    "owner that is yours and leave everything nobody commented on as it is "
-                    "(unless a comment asks to rewrite the letter).")  # fmt: skip
-        elif self.owner:
-            task = ("Write the cover letter for this application. The owner's comments are "
-                    "the briefing for it: follow those that are yours.")  # fmt: skip
-        else:
-            task = "Write the cover letter for this application."
-        system = w.LETTER_SYSTEM.format(**self._common(), examples=w.examples(self.ctx))
-        follow = LETTER_STRATEGY.format(low=self.words[0], high=self.words[1])
-        current = self.letter.letter.model_dump_json(indent=1) if self.letter and todo else ""
+            parts.append(w.tag("previous_draft", self.previous))
+        parts += [w.tag("cv", self._cv_text(source)), w.tag("cv_text", editable),
+                  w.tag("letter", f"{source.letter.subject}\n\n{numbered}"),
+                  "Edit the language of the letter and of the CV (<cv_text> holds what you may "
+                  "change in the CV, with the `base` ids of its points)."]  # fmt: skip
+        found = _texts(todo)
+        current = ""
         problems: list[str] = []
-        pages: int | None = None
         for attempt in range(RETRIES + 1):
-            extra = self._rework(current, todo) if current else []
-            pieces = [*self._base(), self._strategy_tag(), w.tag("cv", self._cv_text()), follow,
-                      self._mine_line(LETTER), f"{task} Write it in {language}.",
-                      *extra]  # fmt: skip
-            prompt = "\n\n".join(p for p in pieces if p)
-            self.letter = cast(CircleLetter, self._parse("letter", LETTER, system, prompt,
-                                                         CircleLetter))  # fmt: skip
-            pages, problems = self._pages(LETTER)
-            problems = (problems + check_words(self.letter.letter, self.words)
-                        + check_coverage(cast(Strategy, self.strategy), self.letter))  # fmt: skip
+            extra = self._rework(current, found) if current else (
+                ["The circle's manager asks for these changes:\n"
+                 + "\n".join(f"- {t}" for t in found)] if found else []
+            )  # fmt: skip
+            prompt = "\n\n".join(p for p in [*parts, *extra] if p)
+            self.edit = cast(Edit, self._parse("editor", EDITOR, system, prompt, Edit))
+            self.edited, problems = apply_edit(source, self.edit)
+            _, rendering = self._render(self.edited)
+            problems += rendering + check_words(self.edited.letter, self.words)
             if not problems:
                 break
-            self._event("retry", LETTER, attempt=attempt + 1, problems=problems)
-            current, todo = self.letter.letter.model_dump_json(indent=1), problems
-        written = cast(CircleLetter, self.letter)
-        draft = Draft(language=part.language, cv=part.cv, letter=written.letter)
+            self._event("retry", EDITOR, attempt=attempt + 1, problems=problems)
+            current, found = self.edit.model_dump_json(indent=1, exclude={"notes"}), problems
+        self.state["fresh_writer"] = False
+        edited, edit = cast(Draft, self.edited), cast(Edit, self.edit)
+        rendered, _ = self._render(edited)
         fields: dict[str, Any] = {
-            "document": self._doc(LETTER, letter_markdown(draft)),
-            "words": count_words(written.letter),
-            "pages": pages,
-            "coverage": [c.model_dump() for c in written.coverage],
-            "comments": self._taken(LETTER, written.feedback),
+            "cv": self._doc(EDITOR, self._cv_text(edited), "cv"),
+            "letter": self._doc(EDITOR, self._letter_text(edited), "letter"),
+            "changes": self._doc(EDITOR, changes_markdown(edit), "changes"),
+            "changed": len(edit.changes),
+            "pages": dict(rendered.pages) if rendered else None,
+            "words": count_words(edited.letter),
+            "comments": self._taken(EDITOR, edit.feedback),
         }
         return fields, problems
 
+    def _reader(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
+        """The application as the person who hires for the role reads it: posting, what the
+        company knows about itself, both documents as text and as rendered pages."""
+        del todo  # the reader is never sent back: it reads what there is
+        draft = self.edited or (self._writer_draft() if self.cv and self.letter else None)
+        rendered, problems = self._render(draft, images=True) if draft else (None, ["no draft"])
+        if draft is None or rendered is None:
+            self.reading = None
+            return {}, [f"nothing to read: {'; '.join(problems)}"]
+        prompt = "\n\n".join([
+            w.tag("posting", self.posting),
+            w.tag("research", w.read_text(self.ctx, self.research_rel)),
+            w.tag("letter", self._letter_text(draft)),
+            w.tag("cv", self._cv_text(draft)),
+            "Read this application.",
+        ])  # fmt: skip
+        images = rendered.images.get("letter", []) + rendered.images.get("cv", [])
+        self.reading = cast(Reading, self._parse("reader", READER, READER_SYSTEM, prompt,
+                                                 Reading, images))  # fmt: skip
+        reading = self.reading
+        fields = {
+            "judgement": self._doc(READER, reading_markdown(reading)),
+            "invite": reading.invite,
+            "impression": reading.impression,
+            "weak": [
+                {"n": i, "kind": p.kind, "where": p.where, "problem": p.problem}
+                for i, p in enumerate(reading.weak, 1)
+            ],  # fmt: skip
+        }
+        return fields, []
+
+    def _open_problems(self) -> dict[str, list[str]]:
+        """What the fixed checks found in this pass, and comments their agent did not apply:
+        the manager sends them back without judging, and the reader does not read."""
+        problems: dict[str, list[str]] = {
+            a: list(p) for a, p in cast("dict[str, list[str]]", self.state["problems"]).items()
+            if p and a in AGENTS
+        }  # fmt: skip
+        for agent, missed in self._unapplied().items():
+            problems[agent] = [*problems.get(agent, []), *missed]
+        return problems
+
     def _agent(self, agent: str) -> None:
-        todo = list(cast("dict[str, list[str]]", self.state["todo"]).get(agent, []))
+        todo: Todo = list(cast("dict[str, Todo]", self.state["todo"]).get(agent, []))
         self._event("step_started", agent, round=self.state["round"], rework=bool(todo))
-        index = AGENTS.index(agent)
+        if agent == READER and self._open_problems():
+            self.reading = None
+            self._again(READER, grey=True, note="not read: the fixed checks failed first")
+            self._event("step_done", agent, status="grey", problems=[])
+            self.ctx.step(f"circle step {self.state['step']}: Reader skipped (fixed checks)")
+            return
+        index = SEQUENCE.index(agent)
         if index:  # the receiver takes its predecessor's work over
-            self._again(AGENTS[index - 1],
+            self._again(SEQUENCE[index - 1],
                         read=Check(GREEN, f"taken over by {AGENT_LABELS[agent]}"))  # fmt: skip
         before = self.room.store.current(agent, self.ticket, self.run_no)
-        work = {RESEARCH: self._research, STRATEGY: self._strategy, CV: self._cv,
-                LETTER: self._letter}[agent]  # fmt: skip
+        work = {RESEARCH: self._research, WRITER: self._writer, EDITOR: self._editor,
+                READER: self._reader}[agent]  # fmt: skip
         fields, problems = work(todo)
         self._put(agent, fields, problems)
         cast("dict[str, list[str]]", self.state["problems"])[agent] = problems
-        cast("dict[str, list[str]]", self.state["todo"]).pop(agent, None)
+        cast("dict[str, Todo]", self.state["todo"]).pop(agent, None)
         if before is not None:  # its work changed: what the later agents built on it is void
             queue: list[str] = self.state["queue"]
-            for later in AGENTS[index + 1 :]:
+            for later in SEQUENCE[index + 1 :]:
                 if later in queue:
                     self._again(later, grey=True, note=f"invalid since step {self.state['step']}")
         status = "red" if problems else "green"
@@ -736,40 +830,42 @@ class Circle:
         """Comments their agent did not apply: a fixed check, no model needed."""
         out: dict[str, list[str]] = {}
         for row in self._comment_rows():
-            agent = cast("dict[str, str]", self.state["assign"]).get(str(row["n"]), LETTER)
+            agent = cast("dict[str, str]", self.state["assign"]).get(str(row["n"]), WRITER)
             raw = self.numbered[row["n"]].split("\n", 1)[-1].lstrip()
             if not row["applied"] and not raw.startswith("KI:"):
                 out.setdefault(agent, []).append(f"comment {row['n']} of the owner was not applied")
         return out
 
     def _judge(self) -> Verdict | None:
-        """The manager's judgement, or None when fixed checks fail (they come first)."""
-        part, letter = cast(w.CvPart, self.cv), cast(CircleLetter, self.letter)
-        output = w.combine(part, letter)
-        rendered, problems = w.validate(output, self.profile)
+        """The manager's judgement, or None when the draft cannot be rendered."""
+        draft = cast(Draft, self.edited)
+        rendered, problems = self._render(draft, images=True)
         if rendered is None:
-            cv_problems, letter_problems = w.split_problems(problems)
             stored: dict[str, list[str]] = self.state["problems"]
-            stored[CV] = [*stored.get(CV, []), *cv_problems]
-            stored[LETTER] = [*stored.get(LETTER, []), *letter_problems]
+            stored[WRITER] = [*stored.get(WRITER, []), *problems]
             return None
         rubrics, self._rubric_refs = self._rubrics()
         system = MANAGER_SYSTEM.format(**self._common(), rubrics=rubrics,
+                                       examples=self.examples, example_cvs=self.example_cvs,
                                        round=self.state["round"], rounds=self.rounds)  # fmt: skip
         rows = "\n".join(f"- comment {r['n']}: {r['agent']}, "
                          f"{'applied' if r['applied'] else 'not applied'}"
                          for r in self._comment_rows())  # fmt: skip
-        draft = Draft(language=part.language, cv=part.cv, letter=letter.letter)
         verdicts: list[dict[str, Any]] = self.state["verdicts"]
+        letter = cast(WriterLetter, self.letter)
+        edit = cast(Edit, self.edit)
+        notes = [*letter.notes.decisions, *edit.notes.decisions]
         parts = [
             w.tag("posting", self.posting),
             w.tag("research", w.read_text(self.ctx, self.research_rel)),
             self.owner,
             w.tag("comments", rows) if rows else "",
-            self._strategy_tag(),
-            w.tag("cv", self._cv_text()),
-            w.tag("letter", letter_markdown(draft)),
-            w.tag("coverage", json.dumps([c.model_dump() for c in letter.coverage])),
+            w.tag("plan", letter.plan) if letter.plan else "",
+            w.tag("notes", "\n".join(f"- {n}" for n in notes)) if notes else "",
+            w.tag("cv", self._cv_text(draft)),
+            w.tag("letter", self._letter_text(draft)),
+            w.tag("changes", changes_markdown(edit)),
+            w.tag("reader", reading_markdown(self.reading)) if self.reading else "",
             w.tag("previous_draft", self.previous) if self.state["revision"] else "",
             w.tag("previous_verdict", json.dumps(verdicts[-1], ensure_ascii=False, indent=1))
             if verdicts and verdicts[-1].get("assessments") else "",
@@ -779,34 +875,55 @@ class Circle:
         prompt = "\n\n".join(p for p in parts if p)
         return cast(Verdict, self._parse("manager", MANAGER, system, prompt, Verdict, images))
 
+    def _fallback(self, verdict: Verdict) -> tuple[str, Todo]:
+        """The manager said "none" although the goal is not met: where the work goes, by the
+        reader's points (language alone goes to the editor) and the claims not defensible."""
+        weak = self.reading.weak if self.reading else []
+        todo: Todo = [{"document": "both", "text": f"not defensible: {c}"}
+                      for c in verdict.not_defensible]  # fmt: skip
+        content = [p for p in weak if p.kind != "language"]
+        language = [p for p in weak if p.kind == "language"]
+        points = content or language
+        todo += [{"document": "letter" if p.where.lower().startswith(("letter", "anschreiben"))
+                  else "cv" if p.where.lower().startswith(("cv", "lebenslauf")) else "both",
+                  "text": f"the reader: {p.where}, „{p.quote}“: {p.problem}"}
+                 for p in points]  # fmt: skip
+        if not todo:  # nothing concrete named: the writer works on the whole
+            todo = [{"document": "both", "text": f"the reader would invite only {self._invite()} "
+                     f"of 5: {self.reading.why if self.reading else ''}"}]  # fmt: skip
+        start = EDITOR if not content and not verdict.not_defensible and language else WRITER
+        return start, todo
+
+    def _invite(self) -> int:
+        return self.reading.invite if self.reading else 0
+
     def _manage(self) -> str | None:
         """Judge the round and decide. Returns why the circle ends, or None when it goes on."""
         self._event("step_started", MANAGER, round=self.state["round"])
-        self._again(LETTER, read=Check(GREEN, f"taken over by {AGENT_LABELS[MANAGER]}"))
+        self._again(READER, read=Check(GREEN, f"taken over by {AGENT_LABELS[MANAGER]}"))
         self._rubric_refs = []
-        problems: dict[str, list[str]] = {
-            a: list(p) for a, p in cast("dict[str, list[str]]", self.state["problems"]).items() if p
-        }
-        for agent, missed in self._unapplied().items():
-            problems[agent] = [*problems.get(agent, []), *missed]
-        verdict = None if problems else self._judge()
+        problems = self._open_problems()
+        verdict = None if problems or self.edited is None else self._judge()
         if verdict is None and not problems:  # rendering failed inside the judgement
             found: dict[str, list[str]] = self.state["problems"]
-            problems = {a: list(p) for a, p in found.items() if p}
+            problems = {a: list(p) for a, p in found.items() if p and a in AGENTS}
+            if not problems:
+                problems = {WRITER: ["the draft could not be rendered"]}
 
-        todo: dict[str, list[str]] = {}
+        todo: dict[str, Todo] = {}
         scores: dict[str, Any] = {}
         failing: list[str] = []
-        keep: list[str] = []
         if verdict is None:
             failing = [a for a in AGENTS if problems.get(a)]
-            todo = {a: problems[a] for a in failing}
+            todo = {a: [{"document": _document(p), "text": p} for p in problems[a]]
+                    for a in failing}  # fmt: skip
             for agent in failing:
                 self._again(agent, read=Check(RED, f"Manager: {problems[agent][0]}"),
                             fields={"assessment": {"fixed_checks": problems[agent]}})  # fmt: skip
             start: str | None = failing[0]
             summary = "fixed checks failed: " + "; ".join(p for a in failing for p in problems[a])
-            measure = [len(failing), 0]
+            measure = list(FIXED)
+            goal: dict[str, Any] | None = None
         else:
             judged = {a.agent: a for a in verdict.assessments}
             for agent in AGENTS:
@@ -817,22 +934,31 @@ class Circle:
                 if not passed:
                     failing.append(agent)
                 if a.fixes or a.findings:
-                    todo[agent] = a.fixes or a.findings
+                    fixes = [f.model_dump() for f in a.fixes]
+                    todo[agent] = fixes or [{"document": "both", "text": f} for f in a.findings]
                 reason = "" if passed else (a.findings[0] if a.findings else f"score {a.score}")
                 self._again(agent,
                             read=Check(GREEN, f"Manager: score {a.score} of 5") if passed
                             else Check(RED, f"Manager: {reason}"),
                             fields={"assessment": {"score": a.score, "passed": passed,
-                                                   "findings": a.findings, "fixes": a.fixes,
+                                                   "findings": a.findings,
+                                                   "fixes": [f.model_dump() for f in a.fixes],
                                                    "round": self.state["round"]}})  # fmt: skip
+            self._judge_reader(verdict)
             wanted = [verdict.restart_from] if verdict.restart_from != "none" else []
             first = [a for a in AGENTS if a in (*wanted, *failing)]
             start = first[0] if first else None
-            keep = [a for a in verdict.keep if start and AGENTS.index(a) > AGENTS.index(start)
-                    and a not in failing]  # fmt: skip
+            met = verdict.defensible and verdict.quality >= GOOD and self._invite() >= GOOD
+            if start is None and not met:  # the goal decides, not the manager's "none" alone
+                start, extra = self._fallback(verdict)
+                todo[start] = [*todo.get(start, []), *extra]
+                failing = [*failing, start] if start not in failing else failing
             summary = verdict.summary
-            measure = [len(failing), -verdict.interview]
-            self._remember_best(verdict, len(failing))
+            measure = [0 if verdict.defensible else 1, -self._invite(), -verdict.quality]
+            self._remember_best(measure)
+            goal = {"invite": self._invite(), "quality": verdict.quality,
+                    "defensible": verdict.defensible, "not_defensible": verdict.not_defensible,
+                    "summary": verdict.summary}  # fmt: skip
         record: dict[str, Any] = {
             "round": self.state["round"],
             "step": self.state["step"],
@@ -841,12 +967,10 @@ class Circle:
             "summary": summary,
             "start": start,
             "todo": todo,
+            "interview": self._invite() if verdict else None,
         } | (verdict.model_dump() if verdict else {"fixed": problems})
         cast("list[dict[str, Any]]", self.state["verdicts"]).append(record)
 
-        goal = ({"interview": verdict.interview, "defensible": verdict.defensible,
-                 "not_defensible": verdict.not_defensible, "summary": verdict.summary}
-                if verdict else None)  # fmt: skip
         shown: dict[str, Any] = {
             "scores": scores or None,
             "goal": goal,
@@ -866,41 +990,49 @@ class Circle:
         elif previous is not None and measure >= previous:
             stop = "no improvement over the round before"
         if stop:
-            reason = f"stopped: {stop}; open at {', '.join(AGENT_LABELS[a] for a in failing)}"
+            open_at = ", ".join(AGENT_LABELS[a] for a in failing) or AGENT_LABELS[start]
+            reason = f"stopped: {stop}; open at {open_at}"
             self._manager_contract(f"stopped: {stop}", RED, reason=reason, **shown)
             return self._decided(stop, summary)
-        queue = clockwise(start, keep)
-        reason = verdict.keep_reason if verdict else ""
-        decision = f"back to {AGENT_LABELS[start]}; then " + (
-            ", ".join(AGENT_LABELS[a] for a in queue[1:]) or "the manager"
+        queue = [*clockwise(start), READER]
+        decision = f"back to {AGENT_LABELS[start]}; then " + ", ".join(
+            AGENT_LABELS[a] for a in queue[1:]
         )
         self._manager_contract(decision, GREEN, **shown)
-        for agent in keep:  # overruled: its work stays valid although an earlier one changes
-            self._again(agent, note=f"kept by the manager although {AGENT_LABELS[start]} "
-                                    f"changes: {reason or 'still valid'}")  # fmt: skip
         self.state["round"] += 1
         self.state["queue"] = queue
         self.state["todo"] = {a: t for a, t in todo.items() if a in queue}
-        self._event("manager_decision", MANAGER, decision=decision, start=start, keep=keep,
+        self._event("manager_decision", MANAGER, decision=decision, start=start, keep=[],
                     failing=failing)  # fmt: skip
         self.ctx.step(f"circle step {self.state['step']}: manager, {decision}")
         return None
+
+    def _judge_reader(self, verdict: Verdict) -> None:
+        """Which of the reader's points the manager follows: shown at the reader."""
+        if self.reading is None:
+            return
+        followed = [f.model_dump() for f in verdict.reader]
+        taken = sum(1 for f in verdict.reader if f.follow)
+        self._again(READER, read=Check(GREEN, f"Manager follows {taken} of "
+                                              f"{len(self.reading.weak)} points"),
+                    fields={"followed": followed})  # fmt: skip
 
     def _decided(self, why: str, summary: str) -> str:
         self._event("manager_decision", MANAGER, decision=why, summary=summary)
         self.ctx.step(f"circle step {self.state['step']}: manager, {why}")
         return why
 
-    def _remember_best(self, verdict: Verdict, failing: int) -> None:
+    def _remember_best(self, measure: list[int]) -> None:
         """Keep the best judged draft: if the circle stops red, that one goes to review."""
-        key = [failing, -verdict.interview]
         best: dict[str, Any] | None = self.state["best"]
-        if best is None or key < best["key"]:
+        if best is None or measure < best["key"]:
             self.state["best"] = {
-                "key": key, "round": self.state["round"],
-                "strategy": cast(Strategy, self.strategy).model_dump(),
+                "key": measure, "round": self.state["round"],
                 "cv": cast(w.CvPart, self.cv).model_dump(),
-                "letter": cast(CircleLetter, self.letter).model_dump(),
+                "letter": cast(WriterLetter, self.letter).model_dump(),
+                "edit": cast(Edit, self.edit).model_dump(),
+                "edited": cast(Draft, self.edited).model_dump(),
+                "reading": self.reading.model_dump() if self.reading else None,
             }  # fmt: skip
 
     # -- the run ----------------------------------------------------------------------------------
@@ -951,18 +1083,13 @@ class Circle:
         accepted = why == ACCEPTED
         best: dict[str, Any] | None = self.state["best"]
         if not accepted and best is not None and best["round"] != self._judged_round():
-            self.strategy = Strategy.model_validate(best["strategy"])
-            self.cv = w.CvPart.model_validate(best["cv"])
-            self.letter = CircleLetter.model_validate(best["letter"])
-            self._absorb(self.cv.master_updates)
+            self._load(best)
+            self._absorb(cast(w.CvPart, self.cv).master_updates)
             self.ctx.step(f"circle: the draft of round {best['round']} was the best, it is kept")
-        part, letter = cast(w.CvPart, self.cv), cast(CircleLetter, self.letter)
-        output = w.combine(part, letter)
-        try:
-            resolve_cv(output.draft.cv, self.profile.master, output.draft.language)
-            rendered = render(output.draft, self.profile, date.today())
-        except (DraftError, RenderError) as exc:
-            raise RuntimeError(f"the draft still fails the checks: {exc}") from exc
+        draft = self.edited or self._writer_draft()
+        rendered, problems = self._render(draft)
+        if rendered is None:
+            raise RuntimeError(f"the draft still fails the checks: {'; '.join(problems)}")
 
         ctx, folder, names = self.ctx, self.folder, self.names
         out = {
@@ -973,10 +1100,10 @@ class Circle:
         }
         for stale in (names["letter"], names["cv"]):  # PDFs of earlier runs would mislead
             ctx.vault.resolve(f"{folder}/{stale}").unlink(missing_ok=True)
-        write_atomic(ctx.vault.resolve(out["draft"]), output.draft.model_dump_json(indent=1) + "\n")
-        w.write_review_package(ctx, folder, names, output.draft, self.profile)
+        write_atomic(ctx.vault.resolve(out["draft"]), draft.model_dump_json(indent=1) + "\n")
+        w.write_review_package(ctx, folder, names, draft, self.profile)
         if not self.previous:
-            w.write_first_draft(ctx, folder, output.draft, self.profile)
+            w.write_first_draft(ctx, folder, draft, self.profile)
         paths = [folder]
         if self.applied.changed:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(self.applied.data))
@@ -984,11 +1111,8 @@ class Circle:
 
         # the PDFs of this run: what the circle hands over (C3)
         base = f"applications/{self.name}/runs/{self.run_no}"
-        write_bytes = {
-            f"{base}/{names['cv']}": rendered.cv,
-            f"{base}/{names['letter']}": rendered.letter,
-        }
-        for rel, data in write_bytes.items():
+        for rel, data in ((f"{base}/{names['cv']}", rendered.cv),
+                          (f"{base}/{names['letter']}", rendered.letter)):  # fmt: skip
             path = self.files.resolve(rel)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -1004,12 +1128,15 @@ class Circle:
         }, note=note)  # fmt: skip
 
         answers = self._answers()
-        strategy = cast(Strategy, self.strategy)
+        cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
+        edit_notes = self.edit.notes if self.edit else w.Notes(decisions=[], uncertain=[],
+                                                               please_check=[])  # fmt: skip
         notes = w.Notes(
-            decisions=strategy.notes.decisions + output.notes.decisions,
-            uncertain=strategy.notes.uncertain + output.notes.uncertain,
-            please_check=strategy.notes.please_check + output.notes.please_check,
-        )
+            decisions=cv.notes.decisions + letter.notes.decisions + edit_notes.decisions,
+            uncertain=cv.notes.uncertain + letter.notes.uncertain + edit_notes.uncertain,
+            please_check=(cv.notes.please_check + letter.notes.please_check
+                          + edit_notes.please_check),
+        )  # fmt: skip
         plain = [a for n, a in sorted(answers.items()) if n <= self.plain]
         responses = w.answer_rounds(ctx, self.reviewed, answers)
         searches = int(self.state["spent"]["searches"])
@@ -1025,7 +1152,8 @@ class Circle:
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")
         self.state["result"] = {"accepted": accepted, "why": why, "rounds": self._judged_round(),
                                 "scores": last.get("scores") or {},
-                                "interview": last.get("interview")}  # fmt: skip
+                                "interview": last.get("interview"),
+                                "quality": last.get("quality")}  # fmt: skip
         self._save()
         self.room.store.end_run(self.run_no, self.room.now(), "passed" if accepted else "red",
                                 why, self.cost_eur)  # fmt: skip
@@ -1056,17 +1184,20 @@ class Circle:
         t = self.ctx.texts
         rounds = self._judged_round()
         interview = last.get("interview") or "–"
-        lines = [t("report_circle_passed", rounds=rounds, interview=interview) if accepted
-                 else t("report_circle_stopped", reason=why, interview=interview)]  # fmt: skip
+        quality = last.get("quality") or "–"
+        marks = {"interview": interview, "quality": quality}
+        lines = [t("report_circle_passed", rounds=rounds, **marks) if accepted
+                 else t("report_circle_stopped", reason=why, **marks)]  # fmt: skip
         scores: dict[str, Any] = last.get("scores") or {}
         if scores:
             lines.append(t("report_circle_scores", **{a: scores.get(a, "–") for a in AGENTS}))
         if last.get("summary"):
             lines.append(str(last["summary"]))
-        todo: dict[str, list[str]] = last.get("todo") or {}
+        todo: dict[str, Todo] = last.get("todo") or {}
         if not accepted and todo:
             lines += ["", t("report_circle_open")]
-            lines += [f"- {AGENT_LABELS[a]}: {item}" for a in AGENTS for item in todo.get(a, [])]
+            lines += [f"- {AGENT_LABELS[a]}: {item['text']}"
+                      for a in AGENTS for item in todo.get(a, [])]  # fmt: skip
         hard: list[str] = [*(last.get("not_defensible") or []), *(last.get("limits") or [])]
         if hard:
             lines += ["", t("report_check")] + [f"- {item}" for item in hard]

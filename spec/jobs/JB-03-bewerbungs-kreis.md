@@ -9,36 +9,44 @@ Der heutige Writer wird in einzelne Agenten mit eigenen Contracts aufgeteilt, da
 prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet, nicht nur neu dargestellt.
 
 ## Verhalten
-- Kreis: Recherche → Strategie → Lebenslauf → Anschreiben, Kreis-Manager (JB-04) in der Mitte. Einstieg: Ticket in
-  *Active*. Ausstieg: *In Review*.
-- Die Agenten arbeiten im Uhrzeigersinn, jeder gibt an seinen Nachbarn weiter.
+- Kreis: Recherche → Schreiber → Lektor, in der Mitte der Leser aus Firmensicht und der Kreis-Manager
+  (JB-04). Einstieg: Ticket in *Active*. Ausstieg: *In Review*.
+- Die Agenten arbeiten im Uhrzeigersinn, jeder gibt an seinen Nachbarn weiter. Nach dem Lektor liest
+  der Leser, danach entscheidet der Manager.
 - Der Kreis bedeutet Wiederholung: Im Idealfall läuft er einmal durch. Reicht die Qualität nicht,
   arbeiten einzelne Agenten nach oder der ganze Kreis läuft noch einmal.
-- Jeder Agent hat einen Contract:
+- Jeder Agent hat einen Contract, der Leser auch:
 
 | Agent | Felder im Contract | Rot, wenn … |
 |---|---|---|
 | Recherche | Quellen, Zahl der Websuchen, beantwortete Fragen aus den Kommentaren des Betreibers | keine Quelle, oder ein Kommentar, der nach Fakten, Inhalten oder Recherche fragt, wurde nicht beantwortet |
-| Strategie | drei bis fünf gewählte Anforderungen mit Rang, je Anforderung die Master-Einträge als Beleg, Kernbotschaft, Lücken mit Umgang, zwei bis drei Anforderungen für das Anschreiben | eine Anforderung hat keinen Beleg und ist nicht als Lücke ausgewiesen, oder ein Beleg nennt einen Eintrag, den es im Master-Lebenslauf nicht gibt |
-| Lebenslauf | gewählte Master-Einträge, Belege der Strategie im Lebenslauf, Seitenzahl, vorgeschlagene und abgelehnte Master-Updates | eine feste Prüfung schlägt fehl, oder ein Beleg der Strategie fehlt im Lebenslauf |
-| Anschreiben | Wortzahl, Anforderungen mit Beleg je Absatz, Anrede | unter 350 oder über 400 Wörter, oder eine Anforderung ohne Beleg |
+| Schreiber | Lebenslauf, Anschreiben, roter Faden (`plan`), Seiten, Wortzahl, gewählte Master-Einträge, vorgeschlagene und abgelehnte Master-Updates | eine feste Prüfung schlägt fehl: nur Master-Einträge, höchstens zwei Seiten Lebenslauf und eine Seite Anschreiben, 350 bis 400 Wörter |
+| Lektor | Lebenslauf und Anschreiben nach der Bearbeitung, Liste der Änderungen (Stelle, vorher, nachher, warum), Seiten, Wortzahl | eine feste Prüfung schlägt fehl, die Absatzzahl hat sich geändert, oder die Bearbeitung nennt einen Lebenslauf-Punkt, den der Lebenslauf nicht zeigt |
+| Leser | Urteil als Dokument, „würde einladen“ (1–5), Eindruck nach 20 Sekunden, Stellen, an denen das Interesse sinkt (Art: Inhalt, Sprache, Firma, Layout), welchen Punkten der Manager folgt | technischer Fehler (er urteilt nur) |
 
 - Dazu steht in jedem Agenten-Contract das Ergebnis des letzten Laufs, die Bewertung durch den Manager
   und ob Nacharbeit nötig ist.
-- **Strategie:** Sie legt vor dem Schreiben fest, welche Anforderungen des Inserats zählen, welcher
-  Eintrag des Master-Lebenslaufs jede belegt, was die Kernbotschaft ist und wie die Bewerbung ehrlich
-  mit Lücken umgeht. Der Lebenslauf zeigt die Belege aller Anforderungen, das Anschreiben argumentiert
-  die zwei bis drei, die die Strategie dafür auswählt. Die Strategie liegt als `Strategy.md` im
-  Bewerbungsordner.
+- **Schreiber:** Er schreibt erst den Lebenslauf, dann das Anschreiben, das auf dem Lebenslauf aufbaut,
+  so wie der Writer es bisher tat. Beide Aufrufe lernen aus den versendeten Bewerbungen mit Erstentwurf
+  und den Korrekturen des Betreibers. Der rote Faden (`plan`) ist seine eigene Notiz und bindet nicht.
+  Muss er nacharbeiten, schreibt er nur das Dokument neu, das die Korrekturen des Managers nennen.
+- **Lektor:** Er verbessert nur die Sprache von Anschreiben und Lebenslauf (Headline, Profil, Wortlaut
+  der Punkte). Er ändert keine Aussage, keinen Beleg, keine Auswahl, weder Betreff noch Anrede. Seine
+  Stimme nimmt er aus den versendeten Anschreiben. Was er ändert, steht als Liste im Contract.
+- **Leser aus Firmensicht:** Er liest wie die Person, die bei der Firma einstellt: Inserat, Recherche,
+  beide Dokumente als Text und als Seitenbilder. Master-Lebenslauf, Leitfaden, Beispiele und Maßstäbe
+  sieht er nicht. Er urteilt nur, er schreibt nicht.
+- **Ein neuer Lauf ohne Kommentar schreibt frisch.** Den früheren Entwurf sehen Schreiber und Lektor nur
+  bei einer Überarbeitung mit Kommentaren.
 - **Kommentare:** Die Recherche beantwortet nur Kommentare, die nach Fakten, Inhalten oder Recherche
-  fragen. Was Schwerpunkt oder Ausrichtung betrifft, geht an die Strategie. Formulierungswünsche gehen
-  an Lebenslauf oder Anschreiben. Jeder Kommentar muss von genau einem
+  fragen. Was Lebenslauf oder Anschreiben inhaltlich betrifft, geht an den Schreiber. Reine
+  Sprachwünsche gehen an den Lektor. Jeder Kommentar muss von genau einem
   Agenten behandelt werden; der Contract des Kreis-Managers zeigt, welcher Agent welchen Kommentar
   übernommen hat, und ein unbehandelter Kommentar ist rot (JB-04).
-- Ändert sich die Ausgabe eines Agenten, wird der Contract seines Nachfolgers ungültig. Der Manager kann
-  das mit Begründung im Contract überstimmen.
+- Ändert sich die Ausgabe eines Agenten, wird der Contract seines Nachfolgers ungültig, und der
+  Nachfolger arbeitet neu.
 - „Ungültig“ ist kein Rot: Der Contract fällt auf grau zurück und trägt den Vermerk, seit welchem Schritt
-  er ungültig ist. Überstimmt der Manager, bekommt er seinen vorigen Status zurück und zeigt die Begründung.
+  er ungültig ist.
 - Am Ende jedes Laufs erzeugt der Kreis Lebenslauf und Anschreiben als PDF und legt sie beim Lauf ab (JB-02).
 - Jeder Agent schreibt Ereignisse in den gemeinsamen Speicher (JB-01).
 - **Fortsetzen:** Jeder Agent legt sein Ergebnis beim Lauf ab, bevor der nächste beginnt. Bricht ein
@@ -54,8 +62,9 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
 
 ## Akzeptanzbeispiele
 - AK-1: Angenommen, der Schalter ist an und #412 wird nach *Active* gezogen, wenn der Kreis einmal
-  durchläuft und der Manager besteht, dann zeigt der Lauf die Schritte „1 Recherche · 2 Strategie ·
-  3 Lebenslauf · 4 Anschreiben · 5 Manager ✓“, alle vier Agenten-Contracts sind grün und das Ticket steht in *In Review*.
+  durchläuft und der Manager annimmt, dann zeigt der Lauf die Schritte „1 Recherche · 2 Schreiber ·
+  3 Lektor · 4 Leser · 5 Manager ✓“, die drei Agenten-Contracts und der Leser sind grün und das Ticket
+  steht in *In Review*.
 - AK-2: Angenommen, der Schalter ist aus und #415 wird nach *Active* gezogen, dann schreibt der heutige
   Writer die Bewerbung wie bisher, im Kontrollraum v2 entsteht kein Lauf des Kreises, und C2 und C3 von
   #415 bleiben grau.
@@ -65,45 +74,64 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   dbt?“, und die Recherche beantwortet nur Nr. 1, wenn ich ihren Contract öffne, dann ist Nr. 1 als
   beantwortet mit Quelle aufgeführt, Nr. 2 als offen, und der Contract ist rot mit dem Grund
   „Kommentar 2 nicht beantwortet“.
-- AK-5: Angenommen, der Lebenslauf ergibt drei Seiten, wenn ich seinen Contract öffne, dann zeigt er
-  Seitenzahl „3“ und ist rot mit dem Grund „feste Prüfung: höchstens 2 Seiten“.
-- AK-6: Angenommen, das Anschreiben hat 342 Wörter, dann ist sein Contract rot („unter 350 Wörter“); mit
-  412 Wörtern ist er rot („über 400 Wörter“); mit 350 und mit 400 Wörtern ist er wegen der Wortzahl
-  nicht rot.
-- AK-7: Angenommen, das Anschreiben nennt die Anforderung „Erfahrung mit Airflow“ ohne Beleg in einem
-  Absatz, wenn ich seinen Contract öffne, dann ist diese Anforderung als „ohne Beleg“ markiert und der
-  Contract ist rot.
-- AK-8: Angenommen, Lebenslauf und Anschreiben sind in Lauf 8 grün, wenn der Lebenslauf nacharbeitet
-  und sein Ergebnis sich ändert, dann ist der Contract des Anschreibens danach grau mit dem Vermerk
-  „ungültig seit Schritt 6“ – weder grün noch rot.
+- AK-5: Angenommen, der Lebenslauf des Schreibers ergibt drei Seiten, wenn ich seinen Contract öffne,
+  dann zeigt er die Seiten und ist rot mit dem Grund „CV has 3 pages (max. 2)“.
+- AK-6: Angenommen, das Anschreiben hat 342 Wörter, dann ist der Contract des Schreibers rot („unter
+  350 Wörter“); mit 412 Wörtern ist er rot („über 400 Wörter“); mit 350 und mit 400 Wörtern ist er wegen
+  der Wortzahl nicht rot. Für den Lektor gilt dieselbe Grenze.
+- AK-7: Angenommen, der Lektor gibt für ein Anschreiben mit drei Absätzen nur zwei zurück, dann bessert
+  er selbst nach; gelingt das nicht, ist sein Contract rot mit „keep their number“, und der Entwurf
+  des Schreibers bleibt unverändert.
+- AK-8: Angenommen, Schreiber und Lektor sind in Lauf 8 grün, wenn der Schreiber nacharbeitet und sein
+  Ergebnis sich ändert, dann ist der Contract des Lektors danach grau mit dem Vermerk „ungültig seit
+  Schritt 6“ – weder grün noch rot.
 - AK-9: Angenommen, #412 wird nach dem Review mit „Absatz 2 kürzer“ kommentiert und auf *Active* gezogen,
   dann startet ein neuer Lauf, dessen Auftrag diesen Kommentar als Nr. 1 enthält; der frühere Lauf bleibt
   unverändert auswählbar.
-- AK-10: Angenommen, der Lebenslauf-Agent schlägt aus einem Kommentar des Betreibers ein Master-Update
+- AK-10: Angenommen, der Schreiber schlägt aus einem Kommentar des Betreibers ein Master-Update
   vor und ein zweites wird abgelehnt, weil es keinen Kommentar nennt, wenn ich seinen Contract öffne,
   dann stehen dort ein vorgeschlagenes und ein abgelehntes Master-Update mit Grund.
 - AK-11: Angenommen, #412 trägt die Kommentare Nr. 1 „Nutzen sie dbt?“ und Nr. 2 „Absatz 2 kürzer“, wenn
   der Lauf endet, dann führt der Contract der Recherche nur Nr. 1 als beantwortet mit Quelle und ist
-  wegen Nr. 2 nicht rot, und der Manager-Contract zeigt „Nr. 1 → Recherche, Nr. 2 → Anschreiben“.
-- AK-12: Angenommen, der Contract des Anschreibens ist grau mit „ungültig seit Schritt 6“, wenn der
-  Manager das überstimmt, dann ist der Contract wieder grün und zeigt die Begründung des Managers.
+  wegen Nr. 2 nicht rot, und der Manager-Contract zeigt „Nr. 1 → Recherche, Nr. 2 → Schreiber“.
+- AK-12: Angenommen, #412 wird mit „Das Wort ‚spannend‘ streichen“ kommentiert und auf *Active*
+  gezogen, dann beginnt der neue Lauf beim Lektor; Recherche und Schreiber werden aus dem vorigen Lauf
+  übernommen und sind so gekennzeichnet.
 
-- AK-13: Angenommen, die Strategie nennt die Anforderung „Erfahrung mit Airflow“ ohne Beleg und
-  ohne sie als Lücke auszuweisen, wenn ich ihren Contract öffne, dann ist er rot und nennt diese
-  Anforderung; nennt ein Beleg einen Eintrag, den es im Master-Lebenslauf nicht gibt, ist er ebenfalls
-  rot.
-- AK-14: Angenommen, die Strategie belegt eine Anforderung mit einem Master-Eintrag, den der Lebenslauf
-  nicht enthält, wenn ich den Contract des Lebenslaufs öffne, dann ist er rot und nennt den Eintrag.
-- AK-15: Angenommen, Lauf 9 bricht beim Anschreiben mit „usage limit reached“ ab, wenn ich den
-  Contract des Anschreibens öffne, dann ist er rot mit der Art „technisch“, dem Fehlertext und dem
-  Einstiegspunkt „Lauf fortsetzen“; nach dem Fortsetzen läuft das Anschreiben, Recherche, Strategie
-  und Lebenslauf laufen nicht noch einmal.
+- AK-13: Angenommen, der Lektor ändert in Lauf 9 drei Sätze und das Wort „Leiter“ in „Projektleitung“,
+  wenn ich seinen Contract öffne, dann stehen dort vier Änderungen mit vorher, nachher und Grund.
+- AK-14: Angenommen, der Leser würde Lauf 9 mit 3 von 5 bewerten und nennt „Absatz 2 zählt Werkzeuge
+  auf“, wenn ich seinen Contract öffne, dann stehen dort „würde einladen: 3“, dieser Punkt mit der Art
+  „Inhalt“ und nach dem Urteil des Managers, ob er ihm folgt.
+- AK-15: Angenommen, Lauf 9 bricht beim Lektor mit „usage limit reached“ ab, wenn ich den Contract des
+  Lektors öffne, dann ist er rot mit der Art „technisch“, dem Fehlertext und dem Einstiegspunkt „Lauf
+  fortsetzen“; nach dem Fortsetzen läuft der Lektor, Recherche und Schreiber laufen nicht noch einmal.
+- AK-16: Angenommen, #412 wurde schon einmal geschrieben und wird ohne Kommentar wieder auf *Active*
+  gezogen, dann schreibt der Schreiber frisch und sieht den früheren Entwurf nicht.
 
 ## Annahmen der KI
-- A-R42.1 (offen, Bau r42 vom 2026-12-07): Vier Agenten statt drei. Die Strategie steht zwischen
-  Recherche und Lebenslauf (Entscheidung des Betreibers vom 07.12.). Ihre Felder und festen Prüfungen
+- A-R43.1 (offen, Umbau r43 vom 2026-12-08): Drei Agenten im Ring (Recherche, Schreiber, Lektor),
+  der Leser aus Firmensicht und der Manager in der Mitte. Anlass: Der Probelauf mit Strategie (#113)
+  war deutlich schlechter als der bisherige Writer. Die bindende Strategie mit Absatz-Abdeckung ergab
+  einen Checklisten-Brief, und die Lehren aus den versendeten Beispielen kamen nicht an. Entscheidung
+  des Betreibers vom 08.12.: Umbau so umsetzen, ein Schreiber für Lebenslauf und Anschreiben.
+- A-R43.2 (offen, r43): Der Schreiber nutzt die Prompts des bisherigen Writers unverändert. So ist
+  sein Entwurf mindestens so gut wie der Writer, und Lektor, Leser und Manager setzen darauf auf.
+- A-R43.3 (offen, r43): Der Leser nutzt standardmäßig ein anderes Modell als der Schreiber
+  (`models.reader`), damit sein Blick unabhängig ist.
+- A-R43.4 (offen, r43): Der Leser liest nicht, solange eine feste Prüfung offen ist oder ein Kommentar
+  nicht umgesetzt wurde: Dann schickt der Manager die Arbeit ohne Urteil zurück, und kein Aufruf wird
+  verschwendet.
+- A-R43.6 (offen, r43): Der Manager kann nicht mehr überstimmen, dass ein Nachfolger neu arbeitet:
+  Bei drei Agenten baut jeder unmittelbar auf dem vorigen auf, und ein Lektor auf einem alten Entwurf
+  wäre falsch.
+- A-R43.5 (offen, r43): Ein neuer Lauf ohne Kommentar bekommt den früheren Entwurf nicht, damit er sich
+  nicht an einen schwachen Entwurf anlehnt.
+- A-R42.1 (ersetzt am 08.12. durch A-R43.1; Bau r42 vom 2026-12-07): Vier Agenten statt drei.
+  Die Strategie steht zwischen Recherche und Lebenslauf (Entscheidung des Betreibers vom 07.12.). Ihre Felder und festen Prüfungen
   stehen in der Tabelle oben.
-- A-R42.2 (offen, Bau r42): Die Strategie markiert zwei bis drei Anforderungen für das Anschreiben.
+- A-R42.2 (ersetzt am 08.12. durch A-R43.1): Die Strategie markiert zwei bis drei Anforderungen für
+  das Anschreiben.
   Die feste Prüfung des Anschreibens verlangt nur für diese einen Absatz mit Beleg, nicht für alle
   drei bis fünf. Grund: Fünf Anforderungen in 400 Wörtern ergeben eine Aufzählung, kein Argument.
 - A-R42.3 (offen, Bau r42): Kommentare ordnet der Kreis-Manager zu, in einem eigenen kurzen Aufruf

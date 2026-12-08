@@ -111,7 +111,7 @@ def test_an_open_report_covers_a_new_red_of_the_same_contract(
 
 
 def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(world: World) -> None:  # noqa: F811
-    world.run(Script(Verdict=[verdict("letter", interview=3, letter=3)]))  # no improvement
+    world.run(Script(Verdict=[verdict("editor", quality=3, editor=3)]))  # no improvement
     assert world.last.outcome == "red"
     before = [s.seq for s in world.room.store.of_run(world.last.number)]
     board = Board(world.room)
@@ -126,10 +126,10 @@ def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(world: Wor
 
 
 def test_a_broken_run_is_reported_where_it_broke_with_its_error(world: World) -> None:  # noqa: F811
-    world.run(Script(CircleLetter=[RuntimeError("usage limit reached")]))
+    world.run(Script(Edit=[RuntimeError("usage limit reached")]))
     board = Board(world.room)
     assert len(board.manager.run()) == 1
     report = board.tickets[0]
-    assert "Cover letter contract is red for #1" in report["title"]
+    assert "Editor contract is red for #1" in report["title"]
     assert "technical" in report["body"] and "usage limit reached" in report["body"]
     assert "Resume the run at this agent" in report["body"] and "`resume-run`" in report["body"]

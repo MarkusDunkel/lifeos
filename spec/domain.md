@@ -15,11 +15,12 @@ Stand: nur die Begriffe aus Anforderung #65 (Control Room v2). Bezeichnungen wie
 | Prüfung | Teil eines Contracts. An einer Verbindung gibt es zwei: „geschrieben“ (Sender) und „gelesen“ (Empfänger). |
 | Frist | Zeitpunkt, bis zu dem ein Contract erfüllt sein muss. Über sie wird auch ein ausgebliebener Lauf rot. |
 | Status | Der gespeicherte Zustand eines Contracts: nicht fällig (grau), läuft, erfüllt (grün), gestört (rot). |
-| Ungültig | Ein Agenten-Contract, dessen Vorgänger seine Ausgabe geändert hat: grau mit Vermerk, bis der Agent neu läuft oder der Manager überstimmt. |
+| Ungültig | Ein Agenten-Contract, dessen Vorgänger seine Ausgabe geändert hat: grau mit Vermerk, bis der Agent neu läuft. |
 | Sammelansicht | Die Pipeline zeigt je Contract Zähler über alle laufenden Bewerbungen; ein Klick listet die Bewerbungen. |
 | Agenten-Kreis | Darstellung und Arbeitsweise eines Agenten-Prozesses: Einstieg, Agenten im Uhrzeigersinn, Ausstieg, Kreis-Manager in der Mitte. |
-| Agent | Ein Glied des Kreises mit eigenem Contract (im Piloten: Recherche, Strategie, Lebenslauf, Anschreiben). |
+| Agent | Ein Glied des Kreises mit eigenem Contract (im Piloten: Recherche, Schreiber, Lektor; bis 07.12. Recherche, Strategie, Lebenslauf, Anschreiben). |
 | Kreis-Manager | Sitzt in der Mitte eines Kreises, bewertet die Ergebnisse der Agenten und entscheidet, ab welchem Agenten es weitergeht. Hat selbst einen Contract. |
+| Leser | Sitzt bei Bewerbungen neben dem Kreis-Manager: liest das Ergebnis wie die Person, die bei der Firma einstellt, und urteilt nur. Hat einen eigenen Contract. |
 | Control-Room-Manager | Allgemeiner Manager des Raums (Nachfolger des LifeOS-Managers). Meldet Störungen, bewertet keine Inhalte. |
 | Lauf | Ein vollständiger Durchgang eines Kreises für einen Auftrag, vom Einstieg bis zum Ausstieg oder Stopp. Alle Läufe bleiben erhalten. |
 | Runde | Ein Durchgang im Uhrzeigersinn innerhalb eines Laufs, gefolgt von der Bewertung des Managers. |
@@ -52,6 +53,6 @@ erDiagram
     CONTRACT { string status "nicht fällig | läuft | erfüllt | gestört"  string pruefungen  string felder  string verweise_auf_vault_stand }
     AUFTRAG { string ticket "im Piloten: eine Bewerbung" }
     LAUF { int nummer  string stoppgrund  float kosten }
-    SCHRITT { int nummer  string wer "Agent oder Manager"  int runde }
+    SCHRITT { int nummer  string wer "Agent, Leser oder Manager"  int runde }
     EREIGNIS { string art  datetime zeit  int tokens }
 ```

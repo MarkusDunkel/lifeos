@@ -123,14 +123,13 @@ DEFAULT_TEXTS: dict[str, str] = {
     # the agent's answer per review comment in its report
     "report_circle_passed": (
         "**Application circle:** accepted by the manager after {rounds} round(s) · "
-        "interview {interview}/5"
+        "reader would invite {interview}/5 · as good as the sent ones {quality}/5"
     ),
     "report_circle_stopped": (
-        "**Application circle:** stopped with open findings ({reason}) · interview {interview}/5"
+        "**Application circle:** stopped with open findings ({reason}) · reader would invite "
+        "{interview}/5 · as good as the sent ones {quality}/5"
     ),
-    "report_circle_scores": (
-        "Research {research} · Strategy {strategy} · CV {cv} · Cover letter {letter} (of 5)"
-    ),
+    "report_circle_scores": "Research {research} · Writer {writer} · Editor {editor} (of 5)",
     "report_circle_open": "**Still open**",
     "report_circle_link": "🔎 [This run in the control room]({url})",
     "report_review_answers": "**Your review comments**",
