@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { AgentId, Step, StepAgent } from "./api";
-import { CENTER, circleAt, middlePosition, position, shownStep, stepLabel } from "./circle";
+import type { AgentId, CenterId, Step, StepAgent } from "./api";
+import {
+  agentLabel,
+  CENTER,
+  circleAt,
+  middlePosition,
+  position,
+  RADIUS,
+  shownStep,
+  stepLabel,
+} from "./circle";
 
 const steps = (...agents: StepAgent[]): Step[] =>
   agents.map((agent, i) => ({
@@ -15,66 +24,160 @@ const steps = (...agents: StepAgent[]): Step[] =>
     retries: 0,
   }));
 
-// one pass, the reader reads, the manager sends the work back to the editor
-const RUN = steps("research", "writer", "editor", "reader", "manager", "editor", "reader", "manager");
+// the circle since 2026-12-08: the reviewer sends the letter back to the writer once
+const NOW = steps("research", "writer", "manager", "writer", "manager");
+
+// the circle of the morning of 2026-12-08: the reader reads, the manager sends the work back to the editor
+const R43: AgentId[] = ["research", "writer", "editor"];
+const R43_MIDDLE: CenterId[] = ["reader", "manager"];
+const RUN = steps(
+  "research",
+  "writer",
+  "editor",
+  "reader",
+  "manager",
+  "editor",
+  "reader",
+  "manager",
+);
+
+describe("the reviewer's circle", () => {
+  it("goes from research to the writer, to the reviewer and back to the writer once", () => {
+    expect(circleAt(NOW, 2).arcs).toEqual(["research>writer"]);
+    expect(circleAt(NOW, 3).lastSpoke).toEqual({
+      agent: "writer",
+      direction: "to-manager",
+    });
+    const picture = circleAt(NOW, 5);
+    expect(picture.spokes).toEqual([
+      { agent: "writer", direction: "to-manager" },
+      { agent: "writer", direction: "from-manager" },
+      { agent: "writer", direction: "to-manager" },
+    ]);
+    expect(picture.counts).toEqual({ research: 1, writer: 2 });
+    expect(picture.judged).toBe(2);
+    expect(picture.read).toBe(0);
+  });
+
+  it("places the two agents top left and top right, above the reviewer in the centre", () => {
+    const research = position("research");
+    const writer = position("writer");
+    expect(research.x).toBeLessThan(CENTER.x);
+    expect(writer.x).toBeGreaterThan(CENTER.x);
+    expect(research.y).toBeCloseTo(writer.y);
+    // the arrow between them passes above the reviewer's node (radius 46)
+    expect(CENTER.y - research.y).toBeGreaterThan(46 + 20);
+    expect(
+      Math.hypot(research.x - CENTER.x, research.y - CENTER.y),
+    ).toBeCloseTo(RADIUS);
+    expect(middlePosition("manager")).toEqual(CENTER);
+  });
+
+  it("calls the middle the reviewer, and the manager in the earlier circles", () => {
+    expect(stepLabel(NOW[2])).toBe("3 Reviewer");
+    expect(agentLabel("manager")).toBe("Reviewer");
+    expect(agentLabel("manager", R43)).toBe("Manager");
+    expect(
+      agentLabel("manager", ["research", "strategy", "cv", "letter"]),
+    ).toBe("Manager");
+    expect(agentLabel("writer", R43)).toBe("Writer");
+  });
+});
 
 describe("circleAt", () => {
   it("draws nothing before the first step", () => {
-    const picture = circleAt(RUN, 0);
+    const picture = circleAt(RUN, 0, R43);
     expect(picture.arcs).toEqual([]);
     expect(picture.entry).toBeNull();
     expect(picture.counts.research).toBe(0);
   });
 
   it("shows only the arrows the work has passed", () => {
-    expect(circleAt(RUN, 2).arcs).toEqual(["research>writer"]);
-    expect(circleAt(RUN, 2).entry).toBe("research");
-    expect(circleAt(RUN, 3).arcs).toEqual(["research>writer", "writer>editor"]);
-    expect(circleAt(RUN, 3).spokes).toEqual([]);
+    expect(circleAt(RUN, 2, R43).arcs).toEqual(["research>writer"]);
+    expect(circleAt(RUN, 2, R43).entry).toBe("research");
+    expect(circleAt(RUN, 3, R43).arcs).toEqual([
+      "research>writer",
+      "writer>editor",
+    ]);
+    expect(circleAt(RUN, 3, R43).spokes).toEqual([]);
   });
 
   it("sends the work to the reader and back from the manager", () => {
-    expect(circleAt(RUN, 4).lastSpoke).toEqual({ agent: "editor", direction: "to-manager" });
-    expect(circleAt(RUN, 5).lastSpoke).toEqual({ agent: "editor", direction: "to-manager" }); // the manager follows the reader
-    expect(circleAt(RUN, 6).lastSpoke).toEqual({ agent: "editor", direction: "from-manager" });
-    expect(circleAt(RUN, 8).spokes).toHaveLength(3);
+    expect(circleAt(RUN, 4, R43).lastSpoke).toEqual({
+      agent: "editor",
+      direction: "to-manager",
+    });
+    expect(circleAt(RUN, 5, R43).lastSpoke).toEqual({
+      agent: "editor",
+      direction: "to-manager",
+    }); // the manager follows the reader
+    expect(circleAt(RUN, 6, R43).lastSpoke).toEqual({
+      agent: "editor",
+      direction: "from-manager",
+    });
+    expect(circleAt(RUN, 8, R43).spokes).toHaveLength(3);
   });
 
   it("counts how often each agent worked, the reader read and the manager judged", () => {
-    const picture = circleAt(RUN, 8);
+    const picture = circleAt(RUN, 8, R43);
     expect(picture.counts).toEqual({ research: 1, writer: 1, editor: 2 });
     expect(picture.read).toBe(2);
     expect(picture.judged).toBe(2);
   });
 
   it("enters where a revision begins", () => {
-    expect(circleAt(steps("editor", "reader", "manager"), 3).entry).toBe("editor");
+    expect(circleAt(steps("editor", "reader", "manager"), 3, R43).entry).toBe(
+      "editor",
+    );
   });
 
   it("shows the routing of the owner's comments as step 0, not as a judgement", () => {
-    const run = steps("manager", "editor", "reader", "manager").map((s, i) => ({ ...s, step: i }));
-    const picture = circleAt(run, 3);
+    const run = steps("manager", "editor", "reader", "manager").map((s, i) => ({
+      ...s,
+      step: i,
+    }));
+    const picture = circleAt(run, 3, R43);
     expect(picture.entry).toBe("editor");
     expect(picture.judged).toBe(1);
-    expect(picture.spokes[0]).toEqual({ agent: "editor", direction: "from-manager" });
+    expect(picture.spokes[0]).toEqual({
+      agent: "editor",
+      direction: "from-manager",
+    });
     expect(stepLabel(run[0])).toBe("0 Order");
   });
 
   it("still draws a run of the earlier circle with its four agents", () => {
     const earlier: AgentId[] = ["research", "strategy", "cv", "letter"];
-    const run = steps("research", "strategy", "cv", "letter", "manager", "cv", "letter", "manager");
+    const run = steps(
+      "research",
+      "strategy",
+      "cv",
+      "letter",
+      "manager",
+      "cv",
+      "letter",
+      "manager",
+    );
     const picture = circleAt(run, 8, earlier);
-    expect(picture.counts).toEqual({ research: 1, strategy: 1, cv: 2, letter: 2 });
+    expect(picture.counts).toEqual({
+      research: 1,
+      strategy: 1,
+      cv: 2,
+      letter: 2,
+    });
     expect(picture.read).toBe(0);
-    expect(picture.lastSpoke).toEqual({ agent: "letter", direction: "to-manager" });
+    expect(picture.lastSpoke).toEqual({
+      agent: "letter",
+      direction: "to-manager",
+    });
   });
 });
 
 describe("the picture", () => {
   it("places three agents top left, top right and at the bottom", () => {
-    const research = position("research");
-    const writer = position("writer");
-    const editor = position("editor");
+    const research = position("research", R43);
+    const writer = position("writer", R43);
+    const editor = position("editor", R43);
     expect(research.x).toBeLessThan(writer.x);
     expect(research.y).toBeCloseTo(writer.y);
     expect(editor.y).toBeGreaterThan(writer.y);
@@ -91,14 +194,16 @@ describe("the picture", () => {
   });
 
   it("puts the reader left of the manager, or the manager alone in the centre", () => {
-    expect(middlePosition("reader").x).toBeLessThan(middlePosition("manager").x);
+    expect(middlePosition("reader", R43_MIDDLE).x).toBeLessThan(
+      middlePosition("manager", R43_MIDDLE).x,
+    );
     expect(middlePosition("manager", ["manager"])).toEqual(CENTER);
   });
 
   it("labels a step with its number and its agent", () => {
-    expect(stepLabel(RUN[1])).toBe("2 Writer");
-    expect(stepLabel(RUN[3])).toBe("4 Reader");
-    expect(stepLabel(RUN[4])).toBe("5 Manager");
+    expect(stepLabel(RUN[1], R43)).toBe("2 Writer");
+    expect(stepLabel(RUN[3], R43)).toBe("4 Reader");
+    expect(stepLabel(RUN[4], R43)).toBe("5 Manager");
   });
 
   it("follows the last step while live and keeps a chosen step within the run", () => {

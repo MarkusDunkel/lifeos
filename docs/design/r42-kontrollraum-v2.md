@@ -147,3 +147,39 @@ Active → Recherche → Schreiber (Lebenslauf, dann Anschreiben) → Lektor →
   registriert.
 
 Die Annahmen dazu stehen im Baum als A-R43.1 bis A-R43.9.
+
+## Ein Prüfer statt Lektor und Leser (8.12.)
+
+Die Probe mit dem Kreis aus r43 an derselben Bewerbung (#113) zeigte: Fast die ganze Qualität kam aus dem Entwurf des
+Schreibers. Die Stufen danach brachten wenig und schadeten mehrmals.
+
+- **Der Lektor** änderte kaum etwas.
+- **Der Leser** schwankte bei fast gleichem Text (4 → 3 → 4) und entschied damit, welcher Entwurf als „bester“ blieb.
+- **Der Manager** zählte das Bild des Anschreibens als dritte Lebenslauf-Seite und ließ deshalb einen Punkt streichen und
+  die Schrift verkleinern.
+- **Annehmen war unmöglich:** Lücken, die der Master nicht schließt, hielten die Einladung unter 4, egal wie gut der Text
+  wurde.
+- **Seite 2 des Lebenslaufs** blieb in allen Läufen fast leer (18–22 %). Kein Modell hat das bemerkt.
+- Ein Lauf kostete rund 10 € zum Listenpreis und 26 Minuten.
+
+Der neue Kreis:
+
+```
+Active → Recherche → Schreiber → feste Prüfungen → Prüfer → [eine Überarbeitung] → In Review
+```
+
+- **Der Schreiber** bleibt, wie er war: die Prompts des bisherigen Writers mit den versendeten Beispielen.
+- **Feste Prüfungen im Code:** Wortzahl, Seiten, Master-Einträge, nicht umgesetzte Kommentare und neu die Seitenfüllung.
+  Hat der Lebenslauf zwei Seiten, misst `render.last_page_fill` im PDF die unterste Textzeile der letzten Seite. Unter 50 %
+  korrigiert sich der Schreiber selbst.
+- **Der Prüfer** (Contract `manager`, Standardmodell Opus) sieht alles, was der Schreiber sah, dazu die Seitenbilder und als
+  Text, was der Code gemessen hat, mit der Reihenfolge der Bilder. Er liest einmal mit dem Maßstab des Betreibers und einmal
+  aus Firmensicht. Er gibt höchstens fünf Punkte mit Zitat und konkreter Änderung, nennt nicht verteidigbare Aussagen,
+  fehlende Firmenfakten und Grenzen.
+- **Die Entscheidung trifft der Code:** ohne Punkte, nicht verteidigbare Aussagen und fehlende Fakten angenommen, sonst eine
+  Überarbeitung. Danach prüft niemand noch einmal; die festen Prüfungen entscheiden über grün oder rot. Noten informieren
+  nur. Grenzen gehen in den Bericht.
+- **Läufe aus r42 und r43** bleiben ansehbar: Der Lauf speichert Ring und Mitte. In alten Läufen heißt die Mitte weiter
+  „Manager“.
+
+Die Annahmen dazu stehen im Baum als A-R44.1 bis A-R44.8.

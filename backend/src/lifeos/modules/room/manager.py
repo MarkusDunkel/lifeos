@@ -22,6 +22,8 @@ from lifeos.modules.room.contracts import (
     MISSING,
     PIPELINE,
     QUALITY,
+    R43_AGENTS,
+    R43_CENTER,
     RED,
     REPAIRS,
     TYPES,
@@ -69,7 +71,8 @@ class RoomManager:
                 continue
             red = [
                 s for s in store.of_run(last.number)
-                if s.contract in {*AGENTS, *CENTER, *EARLIER_AGENTS} and s.status == RED
+                if s.contract in {*AGENTS, *CENTER, *EARLIER_AGENTS, *R43_AGENTS, *R43_CENTER}
+                and s.status == RED
             ]  # fmt: skip
             if any(s.contract == MANAGER for s in red):
                 # the manager stopped the circle: its contract names the agents that stay

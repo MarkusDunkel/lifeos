@@ -122,14 +122,19 @@ DEFAULT_TEXTS: dict[str, str] = {
     "review_region": "area on page {page}",  # a comment on an area of the PDF
     # the agent's answer per review comment in its report
     "report_circle_passed": (
-        "**Application circle:** accepted by the manager after {rounds} round(s) · "
-        "reader would invite {interview}/5 · as good as the sent ones {quality}/5"
-    ),
-    "report_circle_stopped": (
-        "**Application circle:** stopped with open findings ({reason}) · reader would invite "
+        "**Application circle:** the reviewer had no point to change · would invite "
         "{interview}/5 · as good as the sent ones {quality}/5"
     ),
-    "report_circle_scores": "Research {research} · Writer {writer} · Editor {editor} (of 5)",
+    "report_circle_revised": (
+        "**Application circle:** revised once after {points} point(s) of the reviewer · before "
+        "the revision: would invite {interview}/5 · as good as the sent ones {quality}/5"
+    ),
+    "report_circle_stopped": (
+        "**Application circle:** stopped with open findings ({reason}) · would invite "
+        "{interview}/5 · as good as the sent ones {quality}/5"
+    ),
+    "report_circle_scores": "Research {research} · Writer {writer} (of 5)",
+    "report_circle_points": "**The reviewer's points** (the writer revised them once)",
     "report_circle_open": "**Still open**",
     "report_circle_link": "🔎 [This run in the control room]({url})",
     "report_review_answers": "**Your review comments**",

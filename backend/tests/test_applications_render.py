@@ -242,6 +242,25 @@ def test_the_cv_is_spread_over_the_page_and_pictured_for_the_reviewer(vault: Vau
     assert render(d, load_profile(vault)).spread == 1.0
 
 
+def pdf(tmp_path: Path, last_page: str) -> bytes:
+    import typst
+
+    source = tmp_path / "doc.typ"
+    lines = ['#set page(paper: "a4")', "Erste Seite.", "#pagebreak()", *last_page.split("|")]
+    source.write_text("\n".join(lines), encoding="utf-8")
+    return typst.compile(str(source))
+
+
+def test_how_far_the_last_page_is_filled_is_measured(tmp_path: Path) -> None:
+    from lifeos.modules.applications.render import MIN_FILL, last_page_fill
+
+    assert last_page_fill(pdf(tmp_path, "Nur eine Zeile.")) < 0.2
+    assert last_page_fill(pdf(tmp_path, "Oben.|#v(1fr)|Unten.")) > 0.85
+    middle = last_page_fill(pdf(tmp_path, "Oben.|#v(1fr)|Mitte.|#v(1fr)|#hide[x]"))
+    assert 0.4 < middle < 0.6 and MIN_FILL == 0.5
+    assert last_page_fill(pdf(tmp_path, "#hide[leer]")) == 0.0  # hidden text is not drawn
+
+
 # -- documents in English ---------------------------------------------------------------------
 
 

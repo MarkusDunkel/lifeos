@@ -20,6 +20,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from pypdf import PdfReader
 
@@ -32,6 +33,7 @@ MAX_PAGES = {"letter": 1, "cv": 2}
 MAX_SPREAD = 1.5  # at most one and a half times the normal gaps
 SPREAD_STEPS = 6  # bisection steps: precise to about 1 %
 IMAGE_PPI = 80  # page images for the reviewer: readable, small
+MIN_FILL = 0.5  # a second CV page is filled at least this far down
 
 
 class RenderError(Exception):
@@ -45,10 +47,29 @@ class Rendered:
     pages: dict[str, int]
     spread: float = 1.0
     images: dict[str, list[bytes]] = field(default_factory=dict)  # PNG per page
+    fill: float = 1.0  # how far down the CV's last page its text goes (see last_page_fill)
 
 
 def _pages(pdf: bytes) -> int:
     return len(PdfReader(io.BytesIO(pdf)).pages)
+
+
+def last_page_fill(pdf: bytes) -> float:
+    """How far down the last page the text goes, as a share of the page height: 0 for an
+    empty page, about 0.94 for a full one (the bottom margin stays white)."""
+    page = PdfReader(io.BytesIO(pdf)).pages[-1]
+    box = page.mediabox
+    lows: list[float] = []
+
+    def visit(text: str, cm: list[float], tm: list[float], *_: Any) -> None:
+        if text.strip():  # the baseline of this piece of text, in page coordinates
+            lows.append(tm[4] * cm[1] + tm[5] * cm[3] + cm[5])
+
+    page.extract_text(visitor_text=visit)
+    if not lows:
+        return 0.0
+    share = (float(box.top) - min(lows)) / float(box.height)
+    return round(min(1.0, max(0.0, share)), 3)
 
 
 def render(
@@ -113,6 +134,7 @@ def render(
                 spread = low
                 pdfs["cv"] = compile_("cv", spread)
         out = Rendered(pdfs["letter"], pdfs["cv"], pages, spread)
+        out.fill = last_page_fill(out.cv)
         if images:
 
             def pngs(kind: str, spread: float = 1.0) -> list[bytes]:

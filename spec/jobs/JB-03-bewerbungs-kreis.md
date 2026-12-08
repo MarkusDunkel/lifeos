@@ -9,42 +9,36 @@ Der heutige Writer wird in einzelne Agenten mit eigenen Contracts aufgeteilt, da
 prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet, nicht nur neu dargestellt.
 
 ## Verhalten
-- Kreis: Recherche → Schreiber → Lektor, in der Mitte der Leser aus Firmensicht und der Kreis-Manager
-  (JB-04). Einstieg: Ticket in *Active*. Ausstieg: *In Review*.
-- Die Agenten arbeiten im Uhrzeigersinn, jeder gibt an seinen Nachbarn weiter. Nach dem Lektor liest
-  der Leser, danach entscheidet der Manager.
-- Der Kreis bedeutet Wiederholung: Im Idealfall läuft er einmal durch. Reicht die Qualität nicht,
-  arbeiten einzelne Agenten nach oder der ganze Kreis läuft noch einmal.
-- Jeder Agent hat einen Contract, der Leser auch:
+- Kreis: Recherche → Schreiber, in der Mitte der Prüfer (JB-04). Einstieg: Ticket in *Active*.
+  Ausstieg: *In Review*.
+- Die Agenten arbeiten im Uhrzeigersinn, die Recherche gibt an den Schreiber weiter. Danach prüft
+  der Prüfer den Entwurf.
+- Der Kreis läuft im Idealfall einmal durch. Hat der Prüfer Punkte, überarbeitet der Schreiber
+  **einmal**; danach entscheidet der Betreiber, es gibt keine zweite Prüfung.
+- Jeder Agent hat einen Contract, der Prüfer auch (JB-04):
 
 | Agent | Felder im Contract | Rot, wenn … |
 |---|---|---|
 | Recherche | Quellen, Zahl der Websuchen, beantwortete Fragen aus den Kommentaren des Betreibers | keine Quelle, oder ein Kommentar, der nach Fakten, Inhalten oder Recherche fragt, wurde nicht beantwortet |
-| Schreiber | Lebenslauf, Anschreiben, roter Faden (`plan`), Seiten, Wortzahl, gewählte Master-Einträge, vorgeschlagene und abgelehnte Master-Updates | eine feste Prüfung schlägt fehl: nur Master-Einträge, höchstens zwei Seiten Lebenslauf und eine Seite Anschreiben, 350 bis 400 Wörter |
-| Lektor | Lebenslauf und Anschreiben nach der Bearbeitung, Liste der Änderungen (Stelle, vorher, nachher, warum), Seiten, Wortzahl | eine feste Prüfung schlägt fehl, die Absatzzahl hat sich geändert, oder die Bearbeitung nennt einen Lebenslauf-Punkt, den der Lebenslauf nicht zeigt |
-| Leser | Urteil als Dokument, „würde einladen“ (1–5), Eindruck nach 20 Sekunden, Stellen, an denen das Interesse sinkt (Art: Inhalt, Sprache, Firma, Layout), welchen Punkten der Manager folgt | technischer Fehler (er urteilt nur) |
+| Schreiber | Lebenslauf, Anschreiben, roter Faden (`plan`), Seiten, Füllung der letzten Lebenslauf-Seite, Wortzahl, gewählte Master-Einträge, vorgeschlagene und abgelehnte Master-Updates | eine feste Prüfung schlägt fehl: nur Master-Einträge, höchstens zwei Seiten Lebenslauf und eine Seite Anschreiben, eine zweite Lebenslauf-Seite mindestens zur Hälfte gefüllt, 350 bis 400 Wörter |
 
-- Dazu steht in jedem Agenten-Contract das Ergebnis des letzten Laufs, die Bewertung durch den Manager
+- Dazu steht in jedem Agenten-Contract das Ergebnis des letzten Laufs, die Einschätzung des Prüfers
   und ob Nacharbeit nötig ist.
 - **Schreiber:** Er schreibt erst den Lebenslauf, dann das Anschreiben, das auf dem Lebenslauf aufbaut,
   so wie der Writer es bisher tat. Beide Aufrufe lernen aus den versendeten Bewerbungen mit Erstentwurf
   und den Korrekturen des Betreibers. Der rote Faden (`plan`) ist seine eigene Notiz und bindet nicht.
-  Muss er nacharbeiten, schreibt er nur das Dokument neu, das die Korrekturen des Managers nennen.
-- **Lektor:** Er verbessert nur die Sprache von Anschreiben und Lebenslauf (Headline, Profil, Wortlaut
-  der Punkte). Er ändert keine Aussage, keinen Beleg, keine Auswahl, weder Betreff noch Anrede. Seine
-  Stimme nimmt er aus den versendeten Anschreiben. Was er ändert, steht als Liste im Contract.
-- **Leser aus Firmensicht:** Er liest wie die Person, die bei der Firma einstellt: Inserat, Recherche,
-  beide Dokumente als Text und als Seitenbilder. Master-Lebenslauf, Leitfaden, Beispiele und Maßstäbe
-  sieht er nicht. Er urteilt nur, er schreibt nicht.
-- **Ein neuer Lauf ohne Kommentar schreibt frisch.** Den früheren Entwurf sehen Schreiber und Lektor nur
+  Muss er nacharbeiten, schreibt er nur das Dokument neu, das die Punkte des Prüfers nennen.
+- **Seitenfüllung:** Hat der Lebenslauf zwei Seiten, misst der Code im fertigen PDF, wie weit die
+  unterste Textzeile der zweiten Seite reicht. Unter der Hälfte bessert der Schreiber selbst nach: mehr
+  passende Einträge oder Punkte aus dem Master wählen, oder auf eine Seite kürzen.
+- **Ein neuer Lauf ohne Kommentar schreibt frisch.** Den früheren Entwurf sehen Schreiber und Prüfer nur
   bei einer Überarbeitung mit Kommentaren.
-- **Kommentare:** Die Recherche beantwortet nur Kommentare, die nach Fakten, Inhalten oder Recherche
-  fragen. Was Lebenslauf oder Anschreiben inhaltlich betrifft, geht an den Schreiber. Reine
-  Sprachwünsche gehen an den Lektor. Jeder Kommentar muss von genau einem
-  Agenten behandelt werden; der Contract des Kreis-Managers zeigt, welcher Agent welchen Kommentar
-  übernommen hat, und ein unbehandelter Kommentar ist rot (JB-04).
-- Ändert sich die Ausgabe eines Agenten, wird der Contract seines Nachfolgers ungültig, und der
-  Nachfolger arbeitet neu.
+- **Kommentare:** Die Recherche beantwortet nur Kommentare, die nach Fakten fragen, die nachgeschlagen
+  werden müssen. Alles andere geht an den Schreiber. Jeder Kommentar wird von genau einem Agenten
+  behandelt; der Contract des Prüfers zeigt, welcher Agent welchen Kommentar übernommen hat, und ein
+  nicht umgesetzter Kommentar wird ein Punkt für die Überarbeitung (JB-04).
+- Ändert sich die Ausgabe der Recherche, wird der Contract des Schreibers ungültig, und der Schreiber
+  arbeitet neu.
 - „Ungültig“ ist kein Rot: Der Contract fällt auf grau zurück und trägt den Vermerk, seit welchem Schritt
   er ungültig ist.
 - Am Ende jedes Laufs erzeugt der Kreis Lebenslauf und Anschreiben als PDF und legt sie beim Lauf ab (JB-02).
@@ -62,9 +56,9 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
 
 ## Akzeptanzbeispiele
 - AK-1: Angenommen, der Schalter ist an und #412 wird nach *Active* gezogen, wenn der Kreis einmal
-  durchläuft und der Manager annimmt, dann zeigt der Lauf die Schritte „1 Recherche · 2 Schreiber ·
-  3 Lektor · 4 Leser · 5 Manager ✓“, die drei Agenten-Contracts und der Leser sind grün und das Ticket
-  steht in *In Review*.
+  durchläuft und der Prüfer keinen Punkt hat, dann zeigt der Lauf die Schritte „1 Recherche ·
+  2 Schreiber · 3 Prüfer ✓“, beide Agenten-Contracts und der Prüfer sind grün und das Ticket steht in
+  *In Review*.
 - AK-2: Angenommen, der Schalter ist aus und #415 wird nach *Active* gezogen, dann schreibt der heutige
   Writer die Bewerbung wie bisher, im Kontrollraum v2 entsteht kein Lauf des Kreises, und C2 und C3 von
   #415 bleiben grau.
@@ -78,13 +72,14 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   dann zeigt er die Seiten und ist rot mit dem Grund „CV has 3 pages (max. 2)“.
 - AK-6: Angenommen, das Anschreiben hat 342 Wörter, dann ist der Contract des Schreibers rot („unter
   350 Wörter“); mit 412 Wörtern ist er rot („über 400 Wörter“); mit 350 und mit 400 Wörtern ist er wegen
-  der Wortzahl nicht rot. Für den Lektor gilt dieselbe Grenze.
-- AK-7: Angenommen, der Lektor gibt für ein Anschreiben mit drei Absätzen nur zwei zurück, dann bessert
-  er selbst nach; gelingt das nicht, ist sein Contract rot mit „keep their number“, und der Entwurf
-  des Schreibers bleibt unverändert.
-- AK-8: Angenommen, Schreiber und Lektor sind in Lauf 8 grün, wenn der Schreiber nacharbeitet und sein
-  Ergebnis sich ändert, dann ist der Contract des Lektors danach grau mit dem Vermerk „ungültig seit
-  Schritt 6“ – weder grün noch rot.
+  der Wortzahl nicht rot.
+- AK-7: Angenommen, der Lebenslauf hat zwei Seiten und die zweite ist nur zu 19 % gefüllt, dann bessert
+  der Schreiber selbst nach; gelingt das nicht, steht im Contract „Last CV page filled: 19%“, der Prüfer
+  bekommt den Befund als gemessene Tatsache, und nach der Überarbeitung endet der Lauf rot mit diesem
+  Befund im Bericht.
+- AK-8: Angenommen, Recherche und Schreiber sind in Lauf 8 grün, wenn der Prüfer eine fehlende
+  Firmentatsache nennt und die Recherche in Schritt 4 nacharbeitet, dann ist der Contract des Schreibers
+  danach grau mit dem Vermerk „ungültig seit Schritt 4“ – weder grün noch rot.
 - AK-9: Angenommen, #412 wird nach dem Review mit „Absatz 2 kürzer“ kommentiert und auf *Active* gezogen,
   dann startet ein neuer Lauf, dessen Auftrag diesen Kommentar als Nr. 1 enthält; der frühere Lauf bleibt
   unverändert auswählbar.
@@ -95,34 +90,47 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   der Lauf endet, dann führt der Contract der Recherche nur Nr. 1 als beantwortet mit Quelle und ist
   wegen Nr. 2 nicht rot, und der Manager-Contract zeigt „Nr. 1 → Recherche, Nr. 2 → Schreiber“.
 - AK-12: Angenommen, #412 wird mit „Das Wort ‚spannend‘ streichen“ kommentiert und auf *Active*
-  gezogen, dann beginnt der neue Lauf beim Lektor; Recherche und Schreiber werden aus dem vorigen Lauf
-  übernommen und sind so gekennzeichnet.
+  gezogen, dann beginnt der neue Lauf beim Schreiber; die Recherche wird aus dem vorigen Lauf
+  übernommen und ist so gekennzeichnet.
 
-- AK-13: Angenommen, der Lektor ändert in Lauf 9 drei Sätze und das Wort „Leiter“ in „Projektleitung“,
-  wenn ich seinen Contract öffne, dann stehen dort vier Änderungen mit vorher, nachher und Grund.
-- AK-14: Angenommen, der Leser würde Lauf 9 mit 3 von 5 bewerten und nennt „Absatz 2 zählt Werkzeuge
-  auf“, wenn ich seinen Contract öffne, dann stehen dort „würde einladen: 3“, dieser Punkt mit der Art
-  „Inhalt“ und nach dem Urteil des Managers, ob er ihm folgt.
-- AK-15: Angenommen, Lauf 9 bricht beim Lektor mit „usage limit reached“ ab, wenn ich den Contract des
-  Lektors öffne, dann ist er rot mit der Art „technisch“, dem Fehlertext und dem Einstiegspunkt „Lauf
-  fortsetzen“; nach dem Fortsetzen läuft der Lektor, Recherche und Schreiber laufen nicht noch einmal.
+- AK-13: Angenommen, der Prüfer nennt in Lauf 9 zwei Punkte zum Anschreiben, dann schreibt der
+  Schreiber nur das Anschreiben einmal neu, der Prüfer prüft nicht noch einmal, und der Lauf endet
+  grün mit „revised once after the review“.
+- AK-14: Angenommen, der Prüfer nennt sieben Punkte, dann bekommt der Schreiber nur die ersten fünf,
+  und der Contract des Prüfers zeigt fünf.
+- AK-15: Angenommen, Lauf 9 bricht beim Prüfer mit „usage limit reached“ ab, wenn ich den Contract des
+  Prüfers öffne, dann ist er rot mit der Art „technisch“, dem Fehlertext und dem Einstiegspunkt „Lauf
+  fortsetzen“; nach dem Fortsetzen läuft nur der Prüfer, Recherche und Schreiber laufen nicht noch
+  einmal.
 - AK-16: Angenommen, #412 wurde schon einmal geschrieben und wird ohne Kommentar wieder auf *Active*
   gezogen, dann schreibt der Schreiber frisch und sieht den früheren Entwurf nicht.
 
 ## Annahmen der KI
-- A-R43.1 (offen, Umbau r43 vom 2026-12-08): Drei Agenten im Ring (Recherche, Schreiber, Lektor),
+- A-R44.1 (offen, Umbau r44 vom 2026-12-08): Zwei Agenten im Ring (Recherche, Schreiber), in der Mitte
+  ein Prüfer statt Lektor, Leser und Manager. Anlass: In der Probe mit r43 (#113) kam fast die ganze
+  Qualität aus dem Entwurf des Schreibers. Der Lektor änderte kaum etwas. Der Leser schwankte bei
+  fast gleichem Text (4 → 3) und entschied über den besten Entwurf. Der Manager zählte das Bild des
+  Anschreibens als Lebenslauf-Seite und ließ deshalb kürzen. Entscheidung des Betreibers vom 08.12.:
+  genau dieses Setup bauen.
+- A-R44.2 (offen, r44): Eine Überarbeitung, danach keine zweite Prüfung. Ein zweites Urteil desselben
+  Modells über fast denselben Text ist vor allem Rauschen; der Betreiber liest ohnehin selbst.
+- A-R44.3 (offen, r44): Die Seitenfüllung ist eine feste Prüfung im Code (mindestens 50 % der zweiten
+  Seite), kein Urteil eines Modells: Ein Modell hat Seiten auf den Bildern falsch gezählt.
+- A-R44.4 (offen, r44): Lücken, die der Master nicht schließt, sind Grenzen für den Bericht und lösen
+  keine Nacharbeit aus. In r43 hielten sie die Einladung unter 4 und machten Annehmen unmöglich.
+- A-R43.1 (ersetzt am 08.12. durch A-R44.1; Umbau r43 vom 2026-12-08): Drei Agenten im Ring (Recherche, Schreiber, Lektor),
   der Leser aus Firmensicht und der Manager in der Mitte. Anlass: Der Probelauf mit Strategie (#113)
   war deutlich schlechter als der bisherige Writer. Die bindende Strategie mit Absatz-Abdeckung ergab
   einen Checklisten-Brief, und die Lehren aus den versendeten Beispielen kamen nicht an. Entscheidung
   des Betreibers vom 08.12.: Umbau so umsetzen, ein Schreiber für Lebenslauf und Anschreiben.
 - A-R43.2 (offen, r43): Der Schreiber nutzt die Prompts des bisherigen Writers unverändert. So ist
-  sein Entwurf mindestens so gut wie der Writer, und Lektor, Leser und Manager setzen darauf auf.
-- A-R43.3 (offen, r43): Der Leser nutzt standardmäßig ein anderes Modell als der Schreiber
+  sein Entwurf mindestens so gut wie der Writer. (Gilt in r44 weiter.)
+- A-R43.3 (ersetzt am 08.12. durch A-R44.1): Der Leser nutzt standardmäßig ein anderes Modell als der Schreiber
   (`models.reader`), damit sein Blick unabhängig ist.
-- A-R43.4 (offen, r43): Der Leser liest nicht, solange eine feste Prüfung offen ist oder ein Kommentar
+- A-R43.4 (ersetzt am 08.12. durch A-R44.1): Der Leser liest nicht, solange eine feste Prüfung offen ist oder ein Kommentar
   nicht umgesetzt wurde: Dann schickt der Manager die Arbeit ohne Urteil zurück, und kein Aufruf wird
   verschwendet.
-- A-R43.6 (offen, r43): Der Manager kann nicht mehr überstimmen, dass ein Nachfolger neu arbeitet:
+- A-R43.6 (offen, r43; in r44 nur noch Recherche → Schreiber): Der Manager kann nicht mehr überstimmen, dass ein Nachfolger neu arbeitet:
   Bei drei Agenten baut jeder unmittelbar auf dem vorigen auf, und ein Lektor auf einem alten Entwurf
   wäre falsch.
 - A-R43.5 (offen, r43): Ein neuer Lauf ohne Kommentar bekommt den früheren Entwurf nicht, damit er sich

@@ -18,10 +18,14 @@ from lifeos.modules.room.contracts import (
     AGENTS,
     CENTER,
     EARLIER_AGENTS,
+    EDITOR,
     GREEN,
     GREY,
     MANAGER,
     PIPELINE,
+    R43_AGENTS,
+    R43_CENTER,
+    READER,
     RED,
     REPAIRS,
     RUNNING,
@@ -453,10 +457,16 @@ def _ring(state: dict[str, Any], contracts: set[str]) -> tuple[list[str], list[s
     """The circle a run was made with: stored with the run, or for a run from before that
     told by its contracts."""
     ring: list[str] = state.get("ring") or []
+    center: list[str] = state.get("center") or []
     if ring:
-        return ring, list(CENTER)
-    if contracts & (set(EARLIER_AGENTS) - set(AGENTS)):
+        if center:
+            return ring, center
+        # runs of 2026-12-08 (r43) stored their ring but not their middle
+        return ring, list(R43_CENTER if EDITOR in ring else CENTER)
+    if contracts & (set(EARLIER_AGENTS) - set(R43_AGENTS)):
         return list(EARLIER_AGENTS), [MANAGER]
+    if contracts & {EDITOR, READER}:
+        return list(R43_AGENTS), list(R43_CENTER)
     return list(AGENTS), list(CENTER)
 
 

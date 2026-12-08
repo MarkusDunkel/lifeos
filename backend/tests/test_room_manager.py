@@ -5,11 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from test_application_circle import (  # noqa: F401 - fixtures
     Script,
     World,
+    letter,
+    thin_second_page,
     vault,
-    verdict,
     world,
 )
 from test_room import Setup, item
@@ -110,15 +112,19 @@ def test_an_open_report_covers_a_new_red_of_the_same_contract(
     assert len(board.tickets) == 1
 
 
-def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(world: World) -> None:  # noqa: F811
-    world.run(Script(Verdict=[verdict("editor", quality=3, editor=3)]))  # no improvement
+def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(
+    world: World,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thin_second_page(monkeypatch, times=100)  # still failing after the revision
+    world.run(Script())
     assert world.last.outcome == "red"
     before = [s.seq for s in world.room.store.of_run(world.last.number)]
     board = Board(world.room)
     events = board.manager.run()
     assert len(events) == 1 and "reported manager of #1" in events[0]
     body = board.tickets[0]["body"]
-    assert "Circle manager contract, run 1" in body and "quality" in body
+    assert "Reviewer contract, run 1" in body and "the fixed checks still fail" in body
     assert f"{BASE}/control-room?process=applications-circle&run=1&contract=manager" in body
     # it starts no agent and changes no contract
     assert [s.seq for s in world.room.store.of_run(world.last.number)] == before
@@ -126,10 +132,10 @@ def test_a_circle_that_stopped_red_is_reported_with_a_link_to_its_run(world: Wor
 
 
 def test_a_broken_run_is_reported_where_it_broke_with_its_error(world: World) -> None:  # noqa: F811
-    world.run(Script(Edit=[RuntimeError("usage limit reached")]))
+    world.run(Script(WriterLetter=[RuntimeError("usage limit reached"), letter()]))
     board = Board(world.room)
     assert len(board.manager.run()) == 1
     report = board.tickets[0]
-    assert "Editor contract is red for #1" in report["title"]
+    assert "Writer contract is red for #1" in report["title"]
     assert "technical" in report["body"] and "usage limit reached" in report["body"]
     assert "Resume the run at this agent" in report["body"] and "`resume-run`" in report["body"]

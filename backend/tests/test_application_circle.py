@@ -1,5 +1,5 @@
-"""The application circle: writer, editor and research in the ring, reader and manager in the
-middle, limits, and resuming a broken run."""
+"""The application circle: research and a writer, a reviewer in the middle, one revision,
+limits, and resuming a broken run."""
 
 from __future__ import annotations
 
@@ -17,24 +17,20 @@ from lifeos.core.config import Settings
 from lifeos.core.db import Database
 from lifeos.core.files import FileStore
 from lifeos.core.vault import Vault
+from lifeos.modules.applications import circle as circle_module
 from lifeos.modules.applications.circle import make_application_circle
 from lifeos.modules.applications.circle_parts import (
     Assessment,
     Assignment,
     Brief,
-    BulletEdit,
-    Change,
-    Edit,
-    Fix,
-    Followed,
-    Reading,
-    Verdict,
-    Weak,
+    Point,
+    Review,
     WriterLetter,
-    apply_edit,
+    check_fill,
     check_words,
     clockwise,
     count_words,
+    review_markdown,
 )
 from lifeos.modules.applications.model import Letter
 from lifeos.modules.applications.writer import CvPart, FeedbackItem, Usage
@@ -54,8 +50,8 @@ from lifeos.modules.room.contracts import (
 from lifeos.modules.room.service import CIRCLE, Room
 from lifeos.modules.room.store import RoomStore
 
-AGENTS = ("research", "writer", "editor")
-ONE_PASS = ["research", "CvPart", "WriterLetter", "Edit", "Reading", "Verdict"]
+ONE_PASS = ["research", "CvPart", "WriterLetter", "Review"]
+FILL = "CV: the second page is filled only 20% down (at least 50%): choose more"
 
 
 def paragraphs(words: int, word: str) -> list[str]:
@@ -67,56 +63,34 @@ def cv(feedback: list[FeedbackItem] | None = None) -> CvPart:
     return CvPart(language="de", cv=draft().cv, notes=EMPTY_NOTES, feedback=feedback or [])
 
 
-def letter(words: int = 370, feedback: list[FeedbackItem] | None = None) -> WriterLetter:
+def letter(words: int = 370, feedback: list[FeedbackItem] | None = None,
+           word: str = "Wort") -> WriterLetter:  # fmt: skip
     return WriterLetter(
         letter=Letter(recipient=["Beispiel AG"], subject="Bewerbung als Data Engineer",
                       salutation="Sehr geehrte Damen und Herren,",
-                      paragraphs=paragraphs(words, "Wort")),
+                      paragraphs=paragraphs(words, word)),
         notes=EMPTY_NOTES,
         feedback=feedback or [],
         plan="SQL-Modelle zuerst, dann Pipelines.",
     )  # fmt: skip
 
 
-def edit(words: int = 370, word: str = "Satz", parts: int = 3,
-         feedback: list[FeedbackItem] | None = None) -> Edit:  # fmt: skip
-    return Edit(
-        paragraphs=paragraphs(words, word)[:parts],
-        headline="Data Engineering & Analytics",
-        profile="Ingenieurin, die Daten verständlich macht.",
-        bullets=[BulletEdit(base="acme-sql", text="SQL-Modelle für Analysen")],
-        changes=[Change(where="CV, profile", before="mit Erfahrung in Daten",
-                        after="die Daten verständlich macht", why="konkreter")],
-        notes=EMPTY_NOTES,
-        feedback=feedback or [],
+def point(document: str = "letter", n: int = 1, view: str = "owner") -> Point:
+    return Point(document=document, where=f"paragraph {n}", quote="Wort Wort",  # type: ignore[arg-type]
+                 problem="sagt nichts", change=f"nenne das SQL-Modell {n}", view=view)  # type: ignore[arg-type]  # fmt: skip
+
+
+def review(*points: Point, research: tuple[str, ...] = (), not_defensible: tuple[str, ...] = (),
+           limits: tuple[str, ...] = (), writer: int = 4, quality: int = 4,
+           invite: int = 4) -> Review:  # fmt: skip
+    return Review(
+        defensible=not not_defensible, not_defensible=list(not_defensible), points=list(points),
+        research=list(research), limits=list(limits),
+        assessments=[Assessment(agent="research", score=4, findings=[]),
+                     Assessment(agent="writer", score=writer,
+                                findings=["der Einstieg ist allgemein"] if writer < 4 else [])],
+        quality=quality, invite=invite, summary="Steht gut da.",
     )  # fmt: skip
-
-
-def reading(invite: int = 4, *weak: Weak) -> Reading:
-    return Reading(impression="Solide Datenfrau.", strongest="SQL-Modelle", weak=list(weak),
-                   questions=["Welche Modelle?"], invite=invite, why="passt")  # fmt: skip
-
-
-def weak(kind: str = "content", where: str = "letter, paragraph 1") -> Weak:
-    return Weak(where=where, quote="Wort Wort", problem="sagt nichts", kind=kind)  # type: ignore[arg-type]
-
-
-def verdict(restart: str = "none", quality: int = 4, document: str = "both",
-            followed: tuple[bool, ...] = (), **scores: int) -> Verdict:  # fmt: skip
-    def fixes(a: str) -> list[Fix]:
-        if scores.get(a, 5) >= 4:
-            return []
-        return [Fix(document=document, text=f"improve the {a}")]  # type: ignore[arg-type]
-
-    assessments = [
-        Assessment(agent=a, score=scores.get(a, 5), passed=scores.get(a, 5) >= 4,  # type: ignore[arg-type]
-                   findings=[f"{a} is weak"] if scores.get(a, 5) < 4 else [], fixes=fixes(a))
-        for a in AGENTS
-    ]  # fmt: skip
-    return Verdict(assessments=assessments, quality=quality, defensible=True,
-                   summary="Stands well.", restart_from=restart,  # type: ignore[arg-type]
-                   reader=[Followed(point=i, follow=f, why="ok")
-                           for i, f in enumerate(followed, 1)])  # fmt: skip
 
 
 def applied(number: int) -> FeedbackItem:
@@ -130,8 +104,8 @@ class Script:
 
     def __init__(self, **queues: list[Any]) -> None:
         self.queues: dict[str, list[Any]] = {
-            "CvPart": [cv()], "WriterLetter": [letter()], "Edit": [edit()],
-            "Reading": [reading()], "Verdict": [verdict()], "Brief": [Brief(assignments=[])],
+            "CvPart": [cv()], "WriterLetter": [letter()], "Review": [review()],
+            "Brief": [Brief(assignments=[])],
         } | queues  # fmt: skip
         self.calls: list[tuple[str, str, str]] = []
         self.images: dict[str, int] = {}
@@ -200,6 +174,19 @@ def world(vault: Vault, tmp_path: Path) -> World:  # noqa: F811
     return World(vault, tmp_path)
 
 
+def thin_second_page(monkeypatch: pytest.MonkeyPatch, times: int) -> list[int]:
+    """The second CV page is too empty in the first ``times`` measurements (the test CV has
+    one page, so the measurement is stood in for)."""
+    calls: list[int] = []
+
+    def fake(pages: int | None, fill: float) -> list[str]:
+        calls.append(1)
+        return [FILL] if len(calls) <= times else []
+
+    monkeypatch.setattr(circle_module, "check_fill", fake)
+    return calls
+
+
 # -- fixed checks -------------------------------------------------------------------------------
 
 
@@ -213,80 +200,65 @@ def test_letter_body_must_have_350_to_400_words(words: int, ok: bool) -> None:
         assert f"{words} words" in problems[0]
 
 
-def test_the_editor_changes_language_and_nothing_else() -> None:
-    before = draft()
-    after, problems = apply_edit(before, edit(word="Satz"))
-    assert problems == []
-    assert after.letter.paragraphs[0].startswith("Satz")
-    assert after.cv.profile == "Ingenieurin, die Daten verständlich macht."
-    assert after.cv.positions[0].bullets[0].text == "SQL-Modelle für Analysen"
-    # what is said and chosen stays: recipient, subject, entries and the points' sources
-    assert after.letter.subject == before.letter.subject
-    assert after.letter.recipient == before.letter.recipient
-    assert [b.base for p in after.cv.positions for b in p.bullets] == ["acme-sql"]
-    assert before.letter.paragraphs[0].startswith("Absatz")  # the writer's draft is untouched
-
-    numbered = edit()
-    numbered.paragraphs = [f"[{i}] Satz." for i in range(1, 4)]
-    assert apply_edit(before, numbered)[0].letter.paragraphs == ["Satz."] * 3
-
-    shorter, problems = apply_edit(before, edit(parts=2))
-    assert shorter.letter.paragraphs == before.letter.paragraphs
-    assert problems == ["letter: the edit has 2 paragraphs, the letter has 3; keep their number"]
-    invented = edit()
-    invented.bullets.append(BulletEdit(base="acme-kubernetes", text="Kubernetes"))
-    assert apply_edit(before, invented)[1] == [
-        "CV: the edit names points the CV does not show: acme-kubernetes"
-    ]
+def test_a_second_cv_page_is_filled_at_least_half() -> None:
+    assert check_fill(1, 0.1) == []  # one page: nothing to fill
+    assert check_fill(2, 0.6) == []
+    problem = check_fill(2, 0.19)
+    assert problem[0].startswith("CV: the second page is filled only 19% down (at least 50%)")
+    assert "shorten the CV to one page" in problem[0]
 
 
 def test_the_order_is_clockwise() -> None:
-    assert clockwise("research") == ["research", "writer", "editor"]
-    assert clockwise("writer") == ["writer", "editor"]
-    assert clockwise("editor") == ["editor"]
+    assert clockwise("research") == ["research", "writer"]
+    assert clockwise("writer") == ["writer"]
+
+
+def test_the_reviewers_judgement_reads_well() -> None:
+    text = review_markdown(review(point("cv", 1, "company"), limits=("keine RAG-Erfahrung",)))
+    assert "Defensible: yes · as good as the sent ones: 4 of 5 · would invite: 4 of 5" in text
+    assert "1. CV, paragraph 1 (company): „Wort Wort“: sagt nichts" in text
+    assert "→ nenne das SQL-Modell 1" in text and "## Limits (for the owner)" in text
 
 
 # -- a run --------------------------------------------------------------------------------------
 
 
-def test_three_agents_write_a_reader_reads_and_the_manager_accepts(world: World) -> None:
-    llm = Script(Verdict=[verdict(followed=(True,))], Reading=[reading(4, weak("language"))])
+def test_research_writes_the_reviewer_has_no_point_and_it_goes_to_the_owner(
+    world: World,
+) -> None:
+    llm = Script(Review=[review(limits=("keine RAG-Erfahrung",))])
     events = world.run(llm)
     assert events == ["#1 writer: done – Beispiel AG"]
     assert world.gh.values(world.item) == {"Status": "In Review"}
     assert llm.kinds == ONE_PASS
-    # the writer learns from the sent applications; so do the editor and the manager
+    # the writer and the reviewer learn from the sent applications
     assert "<example_cvs>" in llm.system("CvPart")
     assert "<example_letters>" in llm.system("WriterLetter")
-    assert "<example_letters>" in llm.system("Edit")
-    manager = llm.system("Verdict")
-    assert "<example_letters>" in manager and "<example_cvs>" in manager
-    assert "<rubric_writer>" in manager and "<rubric_editor>" in manager
-    assert "<reader>" in llm.prompts("Verdict")[0] and "<changes>" in llm.prompts("Verdict")[0]
-    # the reader reads like the company: rendered pages, no master CV, no guide, no examples
-    reader = llm.system("Reading") + llm.prompts("Reading")[0]
-    assert "<master_cv>" not in reader and "<example_letters>" not in reader
-    assert llm.images["Reading"] >= 2 and llm.images["Verdict"] >= 2
+    reviewer = llm.system("Review")
+    assert "<example_letters>" in reviewer and "<example_cvs>" in reviewer
+    assert "<rubric_writer>" in reviewer and "<rubric_research>" in reviewer
+    assert "<master_cv>" in reviewer
+    # what the code measured stands next to the images, so pages are not miscounted
+    measured = llm.prompts("Review")[0]
+    assert "<measured>" in measured and "Cover letter: 1 page(s). CV: 1 page(s)." in measured
+    assert "first the cover letter (1), then the CV (1)" in measured
+    assert llm.images["Review"] == 2
     # a run without comments writes afresh: no earlier draft to lean on
     assert "<previous_draft>" not in llm.prompts("WriterLetter")[0]
 
     run = world.last
     assert (run.outcome, run.stop_reason) == ("passed", "accepted")
-    for step, agent in enumerate(AGENTS, start=1):
-        state = world.now(agent)
-        assert state.status == GREEN and state.read.reason == "Manager: score 5 of 5"
-        assert world.now(agent, step).step == step  # as it was right after its own step
-    writer, editor = world.now("writer"), world.now("editor")
+    assert world.now("research").status == GREEN and world.now("research", 1).step == 1
+    writer = world.now("writer")
+    assert writer.status == GREEN and writer.read.reason == "Reviewer: score 4 of 5"
     assert writer.fields["words"] == 370 and writer.fields["plan"].startswith("SQL")
-    assert writer.fields["pages"] == {"letter": 1, "cv": 1}
-    assert editor.fields["changed"] == 1 and editor.fields["changes"]["rev"]
-    reader_state = world.now("reader")
-    assert reader_state.status == GREEN and reader_state.fields["invite"] == 4
-    assert reader_state.read.reason == "Manager follows 1 of 1 points"
-    assert reader_state.fields["followed"][0]["follow"] is True
-    assert world.now("manager").fields["decision"].startswith("accepted")
-    assert world.now("manager").fields["goal"]["quality"] == 4
-    assert world.now("manager").fields["rubrics"][0]["rev"]  # which state of the rubric
+    assert writer.fields["pages"] == {"letter": 1, "cv": 1} and writer.fields["fill"] is None
+    reviewer_state = world.now("manager")
+    assert reviewer_state.fields["decision"] == "accepted: no point for the writer"
+    assert reviewer_state.fields["goal"]["quality"] == 4
+    assert reviewer_state.fields["goal"]["limits"] == ["keine RAG-Erfahrung"]
+    assert reviewer_state.fields["judgement"]["rev"] and reviewer_state.fields["points"] is None
+    assert reviewer_state.fields["rubrics"][0]["rev"]  # which state of the rubric
 
     order, result = world.room.current("C2", 1), world.room.current("C3", 1)
     assert order.status == GREEN and "taken by run 1" in order.read.reason
@@ -296,133 +268,131 @@ def test_three_agents_write_a_reader_reads_and_the_manager_accepts(world: World)
 
     folder = world.vault.resolve(FOLDER)
     assert (folder / "CV.md").is_file() and (folder / "review.yaml").is_file()
-    assert not (folder / "Strategy.md").exists()
-    sent = world.sent_draft()  # what goes to review is the edited draft
-    assert sent["letter"]["paragraphs"][0].startswith("Satz")
-    assert sent["cv"]["profile"] == "Ingenieurin, die Daten verständlich macht."
     report = world.gh.comments[-1][1]
-    assert "accepted by the manager after 1 round" in report
-    assert "reader would invite 4/5" in report and "as good as the sent ones 4/5" in report
-    assert "Research 5 · Writer 5 · Editor 5" in report
+    assert "the reviewer had no point to change · would invite 4/5" in report
+    assert "as good as the sent ones 4/5" in report and "Research 4 · Writer 4" in report
+    assert "keine RAG-Erfahrung" in report  # a limit goes to the owner, not to the writer
     kinds = world.kinds()
     assert kinds[0] == "run_started" and kinds[-1] == "run_ended"
-    assert kinds.count("step_started") == 5 and "tokens" in kinds
+    assert kinds.count("step_started") == 3 and "tokens" in kinds
 
 
-def test_writer_and_editor_correct_their_own_fixed_checks(world: World) -> None:
-    llm = Script(WriterLetter=[letter(342), letter(370)], Edit=[edit(parts=2), edit()])
+def test_the_writer_corrects_its_own_fixed_checks(world: World) -> None:
+    llm = Script(WriterLetter=[letter(342), letter(370)])
     world.run(llm)
-    assert llm.kinds.count("WriterLetter") == 2 and llm.kinds.count("Edit") == 2
+    assert llm.kinds == ["research", "CvPart", "WriterLetter", "WriterLetter", "Review"]
     assert "342 words" in llm.prompts("WriterLetter")[1]  # the second try is told what failed
-    assert "keep their number" in llm.prompts("Edit")[1]
-    assert llm.kinds.count("Verdict") == 1 and world.last.outcome == "passed"
-    assert world.kinds().count("retry") == 2
+    assert world.last.outcome == "passed" and world.kinds().count("retry") == 1
 
 
-def test_language_goes_back_to_the_editor_alone(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", editor=3), verdict()],
-                 Edit=[edit(word="Erst"), edit(word="Dann")])  # fmt: skip
+def test_points_on_the_letter_are_revised_once_without_a_second_review(world: World) -> None:
+    llm = Script(Review=[review(point("letter", 1), point("letter", 2), writer=3)],
+                 WriterLetter=[letter(word="Erst"), letter(word="Dann")])  # fmt: skip
     world.run(llm)
-    assert llm.kinds == [*ONE_PASS, "Edit", "Reading", "Verdict"]
-    second = llm.prompts("Edit")[1]
-    assert "improve the editor" in second  # the manager's fix, word for word
-    assert "Erst Erst" in second  # it works on from its own last edit
-    judged = world.now("editor", 5)  # after the manager's first judgement
-    assert (judged.status, judged.fault, judged.reason) == (RED, QUALITY, "Manager: editor is weak")
-    assert judged.repair == REPAIR_RESUME
-    assert world.now("writer").status == GREEN  # the writer's work stays
+    # only the letter is written again, and nobody reviews the revision: the owner decides
+    assert llm.kinds == [*ONE_PASS, "WriterLetter"]
+    second = llm.prompts("WriterLetter")[1]
+    assert "paragraph 1: „Wort Wort“ – sagt nichts Change: nenne das SQL-Modell 1" in second
+    assert "nenne das SQL-Modell 2" in second and "Erst Erst" in second  # on its own draft
+    judged = world.now("writer", 3)  # as the review left it
+    assert (judged.status, judged.fault) == (RED, QUALITY)
+    assert judged.read.reason == "Reviewer: der Einstieg ist allgemein"
+    assert world.now("writer").status == GREEN  # the revision
+    run = world.last
+    assert (run.outcome, run.stop_reason) == ("passed", "revised once after the review")
+    assert world.now("manager").fields["decision"] == "revised once after the review: to the owner"
+    assert world.room.current("C3", 1).fields["outcome"] == "revised once after the review"
     assert world.sent_draft()["letter"]["paragraphs"][0].startswith("Dann")
-    assert "after 2 round" in world.gh.comments[-1][1]
+    report = world.gh.comments[-1][1]
+    assert "revised once after 2 point(s) of the reviewer" in report
+    assert "- Letter, paragraph 1: sagt nichts → nenne das SQL-Modell 1" in report
+    assert world.last.data["state"]["result"]["revised"] is True
 
 
-def test_content_goes_back_to_the_writer_and_then_the_editor(world: World) -> None:
-    llm = Script(Verdict=[verdict("writer", document="letter", writer=2), verdict()])
+def test_points_on_both_documents_rewrite_both(world: World) -> None:
+    llm = Script(Review=[review(point("cv", 1), point("letter", 2))])
     world.run(llm)
-    # only the document the fix names is written again; the editor follows it
-    assert llm.kinds == [*ONE_PASS, "WriterLetter", "Edit", "Reading", "Verdict"]
-    assert "improve the writer" in llm.prompts("WriterLetter")[1]
-    void = world.now("editor", 6)  # the draft changed: the edit built on it is void
-    assert (void.status, void.note) == (GREY, "invalid since step 6")
-    first, second = world.last.data["state"]["verdicts"]
-    assert first["start"] == "writer" and first["scores"]["writer"] == 2
-    assert second["start"] is None and world.last.outcome == "passed"
+    assert llm.kinds == [*ONE_PASS, "CvPart", "WriterLetter"]
+    assert "nenne das SQL-Modell 1" in llm.prompts("CvPart")[1]
+    assert "nenne das SQL-Modell 1" not in llm.prompts("WriterLetter")[1]
+    assert "nenne das SQL-Modell 2" in llm.prompts("WriterLetter")[1]
 
 
-def test_a_missing_company_fact_goes_back_to_research(world: World) -> None:
-    llm = Script(Verdict=[verdict("research", research=3), verdict()])
+def test_the_writer_gets_at_most_five_points(world: World) -> None:
+    llm = Script(Review=[review(*(point("letter", n) for n in range(1, 8)))])
     world.run(llm)
-    assert llm.kinds == [*ONE_PASS, "research", "CvPart", "WriterLetter", "Edit", "Reading",
-                         "Verdict"]  # fmt: skip
-    assert "<manager_findings>" in llm.prompts("research")[1]
-    assert "improve the research" in llm.prompts("research")[1]
+    revision = llm.prompts("WriterLetter")[1]
+    assert "nenne das SQL-Modell 5" in revision and "nenne das SQL-Modell 6" not in revision
+    assert len(world.now("manager", 3).fields["points"]) == 5
 
 
-def test_the_reader_has_a_say_even_when_the_manager_accepts(world: World) -> None:
-    llm = Script(Reading=[reading(3, weak("content")), reading(4)])
+def test_a_claim_that_is_not_defensible_goes_to_the_writer(world: World) -> None:
+    llm = Script(Review=[review(not_defensible=("Absatz 2: 'leitete das Team' steht nicht im "
+                                                "Master",))])  # fmt: skip
     world.run(llm)
-    # the manager said "none", but the reader would not invite: back to the writer
-    assert llm.kinds == [*ONE_PASS, "WriterLetter", "Edit", "Reading", "Verdict"]
-    assert "the reader: letter, paragraph 1" in llm.prompts("WriterLetter")[1]
-    assert world.last.data["state"]["verdicts"][0]["start"] == "writer"
+    assert llm.kinds == [*ONE_PASS, "CvPart", "WriterLetter"]  # "both": both documents
+    assert "not defensible: Absatz 2" in llm.prompts("WriterLetter")[1]
+    assert world.now("manager", 3).fields["goal"]["defensible"] is False
+
+
+def test_a_missing_company_fact_is_looked_up_before_the_revision(world: World) -> None:
+    llm = Script(Review=[review(research=("Welche Datenplattform nutzt Beispiel AG?",))])
+    world.run(llm)
+    assert llm.kinds == [*ONE_PASS, "research", "WriterLetter"]
+    assert "<reviewer_findings>" in llm.prompts("research")[1]
+    assert "Welche Datenplattform" in llm.prompts("research")[1]
+    assert "the research notes were completed" in llm.prompts("WriterLetter")[1]
+    void = world.now("writer", 4)  # the research changed: the draft built on it is void
+    assert (void.status, void.note) == (GREY, "invalid since step 4")
     assert world.last.outcome == "passed"
 
 
-def test_language_points_of_the_reader_go_to_the_editor(world: World) -> None:
-    llm = Script(Reading=[reading(3, weak("language")), reading(4)])
+def test_a_thin_second_page_is_corrected_by_the_writer(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thin_second_page(monkeypatch, times=1)
+    llm = Script()
     world.run(llm)
-    assert llm.kinds == [*ONE_PASS, "Edit", "Reading", "Verdict"]
-    assert "the reader: letter, paragraph 1" in llm.prompts("Edit")[1]
+    assert llm.kinds == ["research", "CvPart", "CvPart", "WriterLetter", "Review"]
+    assert "the second page is filled only 20% down" in llm.prompts("CvPart")[1]
+    assert "Fixed checks still open" not in llm.prompts("Review")[0]
+    assert world.last.outcome == "passed"
 
 
-def test_a_draft_weaker_than_the_sent_ones_is_not_accepted(world: World) -> None:
-    llm = Script(Verdict=[verdict(quality=3), verdict()], Reading=[reading(4, weak("content"))])
-    world.run(llm)
-    assert llm.kinds.count("Verdict") == 2 and world.last.number == 1
-    assert world.last.data["state"]["verdicts"][0]["start"] == "writer"
-
-
-def test_the_circle_stops_after_three_rounds_and_still_goes_to_review(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", quality=2, editor=2),
-                          verdict("editor", quality=3, editor=3),
-                          verdict("editor", quality=3, editor=2, writer=3)])  # fmt: skip
+def test_what_the_writer_cannot_fix_reaches_the_reviewer_and_ends_red(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thin_second_page(monkeypatch, times=100)
+    llm = Script()
     events = world.run(llm)
-    assert events == ["#1 writer: done – Beispiel AG"]
-    assert world.gh.values(world.item) == {"Status": "In Review"}
-    assert llm.kinds.count("Verdict") == 3
+    assert events == ["#1 writer: done – Beispiel AG"]  # it still goes to the owner
+    # three tries, then the reviewer sees it as a measured fact; the revision tries again
+    assert llm.kinds == ["research", "CvPart", "CvPart", "CvPart", "WriterLetter", "Review",
+                         "CvPart", "CvPart", "CvPart"]  # fmt: skip
+    measured = llm.prompts("Review")[0]
+    assert "Fixed checks still open after the writer's own corrections:" in measured
+    assert FILL in measured
     run = world.last
-    assert (run.outcome, run.stop_reason) == ("red", "limit of 3 rounds reached")
-    manager = world.now("manager")
-    assert manager.status == RED and "open at Writer, Editor" in manager.reason
+    assert (run.outcome, run.stop_reason) == (
+        "red",
+        "the fixed checks still fail after the revision",
+    )
+    reviewer = world.now("manager")
+    assert reviewer.status == RED and FILL in reviewer.reason
     result = world.room.current("C3", 1)
     assert result.status == GREEN and "open findings" in result.note  # handed over anyway
     report = world.gh.comments[-1][1]
-    assert "stopped with open findings (limit of 3 rounds reached)" in report
-    assert "Editor: improve the editor" in report
+    assert "stopped with open findings (the fixed checks still fail after the revision)" in report
+    assert "**Still open**" in report and FILL in report
 
 
-def test_the_circle_stops_when_a_round_brings_no_improvement(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", quality=3, editor=3)])
-    world.run(llm)
-    assert llm.kinds.count("Verdict") == 2
-    assert world.last.stop_reason == "no improvement over the round before"
-
-
-def test_the_best_draft_goes_to_review_when_a_later_round_is_worse(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", quality=4, editor=3), verdict("editor", quality=2)],
-                 Edit=[edit(word="Gut"), edit(word="Schlechter")])  # fmt: skip
-    world.run(llm)
-    assert world.last.stop_reason == "no improvement over the round before"
-    assert world.sent_draft()["letter"]["paragraphs"][0].startswith("Gut")
-    assert world.last.data["state"]["best"]["round"] == 1
-
-
-def test_the_circle_stops_at_the_budget_counted_at_list_price(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", quality=3, editor=3)])
+def test_the_budget_stops_before_the_revision(world: World) -> None:
+    llm = Script(Review=[review(point())])
     llm.usage = Usage(0.0, 0, 1000, list_usd=2.0)  # the subscription bills nothing
     world.run(llm)
-    assert llm.kinds.count("Verdict") == 1
-    assert world.last.stop_reason == "budget of 5.00 € reached"
-    assert world.last.cost_eur > 5
+    assert llm.kinds == ONE_PASS
+    assert world.last.stop_reason == "budget of 5.00 € reached" and world.last.cost_eur > 5
+    assert world.now("manager").status == RED
 
 
 # -- the owner's comments -----------------------------------------------------------------------
@@ -443,44 +413,37 @@ def test_a_new_run_without_comments_writes_afresh_and_a_revision_sees_the_draft(
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
     revised = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])])
     world.run(revised)
-    assert revised.kinds == ["Brief", "CvPart", "WriterLetter", "Edit", "Reading", "Verdict"]
+    assert revised.kinds == ["Brief", "CvPart", "WriterLetter", "Review"]  # research stays
     assert "<previous_draft>" in revised.prompts("WriterLetter")[0]
-    assert "<previous_draft>" in revised.prompts("Edit")[0]  # the editor keeps what was read
+    assert "<previous_draft>" in revised.prompts("Review")[0]
+    assert "these are yours to apply: 1" in revised.prompts("WriterLetter")[0]
     assert world.now("research").note == "taken over from the previous run"
-
-
-def test_a_comment_on_language_starts_the_revision_at_the_editor(world: World) -> None:
-    world.run(Script())
-    world.gh.add_comment("I1", "Das Wort 'spannend' bitte streichen.")
-    world.again()
-    brief = Brief(assignments=[Assignment(number=1, agent="editor", why="a word")])
-    llm = Script(Brief=[brief], Edit=[edit(feedback=[applied(1)])])
-    world.run(llm)
-    assert llm.kinds == ["Brief", "Edit", "Reading", "Verdict"]  # research and writer stay
-    assert "these are yours to apply: 1" in llm.prompts("Edit")[0]
-    assert world.now("writer").note == "taken over from the previous run"
     rows = world.now("manager").fields["comments"]
-    assert rows == [{"n": 1, "text": "Das Wort 'spannend' bitte streichen.", "agent": "Editor",
-                     "applied": True}]  # fmt: skip
-    assert world.now("editor").fields["comments"][0]["understood"] == "gekürzt"
-    assert world.last.number == 2 and world.last.outcome == "passed"
+    assert rows == [{"n": 1, "text": "Betone SQL stärker.", "agent": "Writer", "applied": True}]
+    assert world.last.number == 3 and world.last.outcome == "passed"
 
 
-def test_a_comment_nobody_applied_sends_the_work_back_without_asking_the_model(
-    world: World,
-) -> None:
+def test_a_question_of_fact_starts_the_revision_at_research(world: World) -> None:
+    world.run(Script())
+    world.gh.add_comment("I1", "Wer ist die Ansprechperson?")
+    world.again()
+    brief = Brief(assignments=[Assignment(number=1, agent="research", why="a fact")])
+    llm = Script(Brief=[brief])
+    world.run(llm)
+    assert llm.kinds == ["Brief", "research", "CvPart", "WriterLetter", "Review"]
+    assert "these are yours to apply: 1" in llm.prompts("research")[0]
+
+
+def test_a_comment_nobody_applied_is_a_point_for_the_revision(world: World) -> None:
     world.gh.add_comment("I1", "Betone SQL stärker.")
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="focus")])
     llm = Script(Brief=[brief], WriterLetter=[letter(), letter(feedback=[applied(1)])])
     world.run(llm)
-    # the reader does not read and the manager does not judge while a fixed check fails
-    assert llm.kinds == ["Brief", "research", "CvPart", "WriterLetter", "Edit",
-                         "CvPart", "WriterLetter", "Edit", "Reading", "Verdict"]  # fmt: skip
+    # the reviewer sees it as a fixed check; the writer gets it in the revision
+    assert llm.kinds == ["Brief", "research", "CvPart", "WriterLetter", "Review",
+                         "CvPart", "WriterLetter"]  # fmt: skip
+    assert "comment 1 of the owner was not applied" in llm.prompts("Review")[0]
     assert "comment 1 of the owner was not applied" in llm.prompts("WriterLetter")[1]
-    assert world.last.data["state"]["verdicts"][0]["fixed"] == {
-        "writer": ["comment 1 of the owner was not applied"]
-    }
-    assert world.now("reader", 5) is None  # nothing was read in the first pass
     assert world.last.outcome == "passed"
 
 
@@ -488,11 +451,11 @@ def test_a_comment_nobody_applied_sends_the_work_back_without_asking_the_model(
 
 
 def test_a_broken_run_is_red_where_it_broke_and_continues_there(world: World) -> None:
-    llm = Script(Edit=[RuntimeError("usage limit reached"), edit()])
+    llm = Script(Review=[RuntimeError("usage limit reached"), review()])
     events = world.run(llm)
     assert "error" in events[0]
     assert world.gh.values(world.item)["AI"] == "blocked"
-    broken = world.now("editor")
+    broken = world.now("manager")
     assert (broken.status, broken.fault, broken.repair) == (RED, TECHNICAL, REPAIR_RESUME)
     assert "usage limit reached" in broken.error and broken.step == 3
     assert world.last.outcome == "error"
@@ -500,19 +463,29 @@ def test_a_broken_run_is_red_where_it_broke_and_continues_there(world: World) ->
 
     circle_repairs(world.room, lambda: world.gh, "someone/4")
     done = world.room.repair(REPAIR_RESUME, 1, requested_by="LifeOS manager")
-    assert done["state"] == "done" and "run 1 continues at editor" in done["result"]
+    assert done["state"] == "done" and "run 1 continues at the manager" in done["result"]
     assert "AI" not in world.gh.values(world.item)  # the ticket is free: the team takes it
     again = Script()
     world.run(again)
-    assert again.kinds == ["Edit", "Reading", "Verdict"]  # nothing is done twice
+    assert again.kinds == ["Review"]  # nothing is done twice
     assert world.last.number == 1 and world.last.outcome == "passed"
-    assert world.now("editor").status == GREEN
-    assert [s.status for s in world.room.store.history("editor", 1, 1)][:2] == [RED, GREEN]
     assert "run_resumed" in world.kinds()
 
 
+def test_a_run_broken_in_the_writer_continues_at_the_writer(world: World) -> None:
+    world.run(Script(WriterLetter=[RuntimeError("timeout"), letter()]))
+    broken = world.now("writer")
+    assert (broken.status, broken.fault) == (RED, TECHNICAL)
+    circle_repairs(world.room, lambda: world.gh, "someone/4")
+    assert "continues at writer" in world.room.repair(REPAIR_RESUME, 1)["result"]
+    again = Script()
+    world.run(again)
+    assert again.kinds == ["CvPart", "WriterLetter", "Review"]
+    assert [s.status for s in world.room.store.history("writer", 1, 1)][:2] == [RED, GREEN]
+
+
 def test_restarting_the_circle_begins_a_new_run(world: World) -> None:
-    world.run(Script(Edit=[RuntimeError("timeout"), edit()]))
+    world.run(Script(WriterLetter=[RuntimeError("timeout"), letter()]))
     circle_repairs(world.room, lambda: world.gh, "someone/4")
     done = world.room.repair(REPAIR_RESTART, 1)
     assert "begins a new run" in done["result"]
@@ -538,43 +511,48 @@ def test_the_switch_chooses_between_writer_and_circle(tmp_path: Path) -> None:
 
 
 def test_a_run_can_be_looked_at_as_it_was_after_any_step(world: World) -> None:
-    llm = Script(Verdict=[verdict("editor", editor=2), verdict()])
+    llm = Script(Review=[review(point("letter"), writer=3)])
     llm.usage = Usage(0.05, 0, 1200)
     world.run(llm)
     view = world.room.run_view(1)
-    assert view["ring"] == ["research", "writer", "editor"]
-    assert view["center"] == ["reader", "manager"]
+    assert view["ring"] == ["research", "writer"] and view["center"] == ["manager"]
     assert [(s["step"], s["agent"]) for s in view["steps"]] == [
-        (1, "research"), (2, "writer"), (3, "editor"), (4, "reader"), (5, "manager"),
-        (6, "editor"), (7, "reader"), (8, "manager"),
+        (1, "research"), (2, "writer"), (3, "manager"), (4, "writer"), (5, "manager"),
     ]  # fmt: skip
-    assert view["live"] is False and view["working"] is None and view["lastStep"] == 8
-    assert view["steps"][5]["rework"] is True and view["steps"][4]["decision"].startswith("back")
-    assert view["run"]["outcome"] == "passed" and view["run"]["rounds"] == 2
-    assert view["run"]["interview"] == 4
-    assert [r["scores"]["editor"] for r in view["rounds"]] == [2, 5]
+    assert view["live"] is False and view["working"] is None and view["lastStep"] == 5
+    assert view["steps"][3]["rework"] is True and view["steps"][2]["decision"].startswith("back")
+    assert view["run"]["outcome"] == "passed" and view["run"]["interview"] == 4
+    assert [r["scores"]["writer"] for r in view["rounds"]] == [3]  # one review
+    assert view["rounds"][0]["quality"] == 4
 
-    then = world.room.run_view(1, step=3)
-    assert set(then["contracts"]) == {"research", "writer", "editor", "manager"}  # not read yet
-    assert then["contracts"]["editor"]["status"] == GREEN and then["rounds"] == []
+    then = world.room.run_view(1, step=2)
+    assert set(then["contracts"]) == {"research", "writer", "manager"}  # the order, not judged
+    assert then["contracts"]["writer"]["status"] == GREEN and then["rounds"] == []
     assert then["tokens"] < view["tokens"]
-    after = world.room.run_view(1, step=5)
-    assert after["contracts"]["editor"]["status"] == RED
-    assert after["contracts"]["reader"]["fields"]["invite"] == 4
-    assert after["decisions"][0]["start"] == "editor"
+    after = world.room.run_view(1, step=3)
+    assert after["contracts"]["writer"]["status"] == RED
+    assert after["decisions"][0]["start"] == "writer"
     assert world.room.runs(1)[0]["number"] == 1
 
 
-def test_a_run_of_the_earlier_circle_is_still_shown_with_its_four_agents(world: World) -> None:
+def test_runs_of_the_earlier_circles_are_still_shown(world: World) -> None:
     store = world.room.store
-    run = store.start_run(CIRCLE, 1, world.room.now(), {})
-    for step, agent in enumerate(("research", "strategy", "cv", "letter"), start=1):
-        store.add_event(1, "step_started", world.room.now(), run=run.number, step=step,
-                        agent=agent, detail={})  # fmt: skip
-        world.room.put(State(agent, 1, written=Check(GREEN), run=run.number, step=step),
-                       fulfilled=True, kind=TYPES[agent])  # fmt: skip
-    view = world.room.run_view(run.number)
-    assert view["ring"] == ["research", "strategy", "cv", "letter"]
-    assert view["center"] == ["manager"]
-    assert view["contracts"]["strategy"]["status"] == GREEN
-    assert TYPES["strategy"].label == "Strategy (earlier circle)"
+
+    def old_run(agents: tuple[str, ...], state: dict[str, Any] | None = None) -> int:
+        run = store.start_run(CIRCLE, 1, world.room.now(), {"state": state} if state else {})
+        for step, agent in enumerate(agents, start=1):
+            store.add_event(1, "step_started", world.room.now(), run=run.number, step=step,
+                            agent=agent, detail={})  # fmt: skip
+            world.room.put(State(agent, 1, written=Check(GREEN), run=run.number, step=step),
+                           fulfilled=True, kind=TYPES[agent])  # fmt: skip
+        return run.number
+
+    first = world.room.run_view(old_run(("research", "strategy", "cv", "letter")))
+    assert first["ring"] == ["research", "strategy", "cv", "letter"]
+    assert first["center"] == ["manager"] and first["contracts"]["strategy"]["status"] == GREEN
+    # the circle of 2026-12-08 stored its ring, not its middle
+    ring = ["research", "writer", "editor"]
+    second = world.room.run_view(old_run(("research", "writer", "editor", "reader"),
+                                         {"ring": ring}))  # fmt: skip
+    assert second["ring"] == ring and second["center"] == ["reader", "manager"]
+    assert second["contracts"]["reader"]["status"] == GREEN
