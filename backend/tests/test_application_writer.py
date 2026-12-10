@@ -11,7 +11,12 @@ from test_applications_render import MASTER, PERSONAL, draft
 from lifeos.agents import comments
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.model import ChosenBullet
-from lifeos.modules.applications.profile import GUIDE_FILE, MASTER_FILE, PERSONAL_FILE
+from lifeos.modules.applications.profile import (
+    GUIDE_FILE,
+    LESSONS_FILE,
+    MASTER_FILE,
+    PERSONAL_FILE,
+)
 from lifeos.modules.applications.service import INDEX_FILE
 from lifeos.modules.applications.writer import (
     Check,
@@ -27,7 +32,9 @@ from lifeos.modules.applications.writer import (
 )
 
 EMPTY_NOTES = Notes(decisions=[], uncertain=[], please_check=[])
-FOLDER = "ready/knowledge/Career/Applications/2026-01-01 Beispiel AG – Data Engineer"
+NAME = "2026-01-01 Beispiel AG – Data Engineer"
+FOLDER = f"ready/knowledge/Career/Applications/Drafts/{NAME}"
+SENT = f"ready/knowledge/Career/Applications/Sent/{NAME}"  # where it lies once sent
 WRITER = """---
 name: writer
 title: Writer
@@ -230,27 +237,26 @@ def test_revision_uses_owner_feedback_and_updates_the_research(gh, vault) -> Non
     assert "Adresse recherchieren" in research_prompt  # the owner's comments steer it
     prompt = llm.calls[1][2]
     assert "<owner_feedback>" in prompt and "Einleitung kürzer" in prompt
-    assert "<previous_draft>" in prompt and "leave everything nobody commented on" in prompt
+    assert "<previous_draft>" in prompt and "What nobody commented on may change" in prompt
     assert "Übernommen" not in prompt and comments.marker("writer") not in prompt
     review_prompt = llm.calls[3][2]
     assert "<previous_draft>" in review_prompt  # the reviewer checks what stayed
     assert llm.images[2] and llm.images[2][0][1:4] == b"PNG"  # and sees the pages
 
 
-def test_feedback_is_reported_as_read_and_general_points_become_proposals(gh, vault) -> None:
+def test_feedback_is_reported_as_read_and_general_points_become_lessons(gh, vault) -> None:
     mirrored(gh, vault)
     item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     run(gh, vault, FakeLlm([output(), review()]))
     gh.add_comment("I1", "Einleitung kürzer.")
     gh.add_comment("I1", "Und generell: nie das Gehalt nennen.")
     gh.values(item)["Status"] = "Active"
+    lesson = "Nie ein Gehalt nennen, außer das Inserat verlangt es."
     read = [
         FeedbackItem(number=1, comment="Einleitung kürzer", applied=True, understood="Gekürzt.",
-                     general=False, proposal_title="", proposal_body=""),
+                     general=False),
         FeedbackItem(number=2, comment="nie das Gehalt nennen", applied=True,
-                     understood="Gilt künftig immer.",
-                     general=True, proposal_title="Writer: never name a salary",
-                     proposal_body="Occasion: comment on #1."),
+                     understood="Gilt künftig immer.", general=True, lesson=lesson),
     ]  # fmt: skip
     llm = FakeLlm([output(feedback=read), review()])
     run(gh, vault, llm)
@@ -258,6 +264,27 @@ def test_feedback_is_reported_as_read_and_general_points_become_proposals(gh, va
     report = gh.comments[-1][1]
     assert "“Einleitung kürzer” → for this ticket: Gekürzt." in report
     assert "“nie das Gehalt nennen” → general: Gilt künftig immer." in report
+    # the lesson goes to the lessons file, with where it comes from, and the report names it
+    assert f"**Noted for every future application** (`{LESSONS_FILE}`)\n- {lesson}" in report
+    lessons = vault.resolve(LESSONS_FILE).read_text(encoding="utf-8")
+    assert "## Neu, noch nicht eingeordnet\n\n" in lessons
+    assert f"- {lesson} (Herkunft: someone/board#1 · " in lessons
+    assert "Einleitung" not in lessons  # only what holds beyond this application
+    # no proposal ticket for the assistant any more
+    assert [i["title"] for i in gh.issues.values()] == ["Beispiel AG – Data Engineer"]
+    assert "Proposals in the inbox" not in report
+    # what the owner wrote on the ticket is kept next to the documents
+    said = vault.resolve(f"{FOLDER}/Comments.md").read_text(encoding="utf-8")
+    assert "## On the ticket\n\n1. Einleitung kürzer.\n2. Und generell: nie das Gehalt" in said
+
+    # the next run reads the lesson with the knowledge and does not note it a second time
+    gh.add_comment("I1", "Schluss kürzer.")
+    gh.values(item)["Status"] = "Active"
+    again = FakeLlm([output(feedback=read), review()])
+    run(gh, vault, again)
+    assert lesson in again.calls[1][1] and lesson in again.calls[2][1]
+    assert vault.resolve(LESSONS_FILE).read_text(encoding="utf-8").count(lesson) == 1
+    assert "Noted for every future application" not in gh.comments[-1][1]
 
 
 def test_unknown_folder_asks(gh, vault) -> None:
@@ -343,12 +370,12 @@ def test_review_feedback_is_read_from_the_rounds_and_answered(gh, vault) -> None
 
     read = [
         FeedbackItem(number=1, comment="kürzer", applied=True, understood="Gekürzt.",
-                     general=False, proposal_title="", proposal_body=""),
+                     general=False),
         FeedbackItem(number=2, comment="Betreff", applied=True, understood="Betreff gekürzt.",
-                     general=False, proposal_title="", proposal_body=""),
+                     general=False),
         FeedbackItem(number=3, comment="Titel", applied=False,
                      understood="Der Titel steht so im Master-Lebenslauf.",
-                     general=False, proposal_title="", proposal_body=""),
+                     general=False),
     ]  # fmt: skip
     llm = FakeLlm([output(feedback=read), review()])
     run(gh, vault, llm)
@@ -406,38 +433,44 @@ def test_pdfs_of_earlier_runs_are_removed_and_sent_applications_are_not_rewritte
     assert llm.calls == [] and (folder / "Cover-Letter.pdf").read_bytes() == b"%PDF letter"
 
 
-def test_sent_freezes_the_pdfs_and_keeps_the_letter_as_an_example(gh, vault) -> None:
+def test_sent_moves_the_application_to_sent_and_freezes_the_pdfs(gh, vault) -> None:
     from types import SimpleNamespace
 
-    from lifeos.modules.applications.profile import EXAMPLES_DIR
     from lifeos.modules.applications.service import Applications
     from lifeos.modules.jobsearch.store import JobStore
 
     mirrored(gh, vault)
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     run(gh, vault, FakeLlm([output(), review()]))
-    folder = vault.resolve(FOLDER)
-    (folder / "Application.md").write_text("# Application\n\n## History\n\n- 2026-01-01: new\n",
-                                           encoding="utf-8")  # fmt: skip
+    (vault.resolve(FOLDER) / "Application.md").write_text(
+        "# Application\n\n## History\n\n- 2026-01-01: new\n", encoding="utf-8"
+    )
     commits: list = []
+    moves: list = []
     apps = Applications(vault, JobStore(vault), None, None, None,
                         committer=lambda paths, msg: commits.append((paths, msg)))  # fmt: skip
+    apps.on_moved = lambda number, folder: moves.append((number, folder))
 
     note = apps.sent(SimpleNamespace(number=1))
 
     assert note == "frozen: Cover-Letter.pdf, CV.pdf"
+    folder = vault.resolve(SENT)
+    assert not vault.resolve(FOLDER).exists() and moves == [(1, SENT)]
+    assert apps.index()["1"]["folder"] == SENT
     assert (folder / "Cover-Letter.pdf").read_bytes().startswith(b"%PDF")
     assert (folder / "CV.pdf").read_bytes().startswith(b"%PDF")
-    example = vault.resolve(f"{EXAMPLES_DIR}/{folder.name}.md").read_text(encoding="utf-8")
-    assert "company: Beispiel AG" in example and "Mit freundlichen Grüßen" in example
-    cv = vault.resolve(f"{EXAMPLES_DIR}/CV/{folder.name}.md").read_text(encoding="utf-8")
-    assert "company: Beispiel AG" in cv and "## Arbeitserfahrung" in cv
-    assert "## Selection" in cv and '"base": "acme-sql"' in cv  # ids for the next selection
+    # the sent application is its own example: nothing is copied anywhere else
+    assert "Mit freundlichen Grüßen" in (folder / "Cover-Letter.md").read_text(encoding="utf-8")
+    assert '"base": "acme-sql"' in (folder / "draft.json").read_text(encoding="utf-8")
+    assert not vault.resolve("ready/knowledge/Career/Applications/Examples").exists()
+    assert not (folder / "Comments.md").exists()  # the owner never commented
     history = (folder / "Application.md").read_text(encoding="utf-8")
     assert "sent; frozen: Cover-Letter.pdf, CV.pdf" in history
     [(paths, message)] = commits
-    assert f"{FOLDER}/review.yaml" in paths and message.startswith("application: sent – ")
+    assert {FOLDER, SENT, f"{SENT}/review.yaml"} <= set(paths)
+    assert message == f"application: sent – {NAME}\n"
     assert apps.sent(SimpleNamespace(number=1)) == "already frozen"
+    assert moves == [(1, SENT)] and len(commits) == 1  # in place already: nothing moves
     assert apps.sent(SimpleNamespace(number=9)) == "no review package, nothing frozen"
 
 
@@ -452,7 +485,7 @@ def test_owner_facts_update_the_master_and_the_reviewer_sees_the_comments(gh, va
     gh.add_comment("I1", "Die Stelle bei ACME endet 2026: bitte '2024 – 2026'.")
     gh.values(item)["Status"] = "Active"
     read = [FeedbackItem(number=1, comment="Zeitraum", applied=True, understood="Übernommen.",
-                         general=False, proposal_title="", proposal_body="")]  # fmt: skip
+                         general=False)]  # fmt: skip
     out = output(feedback=read)
     out.master_updates = [
         MasterUpdate(comment=1, op="set_period", entry="acme", text="2024 – 2026"),
@@ -484,25 +517,33 @@ def test_without_owner_updates_the_master_stays_untouched(gh, vault) -> None:
     assert vault.resolve(MASTER_FILE).read_text(encoding="utf-8") == before
 
 
-def test_sent_cvs_are_examples_newest_first(gh, vault) -> None:
-    from lifeos.modules.applications.profile import EXAMPLE_CVS_DIR
-
-    for name in ("2026-01-01 Old AG – Dev", "2026-03-01 New AG – Dev"):
-        path = vault.resolve(f"{EXAMPLE_CVS_DIR}/{name}.md")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"# CV for {name}\n", encoding="utf-8")
+def test_the_knowledge_and_the_places_reach_both_writers_and_the_reviewer(gh, vault) -> None:
+    knowledge = "ready/knowledge/Career/Applications/Knowledge"
+    vault.resolve(f"{knowledge}/Cover letter.md").write_text("Kein Konjunktiv.\n", encoding="utf-8")
+    vault.resolve(f"{knowledge}/notes.txt").write_text("not Markdown\n", encoding="utf-8")
+    start = vault.resolve("ready/knowledge/Career/Applications/START.md")
+    start.write_text("# Start here\n", encoding="utf-8")
     mirrored(gh, vault)
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     llm = FakeLlm([output(), review()])
     run(gh, vault, llm)
-    system = llm.calls[1][1]
-    block = system[system.index("<example_cvs>") :]
-    assert block.index("1. 2026-03-01 New AG – Dev (newest)") < block.index("2. 2026-01-01 Old")
-    assert "</example_letters>" not in system  # cover letters go to the letter call
-    assert "<example_letters>\n(none)" in llm.calls[2][1]
+    for _, system, _ in llm.calls[1:]:  # the CV call, the letter call, the reviewer
+        block = system[system.rindex("<knowledge>\n") : system.rindex("</knowledge>")]
+        assert block.index("# Start here") < block.index("Write concretely.")  # as stated
+        assert f'<file path="{knowledge}/Cover letter.md">\nKein Konjunktiv.\n</file>' in block
+        assert "not Markdown" not in block and "positions:" not in block  # Markdown only
+        assert "{knowledge}" not in system and "{places}" not in system
+    for _, system, _ in llm.calls[1:3]:
+        places = system[system.rindex("<places>\n") : system.rindex("</places>")]
+        assert "This run has no file tools" in places
+        assert "- read when it helps: `ready/knowledge/Career/Applications/Sent`" in places
+        assert f"- yours to change: `{FOLDER}`" in places
+    assert "<places>" not in llm.calls[3][1]  # the reviewer of this run reads no other folder
+    for gone in ("<example_cvs>", "<example_letters>", "<application_guide>"):
+        assert all(gone not in system for _, system, _ in llm.calls)
 
 
-# -- models per step, plateau stop, briefing, first draft, examples with lessons ----------
+# -- models per step, plateau stop, briefing, first draft, comments once sent ------------
 
 
 def with_agent(vault, extra_front: str = "", extra_body: str = "") -> None:
@@ -590,29 +631,15 @@ def test_history_sections_of_the_agent_file_are_not_sent_to_the_model(gh, vault)
         assert "secret history" not in system and "old idea" not in system
 
 
-def test_up_to_twelve_examples_are_given(gh, vault) -> None:
-    from lifeos.modules.applications.profile import EXAMPLES_DIR
-
-    for month in range(1, 14):
-        path = vault.resolve(f"{EXAMPLES_DIR}/2026-{month:02d}-01 Firma {month} – Dev.md")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"Letter {month}\n", encoding="utf-8")
-    mirrored(gh, vault)
-    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
-    llm = FakeLlm([output(), review()])
-    run(gh, vault, llm)
-    system = llm.calls[2][1]
-    assert "Letter 13" in system and "Letter 2\n" in system and "Letter 1\n" not in system
-    assert "most similar to this posting" in system
-
-
-def test_a_sent_example_shows_the_first_draft_and_the_owners_comments(gh, vault) -> None:
+def test_a_sent_application_keeps_the_first_draft_and_the_owners_comments(gh, vault) -> None:
     from types import SimpleNamespace
 
-    from lifeos.modules.applications.profile import EXAMPLES_DIR, FIRST_DRAFT_LETTER
+    from lifeos.core.vault import FEEDBACK
+    from lifeos.modules.applications.profile import FIRST_DRAFT_CV, FIRST_DRAFT_LETTER
     from lifeos.modules.applications.service import Applications
     from lifeos.modules.jobsearch.store import JobStore
     from lifeos.modules.reviews.service import ReviewService
+    from lifeos.modules.workspaces.rounds import FeedbackRounds
 
     mirrored(gh, vault)
     gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
@@ -625,17 +652,27 @@ def test_a_sent_example_shows_the_first_draft_and_the_owners_comments(gh, vault)
     service.add_item(FOLDER, 0, rid, start_line=1, end_line=1, scope="blocks",
                      feedback="Betreff\nzu lang.")  # fmt: skip
     service.send(FOLDER)
+    assert (vault.root / FEEDBACK / FOLDER).is_dir()
+    commits: list = []
     apps = Applications(vault, JobStore(vault), None, None, None,
-                        committer=lambda paths, msg: None)  # fmt: skip
+                        committer=lambda paths, msg: commits.append(paths))  # fmt: skip
 
     apps.sent(SimpleNamespace(number=1))
 
-    example = vault.resolve(f"{EXAMPLES_DIR}/{folder.name}.md").read_text(encoding="utf-8")
-    assert example.index("Mit freundlichen Grüßen") < example.index("## First draft")
-    assert "# Erster Brief\n\nZu lang." in example
-    assert "## The owner's comments on the drafts" in example and "→ Betreff zu lang." in example
-    cv = vault.resolve(f"{EXAMPLES_DIR}/CV/{folder.name}.md").read_text(encoding="utf-8")
-    assert "## First draft by the writer" in cv and "Betreff" not in cv  # its own comments only
+    sent = vault.resolve(SENT)
+    assert (sent / FIRST_DRAFT_LETTER).read_text(encoding="utf-8") == "# Erster Brief\n\nZu lang.\n"
+    assert (sent / FIRST_DRAFT_CV).is_file()
+    text = (sent / "Comments.md").read_text(encoding="utf-8")
+    assert text.startswith("# The owner's review comments\n")
+    assert "## Cover letter\n\n### Round of " in text and "→ Betreff zu lang." in text
+    assert "## CV" not in text and "## On the ticket" not in text  # only what was commented
+    # the feedback rounds are found by the path of the document: they moved along
+    assert not (vault.root / FEEDBACK / FOLDER).exists()
+    assert (vault.root / FEEDBACK / SENT).is_dir()
+    sealed = FeedbackRounds(vault).sealed(f"{SENT}/Cover-Letter.md", rid)
+    assert [i.feedback for i in sealed.items] == ["Betreff\nzu lang."]
+    [paths] = commits
+    assert {f"{FEEDBACK}/{FOLDER}", f"{FEEDBACK}/{SENT}", f"{SENT}/Comments.md"} <= set(paths)
 
 
 # -- limits of the draft, fit assessment --------------------------------------------------------
@@ -736,28 +773,33 @@ def test_a_letter_that_is_too_long_goes_back_to_the_letter_writer() -> None:
 def test_letter_answers_to_comments_are_merged() -> None:
     from lifeos.modules.applications.writer import combine
 
-    def item(n, understood, title=""):
+    def item(n, understood, lesson="", general=False):
         return FeedbackItem(
             number=n,
             comment="c",
             applied=True,
             understood=understood,
-            general=bool(title),
-            proposal_title=title,
-            proposal_body=title,
+            general=general or bool(lesson),
+            lesson=lesson,
         )
 
-    whole = output(feedback=[item(1, "CV gekürzt."), item(2, "Betrifft den Brief.", "Regel")])
+    whole = output(feedback=[item(1, "CV gekürzt."), item(2, "Betrifft den Brief.", "Regel"),
+                             item(3, "Im Lebenslauf.", "Vom Lebenslauf")])  # fmt: skip
     cv = CvPart(language="de", cv=whole.draft.cv, notes=whole.notes, feedback=whole.feedback)
     letter = LetterPart(letter=whole.draft.letter, notes=EMPTY_NOTES,
-                        feedback=[item(2, "Einstieg neu geschrieben.")])  # fmt: skip
+                        feedback=[item(2, "Einstieg neu geschrieben."),
+                                  item(3, "Im Brief.", "Vom Brief"),
+                                  item(4, "Nur der Brief.", general=True)])  # fmt: skip
     merged = combine(cv, letter).feedback
     assert [(f.number, f.understood) for f in merged] == [
-        (1, "CV gekürzt."), (2, "Einstieg neu geschrieben.")]  # fmt: skip
-    assert merged[1].proposal_title == "Regel"  # the CV call's proposal stays
+        (1, "CV gekürzt."), (2, "Einstieg neu geschrieben."), (3, "Im Brief."),
+        (4, "Nur der Brief.")]  # fmt: skip
+    assert merged[1].lesson == "Regel" and merged[1].general  # the CV call's lesson stays
+    assert merged[2].lesson == "Vom Brief"  # the letter call says how it was applied
+    assert not merged[0].general and merged[3].general and merged[3].lesson == ""
 
 
-def test_a_request_to_rewrite_the_letter_is_part_of_the_rules(gh, vault) -> None:
+def test_a_revision_writes_the_document_again_as_a_whole(gh, vault) -> None:
     mirrored(gh, vault)
     item = gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
     run(gh, vault, FakeLlm([output(), review()]))
@@ -766,9 +808,10 @@ def test_a_request_to_rewrite_the_letter_is_part_of_the_rules(gh, vault) -> None
     llm = FakeLlm([output(), review()])
     run(gh, vault, llm)
     letter_system, letter_prompt = llm.calls[2][1], llm.calls[2][2]
-    assert "asks to rewrite a document" in letter_system and "written anew" in letter_system
-    assert "unless a comment asks to rewrite the letter" in letter_prompt
-    assert "asks to rewrite a document" in llm.calls[3][1]  # the reviewer knows it too
+    assert "A revision never patches." in letter_system
+    assert "write the letter again as a whole" in letter_system
+    assert "Write the cover letter again as a whole" in letter_prompt
+    assert "A revision never patches." in llm.calls[3][1]  # the reviewer knows it too
 
 
 def _review_package(gh, vault):
@@ -827,10 +870,10 @@ def test_the_owner_edits_a_text_on_the_review_page(gh, vault) -> None:
         service.edit(FOLDER, 1, "letter.subject", "x")  # a text of the other document
 
 
-def test_an_edit_reaches_the_writer_and_the_examples(gh, vault) -> None:
+def test_an_edit_reaches_the_writer_and_the_comments(gh, vault) -> None:
     from types import SimpleNamespace
 
-    from lifeos.modules.applications.profile import EXAMPLES_DIR, FIRST_DRAFT_LETTER
+    from lifeos.modules.applications.profile import FIRST_DRAFT_LETTER
     from lifeos.modules.applications.service import Applications
     from lifeos.modules.applications.writer import review_items
     from lifeos.modules.jobsearch.store import JobStore
@@ -862,8 +905,8 @@ def test_an_edit_reaches_the_writer_and_the_examples(gh, vault) -> None:
     apps = Applications(vault, JobStore(vault), None, None, None,
                         committer=lambda paths, msg: None)  # fmt: skip
     apps.sent(SimpleNamespace(number=1))
-    example = vault.resolve(f"{EXAMPLES_DIR}/{folder.name}.md").read_text(encoding="utf-8")
-    assert "the owner rewrote it as: “Ich bewerbe mich.” (reason: direkter)" in example
-    assert service.package(FOLDER)["documents"][0]["blocks"] == []  # frozen: no more edits
+    said = vault.resolve(f"{SENT}/Comments.md").read_text(encoding="utf-8")
+    assert "the owner rewrote it as: “Ich bewerbe mich.” (reason: direkter)" in said
+    assert service.package(SENT)["documents"][0]["blocks"] == []  # frozen: no more edits
     with pytest.raises(Exception, match="was sent"):
-        service.edit(FOLDER, 0, block["field"], "Zu spät.")
+        service.edit(SENT, 0, block["field"], "Zu spät.")

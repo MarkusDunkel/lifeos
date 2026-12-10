@@ -196,6 +196,40 @@ class Room:
         state = State("C4", ticket, fields=fields, written=written,
                       read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
         state = self.put(state, fulfilled=written.status == GREEN)
+        if state.status == GREEN and self.definitions.contract("C5") is None:
+            self.store.close_subject(ticket, state.at)  # nothing follows the archive
+        return state
+
+    def learn_due(self, ticket: int, fields: dict[str, Any]) -> State:
+        """C5 becomes due: the documents are frozen, the learning agent takes them next."""
+        kind = self.kind("C5")
+        state = State("C5", ticket, fields=fields, deadline=self._later(kind.deadline_minutes or 0))
+        return self.put(state, fulfilled=False)
+
+    def learning_due(self) -> list[State]:
+        """The applications whose learning waits for the agent, oldest first."""
+        found = [self.store.current("C5", s.ticket) for s in self.store.subjects(APPLICATIONS)]
+        waiting = [s for s in found if s is not None and s.status == RUNNING]
+        return sorted(waiting, key=lambda s: s.at)
+
+    def learned(self, ticket: int, fields: dict[str, Any], error: str = "",
+                reason: str = "") -> State:  # fmt: skip
+        """C5: the learning agent is done (or it failed, with ``error`` / ``reason``). A green
+        C5 ends the application: it leaves the pipeline."""
+        kind = self.kind("C5")
+        was = self.store.current("C5", ticket)
+        if error or reason:
+            state = State("C5", ticket, fields=fields, error=error,
+                          reason=reason or "learning failed",
+                          deadline=was.deadline if was else None)  # fmt: skip
+            if not error:
+                state.written = Check(RED, state.reason)
+                state.facts = {"learned": state.reason}
+            return self.put(state, fulfilled=False)
+        written = check_written(kind, fields)
+        state = State("C5", ticket, fields=fields, written=written,
+                      read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
+        state = self.put(state, fulfilled=written.status == GREEN)
         if state.status == GREEN:
             self.store.close_subject(ticket, state.at)
         return state
@@ -211,7 +245,10 @@ class Room:
                 continue
             self.store.set_status(subject.ticket, status, now)
             archive = self.store.current("C4", subject.ticket)
-            done = archive is not None and archive.status == GREEN
+            learning = self.store.current("C5", subject.ticket)
+            # frozen and (where the learning was asked for) learned from: it is done
+            done = (archive is not None and archive.status == GREEN
+                    and (learning is None or learning.status == GREEN))  # fmt: skip
             if status in closing and subject.closed is None:
                 self.store.close_subject(subject.ticket, now)
             elif status not in closing and subject.closed is not None and not done:

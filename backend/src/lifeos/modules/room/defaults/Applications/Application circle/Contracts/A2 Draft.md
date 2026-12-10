@@ -102,19 +102,23 @@ the owner: comment on the review page or the ticket and move the ticket to Activ
 The reviewer scores the draft against these points, from 1 to 5. Change them freely; the
 reviewer's contract shows which state of this file it used.
 
-Read both documents next to the posting and next to the best sent applications.
+Read both documents next to the posting. The owner's standard is the quality bar in the
+knowledge folder of the applications; the points below are its short form. 4 means: the owner
+would send it as it is.
 
 - After the first paragraph it is clear why this person fits this role at this company.
 - The letter argues, it does not list: the two or three things the posting stresses most,
   each with the owner's strongest evidence, concrete. The strongest evidence for the core
   requirement comes early.
-- The company appears with something specific from the research, not with praise.
+- What it says about the company is what the knowledge folder allows, and no praise.
+- The letter reads as written in one go: no sentence that was patched in, none that repeats
+  the wording of a comment.
 - It does not retell the CV, and both documents name the same thing with the same words.
 - Nothing points at a weakness the story does not need.
-- Every sentence reads easily on the first pass; the letter sounds like the owner's sent
-  letters: factual, formal, not stiff. No phrase that could stand in any letter.
+- Every sentence reads easily on the first pass; the tone is factual and formal, not stiff.
+  No phrase that could stand in any letter.
 - The CV answers the posting at a glance: headline and profile carry the thread.
 - Every claim is in the master CV or in a comment of the owner.
-- It does not repeat what the owner corrected in the sent examples.
+- It does not repeat a mistake the lessons name.
 
 Words, pages and how full the second CV page is are checked by the code.

@@ -83,7 +83,7 @@ export function ScenariosButton() {
               { label: "Pass", title: "Of these, how many pass the prefilter", value: (s) => s.passed },
             ]}
           />
-          <p className="text-xs text-slate-500">Set in Career/CV/personal.yaml (scenarios).</p>
+          <p className="text-xs text-slate-500">Set in Career/Applications/Master/personal.yaml (scenarios).</p>
           <div className="flex justify-end">
             <Button size="sm" onClick={() => setOpen(false)}>
               Close

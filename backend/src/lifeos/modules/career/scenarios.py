@@ -3,7 +3,7 @@
 A posting is not simply "near" or "far". Depending on where it is, another way of living
 applies – commuting daily from one home, staying at a second home during the week, taking a
 flat near the job, working remotely – and the owner likes these differently. Each scenario
-(``scenarios:`` in ``Career/CV/personal.yaml``) says
+(``scenarios:`` in ``Career/Applications/Master/personal.yaml``) says
 
 - **where** it holds – one of
   ``home`` + ``max_minutes``: within that many minutes by car (one way) from a home

@@ -10,6 +10,7 @@ import base64
 import logging
 import shlex
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -210,6 +211,7 @@ class ClaudeCodeLlm:
     """
 
     RETRIES = 1  # extra attempts when the structured answer does not validate
+    reads_files = True  # parse() takes ``tools`` and ``workdir``
 
     def __init__(self, model: str, cli: ClaudeCode | None = None) -> None:
         self.model = model
@@ -254,9 +256,16 @@ class ClaudeCodeLlm:
         effort: str,
         images: list[bytes] | None = None,
         documents: list[bytes] | None = None,
+        tools: Sequence[str] = (),
+        workdir: Path | None = None,
+        max_turns: int | None = None,
     ) -> tuple[Any, Usage]:
+        """``tools`` with ``workdir``: the call may use these (read-only) file tools there
+        before it answers. Not together with images, which need the working directory."""
         with tempfile.TemporaryDirectory(prefix="lifeos-images-") as tmp:
             extra: dict[str, Any] = {}
+            if tools and workdir is not None and not (images or documents):
+                extra = {"tools": tuple(tools), "workdir": workdir, "max_turns": max_turns or 40}
             if images or documents:
                 # Claude Code sees images through its Read tool: the pages as files in an
                 # otherwise empty working directory, and only Read allowed

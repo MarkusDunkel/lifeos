@@ -25,11 +25,14 @@ from lifeos.modules.sent.service import (
     SentError,
     SentService,
     contact_of,
+    read_records,
     used_sheets,
 )
 from lifeos.modules.sheets.service import SHEETS_DIR, SheetError, Sheets, package_yaml
 
-APP = "ready/knowledge/Career/Applications/2026-01-01 Beispiel AG – Tester"
+NAME = "2026-01-01 Beispiel AG – Tester"
+APP = f"ready/knowledge/Career/Applications/Drafts/{NAME}"
+SENT_APP = f"ready/knowledge/Career/Applications/Sent/{NAME}"  # where it lies once sent
 SHEET = f"{SHEETS_DIR}/ai"
 
 
@@ -85,7 +88,7 @@ def vault(vault_root: Path) -> Vault:
     state.mkdir(parents=True)
     index = {"1": {"folder": APP, "company": "Beispiel AG", "title": "Tester"}}
     (vault_root / INDEX_FILE).write_text(json.dumps(index), encoding="utf-8")
-    cv = vault_root / "ready/knowledge/Career/CV"
+    cv = vault_root / "ready/knowledge/Career/Applications/Master"
     cv.mkdir(parents=True)
     (cv / "personal.yaml").write_text("name: Erika Muster\n", encoding="utf-8")
     return Vault.open(vault_root)
@@ -179,7 +182,7 @@ def test_sent_records_what_went_out(apps: Applications, vault: Vault, files: Fil
     files.resolve(CERTIFICATES).write_bytes(pdf(3))
     assert send(apps) == "frozen: Anschreiben.pdf, Lebenslauf.pdf"
     assert not list(vault.root.rglob("*.pdf"))  # the vault stays text only
-    record = yaml.safe_load(vault.resolve(f"{APP}/{SENT_FILE}").read_text(encoding="utf-8"))
+    record = yaml.safe_load(vault.resolve(f"{SENT_APP}/{SENT_FILE}").read_text(encoding="utf-8"))
     assert record["company"] == "Beispiel AG" and record["place"] == "Graz"
     assert record["contact"] == "Frau Kreuzer" and record["salutation"] == "Dear Ms Kreuzer"
     docs = record["documents"]
@@ -189,15 +192,58 @@ def test_sent_records_what_went_out(apps: Applications, vault: Vault, files: Fil
     assert send(apps) == "already frozen"
     assert used_sheets(vault)[("ai", 1)][0]["company"] == "Beispiel AG"
     with pytest.raises(Exception, match="fixed"):
-        apps.set_project_sheet(APP, "none")
+        apps.set_project_sheet(SENT_APP, "none")
 
 
 def test_sent_without_sheet_and_certificates(apps: Applications, vault: Vault) -> None:
     assert apps.set_project_sheet(APP, "none")["sheet"] == "none"
     result = send(apps)
     assert "no project sheet" in result and "no certificates stored" in result
-    record = yaml.safe_load(vault.resolve(f"{APP}/{SENT_FILE}").read_text(encoding="utf-8"))
+    record = yaml.safe_load(vault.resolve(f"{SENT_APP}/{SENT_FILE}").read_text(encoding="utf-8"))
     assert set(record["documents"]) == {"letter", "cv"}
+
+
+def test_sent_moves_the_application_to_sent_and_tells_who_listens(
+    apps: Applications, vault: Vault
+) -> None:
+    moves: list[tuple[int, str]] = []
+    apps.on_moved = lambda number, folder: moves.append((number, folder))
+    send(apps)
+    assert moves == [(1, SENT_APP)] and apps.index()["1"]["folder"] == SENT_APP
+    assert not vault.resolve(APP).exists()
+    assert vault.resolve(f"{SENT_APP}/{SENT_FILE}").is_file()
+    assert [r["folder"] for r in SentService(vault, apps.files).list()["items"]] == [SENT_APP]  # type: ignore[arg-type]
+    assert send(apps) == "already frozen"
+    assert moves == [(1, SENT_APP)]  # it lies in Sent/ already
+
+
+def test_a_sent_folder_of_the_same_name_is_never_overwritten(
+    apps: Applications, vault: Vault
+) -> None:
+    taken = vault.resolve(SENT_APP)
+    taken.mkdir(parents=True)
+    (taken / "Anschreiben.md").write_text("an earlier application\n", encoding="utf-8")
+
+    def broken(number: int, folder: str) -> None:
+        raise RuntimeError("the room is not reachable")
+
+    apps.on_moved = broken  # the move counts even when nobody could be told
+    assert send(apps) == "frozen: Anschreiben.pdf, Lebenslauf.pdf; no certificates stored"
+    assert apps.index()["1"]["folder"] == f"{SENT_APP} (2)"
+    assert vault.resolve(f"{SENT_APP} (2)/{SENT_FILE}").is_file()
+    assert (taken / "Anschreiben.md").read_text(encoding="utf-8") == "an earlier application\n"
+
+
+def test_sent_records_are_found_in_the_stage_folders_and_in_the_layout_before(
+    vault: Vault,
+) -> None:
+    record = "sent: 2026-01-0{n}\ncompany: Firma {n}\ndocuments: {{}}\n"
+    old = "ready/knowledge/Career/Applications/2026-01-01 Firma 1 – Dev"  # not moved yet
+    deep = f"{SENT_APP}/copy"  # deeper than an application: not a record
+    for n, folder in enumerate((old, SENT_APP, deep), start=1):
+        vault.resolve(folder).mkdir(parents=True)
+        vault.resolve(f"{folder}/{SENT_FILE}").write_text(record.format(n=n), encoding="utf-8")
+    assert sorted(r["company"] for r in read_records(vault)) == ["Firma 1", "Firma 2"]
 
 
 def test_contact_of() -> None:
@@ -217,35 +263,35 @@ def test_download_modes(apps: Applications, vault: Vault, files: FileStore) -> N
     service = SentService(vault, files)
     service.set_certificates(pdf(3))
     send(apps)
-    folder = "2026-01-01 Beispiel AG – Tester"
-    name, data = service.download(APP, "bundle")
+    folder = NAME
+    name, data = service.download(SENT_APP, "bundle")
     assert name == f"{folder}.zip"
     assert names_and_pages(data) == {
         f"{folder}/Erika Muster – Application.pdf": 4,  # letter 1 + CV 2 + sheet 1
         f"{folder}/Erika Muster – Certificates.pdf": 3,
     }
-    assert names_and_pages(service.download(APP, "single")[1]) == {
+    assert names_and_pages(service.download(SENT_APP, "single")[1]) == {
         f"{folder}/Erika Muster – Application.pdf": 7
     }
-    assert names_and_pages(service.download(APP, "separate")[1]) == {
+    assert names_and_pages(service.download(SENT_APP, "separate")[1]) == {
         f"{folder}/Erika Muster – Cover Letter.pdf": 1,
         f"{folder}/Erika Muster – CV.pdf": 2,
         f"{folder}/Erika Muster – Project Sheet.pdf": 1,
         f"{folder}/Erika Muster – Certificates.pdf": 3,
     }
     with pytest.raises(SentError):
-        service.download(APP, "other")
+        service.download(SENT_APP, "other")
     # the mode belongs to the application: remembered in sent.yaml, used by its download
     assert service.list()["items"][0]["mode"] == "bundle"
-    assert len(names_and_pages(service.download(APP)[1])) == 2
-    assert service.set_mode(APP, "separate") == {"folder": APP, "mode": "separate"}
+    assert len(names_and_pages(service.download(SENT_APP)[1])) == 2
+    assert service.set_mode(SENT_APP, "separate") == {"folder": SENT_APP, "mode": "separate"}
     assert service.list()["items"][0]["mode"] == "separate"
-    assert len(names_and_pages(service.download(APP)[1])) == 4
+    assert len(names_and_pages(service.download(SENT_APP)[1])) == 4
     with pytest.raises(SentError):
-        service.set_mode(APP, "other")
+        service.set_mode(SENT_APP, "other")
     # later certificates do not change what went out
     service.set_certificates(pdf(5))
-    assert names_and_pages(service.download(APP, "single")[1]) == {
+    assert names_and_pages(service.download(SENT_APP, "single")[1]) == {
         f"{folder}/Erika Muster – Application.pdf": 7
     }
 

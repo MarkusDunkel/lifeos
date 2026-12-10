@@ -502,15 +502,20 @@ class Definitions:
         }  # fmt: skip
 
     def block_json(self, b: BlockDef) -> dict[str, Any]:
+        from lifeos.modules.room.access import entries_json
+
         settings = {k: v for k, v in b.raw.items()
                     if k in ("model", "models", "effort", "max_searches", "revisions",
-                             "budget_eur", "agent") and v not in (None, "")}  # fmt: skip
+                             "budget_eur", "agent", "timeout_minutes", "max_turns")
+                    and v not in (None, "")}  # fmt: skip
         return {
             "id": b.id, "label": b.label, "kind": b.kind, "process": b.process,
             "parent": b.parent, "order": b.order, "position": b.position, "layout": b.layout,
             "summary": b.summary, "inside": bool(self.inside(b.id)), "settings": settings,
             "prompts": sorted(b.prompts), "body": b.body, "doc": b.doc.json(),
             "problems": list(b.problems),
+            # where in the vault its agent works: always read, read on demand, changed
+            "access": entries_json(b, self.vault),
         }  # fmt: skip
 
     def to_json(self) -> dict[str, Any]:

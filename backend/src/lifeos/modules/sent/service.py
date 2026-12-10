@@ -127,7 +127,11 @@ def read_records(vault: Vault) -> list[dict[str, Any]]:
     """Every ``sent.yaml`` below the applications folder, the newest first."""
     root = vault.resolve(APPLICATIONS_DIR)
     out = []
-    for file in sorted(root.glob(f"*/{SENT_FILE}")) if root.is_dir() else []:
+    # sent applications lie in ``Sent/``; until they are moved there, wherever they are
+    found: set[Any] = set()
+    if root.is_dir():
+        found = {*root.glob(f"*/{SENT_FILE}"), *root.glob(f"*/*/{SENT_FILE}")}
+    for file in sorted(found):
         try:
             data = yaml.safe_load(file.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):

@@ -330,7 +330,7 @@ core/Kern, secondary/Neben, edge/Rand. Status: active/aktiv, paused/pausiert, dr
 dropped/verworfen; only active profiles count. The profile designer appends rows but never
 changes existing ones; the curriculum block is rewritten.
 
-Homes for the job search live in `Career/CV/personal.yaml`:
+Homes for the job search live in `Career/Applications/Master/personal.yaml`:
 
 ```yaml
 homes:
@@ -422,8 +422,9 @@ shows the source with comments on the left and the view on the right.
   folder of the file store (`view: {type: pdf, store: files, file: applications/…}`); without
   one the PDF lands beside its source. Applications do this when their ticket moves to
   *Sent* and write `sent.yaml` (what went out: facts, the stored PDFs, the version of the
-  project sheet, the certificates); open drafts with edits are sealed then, so the examples show them; the sent letter is also copied to `Applications/Examples/` and the CV with its
-  selection to `Applications/Examples/CV/` as models for future applications, and the writer
+  project sheet, the certificates); open drafts with edits are sealed then, and `Comments.md` in the folder lists every comment;
+  the folder itself moves from `Applications/Drafts/` to `Applications/Sent/` (its feedback
+  rounds move along), where it is the model for future applications, and the writer
   never rewrites a frozen application. Until then no PDFs are
   stored: the review page generates them on request.
 

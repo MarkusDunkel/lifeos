@@ -11,7 +11,8 @@ pass. Per posting and active profile:
 - ``fit = 60 % skills + 40 % title`` (0–100); the posting's fit is that of its best profile.
 
 Where: the living scenario the posting falls into (:mod:`lifeos.modules.career.scenarios`,
-``scenarios:`` in ``Career/CV/personal.yaml``) – within so many minutes by car of a home, in
+``scenarios:`` in the personal data, ``Master/personal.yaml``) – within so many minutes by car of
+a home, in
 an area, or fully remote. A posting gets the scenario with the highest rank it lies in; that
 rank is the factor on its ranking (``penalty``). A posting is reachable when a scenario
 holds; it passes the prefilter when it is reachable and its fit reaches the pass mark

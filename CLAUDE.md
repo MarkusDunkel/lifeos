@@ -19,6 +19,9 @@
 Since 2026-12-06 app code is built by the Software Factory: its agent works tickets of the board
 "LifeOS Code" through pull requests (rules: `/opt/factory/PROTOCOL.md`). Interactive sessions and the
 LifeOS manager do not change app code any more; they open an issue with the label `factory-todo`.
+The owner can ask a session to make a change directly instead (as on 2026-12-10, the knowledge
+folder and the learning agent of the application process): such a change is pushed to `main`
+and handed to the host deployer by a request file, and the session runs the checks below itself.
 - Trunk and deploy branch: `main`. The factory's merge gate merges and hands the commit to the host
   deployer (`ops/deployer.py`), which builds, checks `/api/health` and rolls back on failure.
 - The repository is public: the merge gate refuses pull requests that add lines from the host's

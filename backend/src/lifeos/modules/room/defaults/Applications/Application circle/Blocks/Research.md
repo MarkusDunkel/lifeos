@@ -13,6 +13,11 @@ agent: application-writer
 model:
 effort:
 max_searches:
+access:
+  always:
+    - {path: "{application}/Posting.md", note: "the posting it looks the company up for"}
+  write:
+    - {path: "{application}/Recherche.md", note: "the research notes"}
 ---
 # Research
 

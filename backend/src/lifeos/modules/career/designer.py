@@ -32,6 +32,7 @@ from lifeos.core.vault import write_atomic
 from lifeos.modules.applications.profile import APPLICATIONS_DIR, GUIDE_FILE, MASTER_FILE
 from lifeos.modules.applications.writer import (
     FeedbackItem,
+    ProposalItem,
     Review,
     answer_rounds,
     read_text,
@@ -265,7 +266,7 @@ def make_profile_designer(
         prompt = "\n\n".join([*parts, task])
         output, used = llm.parse(system, prompt, DesignerOutput, effort["write"])
         charge(used)
-        read_as: list[FeedbackItem] = list(output.feedback) if (feedback or reviewed) else []
+        read_as: list[ProposalItem] = list(output.feedback) if (feedback or reviewed) else []
         ctx.step(f"profiles drafted: {len(output.profiles)}")
 
         # 3. check, 4. revise
@@ -333,7 +334,7 @@ def make_profile_designer(
         write_atomic(ctx.vault.resolve(OVERVIEW_FILE), overview_text)
         ctx.step(f"files: {len(changed)} profile(s) written, overview updated")
 
-        answers = {item.number: item for item in read_as}
+        answers: dict[int, FeedbackItem] = {item.number: item for item in read_as}
         responses = answer_rounds(ctx, reviewed, answers)
         report = build_report(ctx, settings, changed, output, review, fixed,
                               problems if review is not None else [], spent.searches,

@@ -76,4 +76,4 @@ export const setApplicationAddress = (folder: string, address: string) =>
   api<ApplicationAddress>(`/api/applications/address?${qs({ folder })}`, { method: "PUT", json: { address } });
 
 /** Whether a review package is an application (they live in one folder of the vault). */
-export const isApplication = (path: string) => /^ready\/knowledge\/Career\/Applications\/[^/]+$/.test(path) && !/\/(Archive|Examples)$/.test(path);
+export const isApplication = (path: string) => /^ready\/knowledge\/Career\/Applications\/(Drafts|Sent)\/[^/]+$/.test(path);

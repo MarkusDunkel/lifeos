@@ -18,7 +18,7 @@ from lifeos.core.db import Database
 from lifeos.core.files import FileStore
 from lifeos.core.vault import Vault
 from lifeos.modules.applications import circle as circle_module
-from lifeos.modules.applications.circle import make_application_circle
+from lifeos.modules.applications.circle import READ_TOOLS, READ_TURNS, make_application_circle
 from lifeos.modules.applications.circle_parts import (
     Assessment,
     Assignment,
@@ -33,6 +33,7 @@ from lifeos.modules.applications.circle_parts import (
     review_markdown,
 )
 from lifeos.modules.applications.model import Letter
+from lifeos.modules.applications.profile import KNOWLEDGE_DIR, LESSONS_FILE
 from lifeos.modules.applications.writer import CvPart, FeedbackItem, Usage
 from lifeos.modules.room.applications import circle_repairs
 from lifeos.modules.room.contracts import (
@@ -94,7 +95,7 @@ def review(*points: Point, research: tuple[str, ...] = (), not_defensible: tuple
 
 def applied(number: int) -> FeedbackItem:
     return FeedbackItem(number=number, comment="kürzer", applied=True, understood="gekürzt",
-                        general=False, proposal_title="", proposal_body="")  # fmt: skip
+                        general=False)  # fmt: skip
 
 
 class Script:
@@ -132,6 +133,21 @@ class Script:
 
     def system(self, kind: str) -> str:
         return next(c[1] for c in self.calls if c[0] == kind)
+
+
+class ReadingScript(Script):
+    """A scripted model that can look into the vault itself, as Claude Code does."""
+
+    reads_files = True
+
+    def __init__(self, **queues: list[Any]) -> None:
+        super().__init__(**queues)
+        self.given: list[tuple[str, dict[str, Any]]] = []  # (kind, what the call may use)
+
+    def parse(self, system: str, prompt: str, schema: type, effort: str, images=None,
+              **given: Any):  # fmt: skip
+        self.given.append((schema.__name__, given))
+        return super().parse(system, prompt, schema, effort, images=images)
 
 
 class World:
@@ -230,11 +246,17 @@ def test_research_writes_the_reviewer_has_no_point_and_it_goes_to_the_owner(
     assert events == ["#1 writer: done – Beispiel AG"]
     assert world.gh.values(world.item) == {"Status": "In Review"}
     assert llm.kinds == ONE_PASS
-    # the writer and the reviewer learn from the sent applications
-    assert "<example_cvs>" in llm.system("CvPart")
-    assert "<example_letters>" in llm.system("WriterLetter")
+    # the writer and the reviewer read the knowledge folder in full
     reviewer = llm.system("Review")
-    assert "<example_letters>" in reviewer and "<example_cvs>" in reviewer
+    for system in (llm.system("CvPart"), llm.system("WriterLetter"), reviewer):
+        assert f'<knowledge>\n<file path="{KNOWLEDGE_DIR}/Applicant.md">' in system
+        assert "Write concretely." in system
+        assert "<example_cvs>" not in system and "<example_letters>" not in system
+    # this model has no file tools: the writer is told that it cannot open the other folders
+    for kind in ("CvPart", "WriterLetter"):
+        places = llm.system(kind).split("<places>\n")[-1].split("</places>")[0]
+        assert "This run has no file tools" in places and f"yours to change: `{FOLDER}`" in places
+        assert "<earlier_comments>" not in llm.prompts(kind)[0]  # the owner said nothing yet
     assert "<rubric_writer>" in reviewer and "<rubric_research>" in reviewer
     assert "<master_cv>" in reviewer
     # what the code measured stands next to the images, so pages are not miscounted
@@ -291,7 +313,7 @@ def test_points_on_the_letter_are_revised_once_without_a_second_review(world: Wo
     # only the letter is written again, and nobody reviews the revision: the owner decides
     assert llm.kinds == [*ONE_PASS, "WriterLetter"]
     second = llm.prompts("WriterLetter")[1]
-    assert "paragraph 1: „Wort Wort“ – sagt nichts Change: nenne das SQL-Modell 1" in second
+    assert "paragraph 1: „Wort Wort“ – sagt nichts Direction: nenne das SQL-Modell 1" in second
     assert "nenne das SQL-Modell 2" in second and "Erst Erst" in second  # on its own draft
     judged = world.now("writer", 3)  # as the review left it
     assert (judged.status, judged.fault) == (RED, QUALITY)
@@ -444,6 +466,92 @@ def test_a_comment_nobody_applied_is_a_point_for_the_revision(world: World) -> N
     assert "comment 1 of the owner was not applied" in llm.prompts("Review")[0]
     assert "comment 1 of the owner was not applied" in llm.prompts("WriterLetter")[1]
     assert world.last.outcome == "passed"
+
+
+def test_a_model_with_file_tools_may_read_the_vault_while_it_writes(world: World) -> None:
+    llm = ReadingScript()
+    world.run(llm)
+    assert [kind for kind, _ in llm.given] == ["CvPart", "WriterLetter", "Review"]
+    reading = {"tools": READ_TOOLS, "workdir": world.vault.root, "max_turns": READ_TURNS}
+    assert llm.given[0][1] == reading and llm.given[1][1] == reading
+    assert READ_TOOLS == ("Read", "Glob", "Grep")  # nothing that writes
+    assert llm.given[2][1] == {}  # the reviewer judges what it is given
+    for kind in ("CvPart", "WriterLetter"):
+        places = llm.system(kind).split("<places>\n")[-1].split("</places>")[0]
+        assert "Paths are relative to the vault root, your working directory." in places
+        assert "read when it helps: `ready/knowledge/Career/Applications/Sent`" in places
+        assert "no file tools" not in places
+    assert world.last.outcome == "passed"
+
+
+def test_the_knowledge_folder_is_read_anew_for_every_run(world: World) -> None:
+    rule = world.vault.resolve(f"{KNOWLEDGE_DIR}/Cover letter.md")
+    rule.write_text("Kein Konjunktiv im Schlusssatz.\n", encoding="utf-8")
+    (rule.parent / "portrait.txt").write_text("not Markdown\n", encoding="utf-8")
+    (rule.parent / "Old").mkdir()
+    (rule.parent / "Old" / "Deep.md").write_text("zu tief\n", encoding="utf-8")
+    llm = Script()
+    world.run(llm)
+    for kind in ("CvPart", "WriterLetter", "Review"):
+        system = llm.system(kind)
+        assert f'<file path="{KNOWLEDGE_DIR}/Cover letter.md">\nKein Konjunktiv' in system
+        assert "not Markdown" not in system and "zu tief" not in system  # one level, Markdown
+    rule.write_text("Der Schlusssatz nennt den Starttermin.\n", encoding="utf-8")
+    world.again()
+    fresh = Script()
+    world.run(fresh)
+    assert "nennt den Starttermin" in fresh.system("WriterLetter")
+    assert "Kein Konjunktiv" not in fresh.system("WriterLetter")
+
+
+def test_what_the_owner_said_before_is_kept_and_reaches_the_next_run(world: World) -> None:
+    world.gh.add_comment("I1", "Betone SQL stärker.")
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="focus")])
+    first = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])])
+    world.run(first)
+    assert "<earlier_comments>" not in first.prompts("WriterLetter")[0]
+    said = world.vault.resolve(f"{FOLDER}/Comments.md").read_text(encoding="utf-8")
+    assert said.startswith("# The owner's review comments\n")
+    assert "## On the ticket\n\n1. Betone SQL stärker." in said
+
+    world.again()
+    second = Script()
+    world.run(second)
+    for kind in ("CvPart", "WriterLetter"):
+        prompt = second.prompts(kind)[0]
+        earlier = prompt.split("<earlier_comments>")[1].split("</earlier_comments>")[0]
+        assert "1. Betone SQL stärker." in earlier
+        assert "<owner_feedback>" not in prompt  # nothing new this time
+    assert "<earlier_comments>, when given" in second.system("WriterLetter")  # the rule for it
+    # a run without a new comment keeps what the file holds
+    kept = world.vault.resolve(f"{FOLDER}/Comments.md").read_text(encoding="utf-8")
+    assert "1. Betone SQL stärker." in kept
+
+
+def test_a_general_comment_becomes_a_lesson_not_a_proposal(world: World) -> None:
+    world.gh.add_comment("I1", "Generell: nie das Gehalt nennen.")
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="a rule")])
+    lesson = "Nie ein Gehalt nennen, außer das Inserat verlangt es."
+    read = FeedbackItem(number=1, comment="nie das Gehalt", applied=True, general=True,
+                        understood="gilt künftig immer", lesson=lesson)  # fmt: skip
+    llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[read])])
+    world.run(llm)
+    assert world.last.outcome == "passed"
+    lessons = world.vault.resolve(LESSONS_FILE).read_text(encoding="utf-8")
+    assert "## Neu, noch nicht eingeordnet\n\n" in lessons
+    assert f"- {lesson} (Herkunft: someone/board#1 · " in lessons
+    report = world.gh.comments[-1][1]
+    assert f"**Noted for every future application** (`{LESSONS_FILE}`)\n- {lesson}" in report
+    assert "Proposals in the inbox" not in report
+    assert [i["title"] for i in world.gh.issues.values()] == ["Beispiel AG – Data Engineer"]
+    # the next run has it in its knowledge and does not write it down twice
+    world.gh.add_comment("I1", "Schluss kürzer.")
+    world.again()
+    again = Script(Brief=[brief], WriterLetter=[letter(feedback=[read])])
+    world.run(again)
+    assert lesson in again.system("CvPart") and lesson in again.system("Review")
+    assert world.vault.resolve(LESSONS_FILE).read_text(encoding="utf-8").count(lesson) == 1
+    assert "Noted for every future application" not in world.gh.comments[-1][1]
 
 
 # -- breaking and resuming ----------------------------------------------------------------------

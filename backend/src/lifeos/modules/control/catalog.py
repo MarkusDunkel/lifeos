@@ -20,6 +20,7 @@ from lifeos.core.config import Settings
 
 MIN = 60
 HOUR = 3600
+LEARNING_INTERVAL = 300  # how often the learning agent looks for a sent application
 DAY = 86400
 
 SERVER = "server"  # worker job on the server
@@ -84,7 +85,7 @@ REFS: dict[str, int] = {
     "commute": 39, "job-matcher": 40, "start-application": 41,
     "application-writer": 42, "applications-board": 43, "agents": 44,
     "lifeos-manager": 45, "control-report": 46, "git-sync": 47,
-    "deployer": 48, "claude-usage": 50,
+    "deployer": 48, "claude-usage": 50, "applications-learning": 63,
     # software factory (own system, only reports its heartbeat)
     "factory-boards": 51, "factory-sites": 52, "software-factory": 53,
     # job boards the server collects itself (the former "market" blocks; 55 was their pool)
@@ -534,8 +535,20 @@ def build_catalog(s: Settings) -> Catalog:
             reacts_to=("act-applications",),
             reaction="Sent",
             moved_to=ROOM_APPLICATIONS,
-            description="Reacts to Sent: freezes the PDFs and keeps letter and CV as examples; "
-            "forgets applications whose ticket was deleted.",
+            description="Reacts to Sent: moves the application to Sent, freezes the PDFs and "
+            "hands it to the learning agent; forgets applications whose ticket was deleted.",
+        ),  # fmt: skip
+        _job(
+            "applications-learning",
+            "Learn from sent applications",
+            LEARNING_INTERVAL if s.applications_interval > 0 else 0,
+            enabled=bool(s.applications_project),
+            inputs=("applications",),
+            outputs=("applications",),
+            moved_to=ROOM_APPLICATIONS,
+            description="After an application was sent: an agent compares first draft, the "
+            "owner's comments and the sent documents and reworks the knowledge folder of the "
+            "applications. One application per round.",
         ),  # fmt: skip
         _job(
             "agents",

@@ -1,14 +1,17 @@
 """The application process in the room: who writes which pipeline contract, and when.
 
 Pipeline: postings → (C1) start an application → (C2) application circle → (C3) send /
-archive → (C4) examples. "Start an application" and "send / archive" work as before and
-additionally leave their contract here; the repairs of C1 and C4 live here too.
+archive → (C4) sent applications → (C5) learning. "Start an application" and "send / archive"
+work as before and additionally leave their contract here; the repairs of C1, C4 and C5 live
+here too. The learning itself is run by its own worker job (:mod:`lifeos.modules.applications.
+learning`): it takes long, and the board must not wait for it.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, cast
 
 import yaml
@@ -16,10 +19,18 @@ import yaml
 from lifeos.core.files import FileStore
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.board import CLOSING, NEW, SENT, BoardItem
-from lifeos.modules.applications.profile import EXAMPLE_CVS_DIR, EXAMPLES_DIR
+from lifeos.modules.applications.profile import (
+    COMMENTS_FILE,
+    SENT_DIR,
+    is_application_folder,
+)
 from lifeos.modules.applications.service import Applications
 from lifeos.modules.room.contracts import (
+    C5,
+    GREEN,
+    GREY,
     REPAIR_FREEZE,
+    REPAIR_LEARN,
     REPAIR_RESTART,
     REPAIR_RESUME,
     REPAIR_SNAPSHOT,
@@ -47,7 +58,9 @@ class ApplicationRoom:
         self.applications = applications
         self.comments = comments
         applications.on_started = self.started
+        applications.on_moved = self.moved
         if repairs:
+            room.actions[REPAIR_LEARN] = self._repair_learn
             room.actions[REPAIR_SNAPSHOT] = self._repair_snapshot
             room.actions[REPAIR_FREEZE] = self._repair_freeze
 
@@ -75,6 +88,12 @@ class ApplicationRoom:
             "ticket": {"number": number, "url": entry.get("issue_url") or "", "status": status},
         }
         return self.room.started(number, fields)
+
+    def moved(self, number: int, folder: str) -> None:
+        """The application's folder lies somewhere else now (it was sent or archived)."""
+        subject = self.room.store.subject(number)
+        if subject is not None and subject.folder != folder:
+            self.room.store.upsert_subject(replace(subject, folder=folder))
 
     def backfill(self) -> int:
         """Applications the room does not know yet (started before it existed, or while it
@@ -137,18 +156,33 @@ class ApplicationRoom:
         except Exception as exc:
             self.room.archived(number, due, error=f"{type(exc).__name__}: {exc}")
             raise
+        entry = self.applications.index().get(str(number)) or entry  # the folder moved
         if note == NOTHING_TO_FREEZE:
             self.room.archived(number, due, reason="freezing failed: no review package")
-        else:
-            self.room.archived(number, self._archive_fields(number, entry))
+            return note
+        state = self.room.archived(number, self._archive_fields(number, entry))
+        learning = self.room.store.current(C5, number)
+        if state.status == GREEN and (learning is None or learning.status == GREY):
+            self.learn_due(number)
         return note
 
+    # -- C5 -----------------------------------------------------------------------------------
+
+    def learn_due(self, number: int) -> State | None:
+        """The sent application waits for the learning agent (its worker job takes it)."""
+        if self.room.definitions.contract(C5) is None:
+            return None
+        entry = self.applications.index().get(str(number)) or {}
+        return self.room.learn_due(number, {
+            "application": str(entry.get("folder") or ""),
+            "ticket": self._ticket(number, entry, SENT),
+        })  # fmt: skip
+
     def _archive_fields(self, number: int, entry: dict[str, Any]) -> dict[str, Any]:
-        """What really lies in the file store and among the examples after freezing."""
+        """What really lies in the file store and in ``Sent/`` after freezing."""
         from lifeos.modules.reviews.service import ReviewService
 
         folder = str(entry.get("folder") or "")
-        name = folder.rsplit("/", 1)[-1]
         pdfs: list[dict[str, Any]] = []
         if self.files is not None and folder:
             try:
@@ -161,15 +195,12 @@ class ApplicationRoom:
                     stored = ref(view.file, "files", self.files.root)
                     if stored.get("rev"):
                         pdfs.append(stored)
-        examples = [
-            found
-            for found in (ref(f"{directory}/{name}.md", "vault", self.vault.root)
-                          for directory in (EXAMPLES_DIR, EXAMPLE_CVS_DIR))
-            if found.get("rev")
-        ]  # fmt: skip
+        kept = folder.startswith(SENT_DIR + "/") and is_application_folder(folder)
+        comments = ref(f"{folder}/{COMMENTS_FILE}", "vault", self.vault.root)
         return {
             "pdfs": pdfs if len(pdfs) >= 2 else [],  # letter and CV, or it is not frozen
-            "examples": examples if len(examples) >= 2 else [],
+            "folder": folder if kept and self.vault.resolve(folder).is_dir() else "",
+            "comments": comments if comments.get("rev") else None,
             "ticket": self._ticket(number, entry, SENT),
         }
 
@@ -212,6 +243,16 @@ class ApplicationRoom:
 
         note = self._freeze(repair.ticket, Ticket())
         return f"{note}; C4 is {self.room.current('C4', repair.ticket).status}"
+
+    def _repair_learn(self, repair: Repair) -> str:
+        entry = self.applications.index().get(str(repair.ticket)) or {}
+        folder = str(entry.get("folder") or "")
+        if not folder.startswith(SENT_DIR + "/"):
+            raise LookupError(f"the application of ticket #{repair.ticket} was not sent")
+        state = self.learn_due(repair.ticket)
+        if state is None:
+            raise LookupError("there is no contract C5")
+        return "the learning agent takes the application at its next round"
 
 
 def owner_comments(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:

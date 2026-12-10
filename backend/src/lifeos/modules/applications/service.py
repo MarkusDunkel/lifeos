@@ -1,9 +1,11 @@
 """Start an application: ticket on the board, folder in the vault, link at the posting.
 
-Layout in the vault (private): ``ready/knowledge/Career/Applications/<date> <company> –
-<title>/`` with ``Application.md`` (links and history) and ``Posting.md`` (a snapshot, since
-postings go offline). Which ticket belongs to which folder is kept in
-``.lifeos/applications/index.json``.
+Layout in the vault (private), all below ``ready/knowledge/Career/Applications/`` (its
+``START.md`` explains it): an application is a folder ``<date> <company> – <title>/`` with
+``Application.md`` (links and history) and ``Posting.md`` (a snapshot, since postings go
+offline). It begins in ``Drafts/``, moves to ``Sent/`` when it is sent and to ``Archive/``
+when it is abandoned; the feedback rounds on its documents move with it. Which ticket belongs
+to which folder is kept in ``.lifeos/applications/index.json``.
 
 When an application is sent, its PDFs are frozen into the file store (never the vault) and
 ``sent.yaml`` records what went out: see ``lifeos.modules.sent``.
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -26,7 +29,7 @@ from pydantic import BaseModel, Field
 from lifeos.connectors.github.client import GitHubError
 from lifeos.core.extract.text import dump_front, front_matter
 from lifeos.core.files import FileStore
-from lifeos.core.vault import STATE, Vault, write_atomic
+from lifeos.core.vault import FEEDBACK, STATE, Vault, write_atomic
 from lifeos.modules.applications.board import (
     ACTIVE,
     COMPANY_FIELD,
@@ -38,13 +41,13 @@ from lifeos.modules.applications.board import (
 )
 from lifeos.modules.applications.model import Address
 from lifeos.modules.applications.profile import (
-    APPLICATIONS_DIR,
-    EXAMPLE_CVS_DIR,
-    EXAMPLES_DIR,
-    FIRST_DRAFT_CV,
-    FIRST_DRAFT_LETTER,
+    ARCHIVE_DIR,
+    COMMENTS_FILE,
+    DRAFTS_DIR,
+    SENT_DIR,
     ProfileError,
     application_address,
+    is_application_folder,
     load_personal,
 )
 from lifeos.modules.jobsearch.model import Posting
@@ -52,7 +55,6 @@ from lifeos.modules.jobsearch.store import JobStore
 
 log = logging.getLogger("lifeos.applications")
 
-ARCHIVE_DIR = f"{APPLICATIONS_DIR}/Archive"
 STATE_DIR = f"{STATE}/applications"
 INDEX_FILE = f"{STATE_DIR}/index.json"
 BOARD_STATE_FILE = f"{STATE_DIR}/board.json"
@@ -130,6 +132,110 @@ def issue_body(posting: Posting, folder: str, address: str = "") -> str:
     return "\n".join(lines)
 
 
+def _free(vault: Vault, rel: str) -> str:
+    """``rel``, or ``rel (2)``, ``rel (3)`` … when a folder of that name is there already."""
+    target, n = rel, 2
+    while vault.resolve(target).exists():
+        target, n = f"{rel} ({n})", n + 1
+    return target
+
+
+def move_application(vault: Vault, old: str, new: str) -> list[str]:
+    """Move an application folder, and with it the feedback rounds on its documents (they
+    are found by the path of the document). Returns the vault paths that changed."""
+    source, target = vault.resolve(old), vault.resolve(new)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source.rename(target)
+    paths = [old, new]
+    rounds = vault.resolve(old, zone=FEEDBACK)
+    if rounds.is_dir():
+        moved = vault.resolve(new, zone=FEEDBACK)
+        moved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(rounds), str(moved))
+        paths += [f"{FEEDBACK}/{old}", f"{FEEDBACK}/{new}"]
+    return paths
+
+
+TICKET_COMMENTS = "## On the ticket"
+
+
+def _ticket_section(vault: Vault, folder: str, ticket: list[str] | None) -> str:
+    """The owner's comments on the ticket as a section: the given ones, or (the ticket is
+    not at hand) the section as the file holds it already."""
+    if ticket is None:
+        try:
+            text = vault.resolve(f"{folder}/{COMMENTS_FILE}").read_text(encoding="utf-8")
+        except OSError:
+            return ""
+        _, mark, rest = text.partition(TICKET_COMMENTS + "\n")
+        return (TICKET_COMMENTS + "\n" + rest.split("\n## ", 1)[0]).strip() if mark else ""
+    said = [" ".join(c.split()) for c in ticket if c.strip()]
+    if not said:
+        return ""
+    return TICKET_COMMENTS + "\n\n" + "\n".join(f"{i}. {c}" for i, c in enumerate(said, 1))
+
+
+def comments_markdown(vault: Vault, folder: str, ticket: list[str] | None = None) -> str:
+    """Every comment and edit of the owner on an application: what he wrote on the ticket
+    (``ticket``; None keeps what the file holds) and the sealed review rounds on its
+    documents, per document, oldest round first. Empty when there is none."""
+    from lifeos.modules.reviews.package import PACKAGE_FILE, parse_package
+    from lifeos.modules.workspaces.rounds import FeedbackRounds
+
+    on_ticket = _ticket_section(vault, folder, ticket)
+    parts: list[str] = [on_ticket] if on_ticket else []
+    try:
+        text = vault.resolve(f"{folder}/{PACKAGE_FILE}").read_text(encoding="utf-8")
+        package = parse_package(text, folder)
+    except (OSError, ValueError):
+        package = None
+    rounds = FeedbackRounds(vault)
+    for document in package.documents if package else []:
+        source = package.rel(document.source) if package else ""
+        blocks: list[str] = []
+        for info in reversed(rounds.rounds(source, current_sha="")):
+            if info.state != "sealed":
+                continue
+            lines: list[str] = []
+            for item in rounds.sealed(source, info.round).items:
+                quote = " ".join(item.quote.split())
+                comment = " ".join(item.feedback.split())
+                if item.scope == "edit":
+                    after = " ".join(item.after.split())
+                    why = f" (reason: {comment})" if comment else ""
+                    lines.append(f"- “{quote}” → the owner rewrote it as: “{after}”{why}")
+                    continue
+                if item.region is not None:
+                    where = f"page {item.region.page}" + (f", “{quote}”" if quote else "")
+                else:
+                    where = f"“{quote}”" if quote else "(whole document)"
+                lines.append(f"- {where} → {comment}")
+            if lines:
+                day = (info.sealed_at or info.created_at or "")[:10]
+                blocks.append(f"### Round of {day}\n\n" + "\n".join(lines))
+        if blocks:
+            parts.append(f"## {document.label}\n\n" + "\n\n".join(blocks))
+    if not parts:
+        return ""
+    head = (
+        "# The owner's review comments\n\n"
+        "Every comment of the owner on the drafts of this application, in the order of the "
+        "review rounds. The first draft is in `first-draft-letter.md` and `first-draft-cv.md`, "
+        "the current text in the documents next to this file. Written by LifeOS; do not edit."
+    )
+    return head + "\n\n" + "\n\n".join(parts) + "\n"
+
+
+def write_comments(vault: Vault, folder: str, ticket: list[str] | None = None) -> list[str]:
+    """Write ``Comments.md`` of an application; returns the path when there are comments."""
+    text = comments_markdown(vault, folder, ticket)
+    if not text:
+        return []
+    rel = f"{folder}/{COMMENTS_FILE}"
+    write_atomic(vault.resolve(rel), text)
+    return [rel]
+
+
 class Applications:
     def __init__(
         self,
@@ -156,6 +262,8 @@ class Applications:
         # told about every application that was started (ticket number, index entry): the
         # control room writes its contract from it
         self.on_started: Callable[[int, dict[str, Any]], Any] | None = None
+        # told when an application's folder moved (ticket number, new folder)
+        self.on_moved: Callable[[int, str], Any] | None = None
 
     def missing(self) -> list[str]:
         missing = []
@@ -209,7 +317,7 @@ class Applications:
                     posting.locations = [Location(city=manual.place)]
 
             day = datetime.now(self.tz).date().isoformat()
-            folder = f"{APPLICATIONS_DIR}/{folder_name(day, posting.company, posting.title)}"
+            folder = f"{DRAFTS_DIR}/{folder_name(day, posting.company, posting.title)}"
             address = self._address_for(posting_key, posting)
             issue = self._create_ticket(
                 posting, folder, address.label or address.key if address else ""
@@ -310,7 +418,7 @@ class Applications:
 
         The posting loses its "in application" mark so it can be applied to again, and the
         folder moves to ``Applications/Archive/`` marked as abandoned, so its drafts are
-        never taken as examples (only ``Applications/Examples/`` is).
+        never taken as a model (only what lies in ``Applications/Sent/`` is).
         """
         with self._lock:
             index = self.index()
@@ -326,7 +434,8 @@ class Applications:
                 self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
             )
             if self.committer and folder:
-                paths = [folder] + ([archived] if archived else [])
+                paths = [folder, f"{FEEDBACK}/{folder}"]
+                paths += [archived, f"{FEEDBACK}/{archived}"] if archived else []
                 self.committer(paths, f"application: abandoned – ticket #{number} {reason}\n")
             return True
 
@@ -335,7 +444,7 @@ class Applications:
     def _folder_of(self, folder: str) -> str:
         """``folder`` checked: an application folder of the vault."""
         folder = folder.strip("/")
-        if not folder.startswith(f"{APPLICATIONS_DIR}/") or folder.count("/") != 4:
+        if not is_application_folder(folder):
             raise ApplicationError("not an application folder", 404)
         if not self.vault.resolve(f"{folder}/Application.md").is_file():
             raise ApplicationError("not an application folder", 404)
@@ -454,16 +563,16 @@ class Applications:
     # -- sent -------------------------------------------------------------------------------
 
     def sent(self, item: Any) -> str | None:
-        """Board handler for "Sent": freeze what went out and keep letter and CV as examples.
+        """Board handler for "Sent": freeze what went out and move the application to ``Sent/``.
 
-        The review package of the application is frozen: the generated PDFs are stored once,
-        dated today, in the file store (the vault stays text only). ``sent.yaml`` records the
-        facts and the documents, with the version of the project sheet and the certificates
-        of today (see ``lifeos.modules.sent``). The letter is copied to
-        ``Applications/Examples/`` and the CV with its selection to
-        ``Applications/Examples/CV/`` as models for future applications, and
-        ``Application.md`` records the date. ``draft.json`` stays in the folder as the
-        structured record of what was sent.
+        The folder moves from ``Drafts/`` to ``Sent/`` first, with the feedback rounds on its
+        documents: what lies there is what the owner judged ready to send, the model for
+        later applications. Then the review package is frozen: the generated PDFs are stored
+        once, dated today, in the file store (the vault stays text only). ``sent.yaml``
+        records the facts and the documents, with the version of the project sheet and the
+        certificates of today (see ``lifeos.modules.sent``). ``Comments.md`` gets every
+        comment of the owner, and ``Application.md`` records the date. ``draft.json`` stays
+        in the folder as the structured record of what was sent.
         """
         from lifeos.modules.reviews.package import PACKAGE_FILE
         from lifeos.modules.reviews.service import ReviewService
@@ -473,30 +582,31 @@ class Applications:
         folder = entry.get("folder")
         if not folder or not self.vault.resolve(f"{folder}/{PACKAGE_FILE}").is_file():
             return "no review package, nothing frozen"
-        reviews = ReviewService(self.vault, files=self.files)
-        package = reviews.load(folder)
-        letter = next((d for d in package.documents if d.view.generator == LETTER_GENERATOR),
-                      None)  # fmt: skip
-        cv = next((d for d in package.documents if d.view.generator == CV_GENERATOR), None)
         day = datetime.now(self.tz).date().isoformat()
         notes: list[str] = []
         with self._lock:
+            paths = self._to_sent(item.number, folder)
+            folder = self.index()[str(item.number)]["folder"]
+            reviews = ReviewService(self.vault, files=self.files)
+            package = reviews.load(folder)
             store = application_store(folder) if self.files else None
-            paths = reviews.freeze(folder, day, into=store)
-            if not paths:
+            frozen_paths = reviews.freeze(folder, day, into=store)
+            if not frozen_paths:
+                if paths and self.committer:  # moved now, frozen before: keep the move
+                    name = folder.rsplit("/", 1)[-1]
+                    self.committer(paths, f"application: moved to Sent – {name}\n")
                 return "already frozen"
+            paths += frozen_paths
             frozen = reviews.load(folder)
             pdfs = [d.view.file for d in frozen.documents if d.view.type == "pdf" and d.view.file]
             names = ", ".join(p.rsplit("/", 1)[-1] for p in pdfs)
             # texts the owner edited on the review page but never sent as feedback: sealed
-            # now, so the examples below show them
-            for d in (letter, cv):
-                if d is not None and self.vault.resolve(package.rel(d.source)).is_file():
+            # now, so the comments below show them
+            for d in package.documents:
+                generated = d.view.generator in (LETTER_GENERATOR, CV_GENERATOR)
+                if generated and self.vault.resolve(package.rel(d.source)).is_file():
                     paths += reviews.feedback.seal_edits(package.rel(d.source))
-            if letter is not None:
-                paths.append(self._example(folder, package.rel(letter.source), entry, day))
-            if cv is not None:
-                paths.append(self._example_cv(folder, package.rel(cv.source), entry, day))
+            paths += write_comments(self.vault, folder)
             if self.files is not None:
                 paths += self.record_sent(folder, day, entry.get("issue_url"), notes)
             summary = self.vault.resolve(f"{folder}/Application.md")
@@ -508,6 +618,27 @@ class Applications:
             name = folder.rsplit("/", 1)[-1]
             self.committer(paths, f"application: sent – {name}\n")
         return "; ".join([f"frozen: {names}", *notes])
+
+    def _to_sent(self, number: int, folder: str) -> list[str]:
+        """Move the application of ticket ``number`` into ``Sent/`` (no-op when it is there);
+        returns the vault paths that changed."""
+        if folder.startswith(f"{SENT_DIR}/"):
+            return []
+        name = folder.rsplit("/", 1)[-1]
+        target = _free(self.vault, f"{SENT_DIR}/{name}")
+        paths = move_application(self.vault, folder, target)
+        index = self.index()
+        if str(number) in index:
+            index[str(number)]["folder"] = target
+            write_atomic(
+                self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
+            )
+        if self.on_moved is not None:
+            try:
+                self.on_moved(number, target)
+            except Exception:  # the folder moved; the room catches up on its own
+                log.exception("control room: new folder of #%s not recorded", number)
+        return paths
 
     def record_sent(self, folder: str, day: str, ticket: str | None, notes: list[str]) -> list[str]:
         """Write ``sent.yaml`` for a frozen application; returns the vault paths written.
@@ -553,87 +684,14 @@ class Applications:
         )
         return [*paths, f"{folder}/{SENT_FILE}"]
 
-    def _example(self, folder: str, letter: str, entry: dict[str, Any], day: str) -> str:
-        """The sent letter in ``Examples/``: the writer reads the newest ones as models."""
-        name = folder.rsplit("/", 1)[-1]
-        rel = f"{EXAMPLES_DIR}/{name}.md"
-        front = {
-            "company": entry.get("company", ""),
-            "position": entry.get("title", ""),
-            "date": day,
-            "source": f"LifeOS, sent application ({folder}/draft.json)",
-        }
-        body = self.vault.resolve(letter).read_text(encoding="utf-8").rstrip("\n")
-        body += self._lessons(folder, letter, FIRST_DRAFT_LETTER)
-        write_atomic(self.vault.resolve(rel), dump_front(front) + "\n" + body + "\n")
-        return rel
-
-    def _lessons(self, folder: str, source: str, first_draft: str) -> str:
-        """What the owner corrected: the writer's first draft and every comment and edit of
-        the sealed review rounds on the document, oldest first. Empty without a first draft."""
-        from lifeos.modules.workspaces.rounds import FeedbackRounds
-
-        first = self.vault.resolve(f"{folder}/{first_draft}")
-        if not first.is_file():
-            return ""
-        text = first.read_text(encoding="utf-8").strip()
-        out = f"\n\n## First draft by the writer\n\n````markdown\n{text}\n````"
-        rounds = FeedbackRounds(self.vault)
-        lines: list[str] = []
-        for info in reversed(rounds.rounds(source, current_sha="")):
-            if info.state != "sealed":
-                continue
-            for item in rounds.sealed(source, info.round).items:
-                quote = " ".join(item.quote.split())
-                comment = " ".join(item.feedback.split())
-                if item.scope == "edit":
-                    after = " ".join(item.after.split())
-                    why = f" (reason: {comment})" if comment else ""
-                    lines.append(f"- “{quote}” → the owner rewrote it as: “{after}”{why}")
-                    continue
-                if item.region is not None:
-                    where = f"page {item.region.page}" + (f", “{quote}”" if quote else "")
-                else:
-                    where = f"“{quote}”" if quote else "(whole document)"
-                lines.append(f"- {where} → {comment}")
-        if lines:
-            out += "\n\n## The owner's comments on the drafts\n\n" + "\n".join(lines)
-        return out
-
-    def _example_cv(self, folder: str, cv: str, entry: dict[str, Any], day: str) -> str:
-        """The sent CV in ``Examples/CV/`` with its selection from the master CV (ids)."""
-        name = folder.rsplit("/", 1)[-1]
-        rel = f"{EXAMPLE_CVS_DIR}/{name}.md"
-        front = {
-            "company": entry.get("company", ""),
-            "position": entry.get("title", ""),
-            "date": day,
-            "source": f"LifeOS, sent application ({folder}/draft.json)",
-        }
-        body = self.vault.resolve(cv).read_text(encoding="utf-8").rstrip("\n")
-        draft = self.vault.resolve(f"{folder}/draft.json")
-        if draft.is_file():
-            selection = json.loads(draft.read_text(encoding="utf-8")).get("cv")
-            if selection:
-                text = json.dumps(selection, ensure_ascii=False, indent=1)
-                body += f"\n\n## Selection\n\n```json\n{text}\n```"
-        body += self._lessons(folder, cv, FIRST_DRAFT_CV)
-        write_atomic(self.vault.resolve(rel), dump_front(front) + "\n" + body + "\n")
-        return rel
-
     def archive(self, folder: str, reason: str) -> str | None:
         """Move an application folder to the archive and mark it as never sent."""
         source = self.vault.resolve(folder)
         if not source.is_dir():
             return None
-        name = source.name
-        target_rel = f"{ARCHIVE_DIR}/{name}"
-        n = 2
-        while self.vault.resolve(target_rel).exists():
-            target_rel, n = f"{ARCHIVE_DIR}/{name} ({n})", n + 1
+        target_rel = _free(self.vault, f"{ARCHIVE_DIR}/{source.name}")
+        move_application(self.vault, folder, target_rel)
         target = self.vault.resolve(target_rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        source.rename(target)
         summary = target / "Application.md"
         day = datetime.now(self.tz).date().isoformat()
         if summary.is_file():

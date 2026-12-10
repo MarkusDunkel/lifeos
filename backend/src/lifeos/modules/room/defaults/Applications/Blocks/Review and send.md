@@ -23,5 +23,6 @@ He reads CV and cover letter on the review page. Then one of two things:
 
 ## Hands over
 
-When the ticket arrives in Sent, the code freezes the documents and makes them examples: the
-contract [[C4 Archive]].
+When the ticket arrives in Sent, the code moves the application to `Sent/` and freezes the
+documents: the contract [[C4 Archive]]. Sending is also the owner's verdict that the
+application is good: [[Learning]] then works out what it teaches.

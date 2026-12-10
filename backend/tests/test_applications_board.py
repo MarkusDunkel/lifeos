@@ -236,7 +236,7 @@ def test_start_creates_ticket_folder_and_link(vault, jobs, gh, board) -> None:
 
     folder = vault.resolve(result["folder"])
     assert folder.name.endswith("Beispiel GmbH – Application Manager")
-    assert folder.parent.as_posix().endswith("ready/knowledge/Career/Applications")
+    assert folder.parent.as_posix().endswith("ready/knowledge/Career/Applications/Drafts")
     snapshot = (folder / "Posting.md").read_text(encoding="utf-8")
     assert "Betreuung von Anwendungen" in snapshot and "Technologies: SAP" in snapshot
     assert "https://example.org/i/1" in (folder / "Application.md").read_text(encoding="utf-8")
@@ -467,7 +467,7 @@ scenarios:
 
 
 def with_addresses(vault: Vault) -> None:
-    file = vault.resolve("ready/knowledge/Career/CV/personal.yaml")
+    file = vault.resolve("ready/knowledge/Career/Applications/Master/personal.yaml")
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(PERSONAL, encoding="utf-8")
 

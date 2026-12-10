@@ -65,11 +65,12 @@ class Point(BaseModel):
     where: str = Field(description="the place, e.g. 'paragraph 2' or 'profile'")
     quote: str = Field(description="the words concerned, quoted exactly (a few words)")
     problem: str = Field(description="why it weakens the application")
-    change: str = Field(description="what exactly to change: concrete enough to do it "
-                        "without guessing")  # fmt: skip
+    change: str = Field(description="the direction: what this place has to achieve "
+                        "instead. Never a sentence to paste in: the writer finds the "
+                        "words")  # fmt: skip
     view: Literal["owner", "company"] = Field(
-        description="owner: found against the owner's standard (his sent applications and "
-        "corrections, the guide); company: found reading as the person who hires"
+        description="owner: found against the owner's standard (the knowledge files); "
+        "company: found reading as the person who hires"
     )
 
 

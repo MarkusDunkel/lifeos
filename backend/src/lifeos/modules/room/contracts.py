@@ -40,16 +40,18 @@ REPAIR_SNAPSHOT = "recreate-snapshot"
 REPAIR_FREEZE = "retry-freeze"
 REPAIR_RESTART = "restart-circle"
 REPAIR_RESUME = "resume-run"
+REPAIR_LEARN = "retry-learning"
 REPAIRS: dict[str, str] = {
     REPAIR_SNAPSHOT: "Recreate the posting snapshot",
     REPAIR_FREEZE: "Retry freezing the documents",
     REPAIR_RESTART: "Restart the circle",
     REPAIR_RESUME: "Resume the run at this agent",
+    REPAIR_LEARN: "Run the learning again",
 }
 
 # pipeline contracts of the application process
-C1, C2, C3, C4 = "C1", "C2", "C3", "C4"
-PIPELINE = (C1, C2, C3, C4)
+C1, C2, C3, C4, C5 = "C1", "C2", "C3", "C4", "C5"
+PIPELINE = (C1, C2, C3, C4, C5)
 # agents of the application circle, clockwise, and in its middle the reviewer (its contract
 # id stays "manager": it decides where the work goes, as the circle manager did before)
 RESEARCH, WRITER, EDITOR = "research", "writer", "editor"

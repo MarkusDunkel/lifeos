@@ -13,6 +13,7 @@ from lifeos.connectors.moodle.sync import MoodleSync, SyncReport
 from lifeos.core.config import Settings
 from lifeos.core.git_sync import GitError, GitSync, file_list
 from lifeos.core.vault import KNOWLEDGE, Vault
+from lifeos.modules.control.catalog import LEARNING_INTERVAL
 from lifeos.modules.study.bank import STUDY_DIR
 from lifeos.modules.study.progress import PROGRESS_FILE
 from lifeos.modules.study.service import plural
@@ -246,6 +247,48 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
         except (GitHubError, BoardError) as exc:
             return JobResult("error", f"applications board: {exc}")
         return JobResult("ok", "; ".join(events) if events else "no changes")
+
+    return run
+
+
+def applications_learning_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """The learning agent of the application process: one sent application per round, as long
+    as one waits (contract C5 of the control room)."""
+    from lifeos.agents.assistant_work import default_claude
+    from lifeos.agents.workflows import llm_settings
+    from lifeos.connectors.github.client import GitHubClient
+    from lifeos.core.db import Database
+    from lifeos.modules.applications.learning import Learning
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.room.definitions import Definitions
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
+
+    vault = Vault.open(settings.vault_root)
+    applications = Applications(vault, JobStore(vault), None, None, None,
+                                timezone=settings.timezone)  # fmt: skip
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
+                definitions=Definitions(vault))  # fmt: skip
+    model = llm_settings(settings)
+
+    def commit(paths: list[str], message: str) -> None:
+        if git.commit_paths(paths, message):
+            git.run()
+
+    def comment(issue_id: str, body: str) -> None:
+        if settings.github_token:
+            GitHubClient(settings.github_token).add_comment(issue_id, body)
+
+    learning = Learning(vault, room, applications, lambda seconds: default_claude(model, seconds),
+                        commit=commit, comment=comment)  # fmt: skip
+
+    def run() -> JobResult:
+        events = learning.run_due()
+        failed = [e for e in events if " failed: " in e]
+        if failed:
+            return JobResult("error", "; ".join(events))
+        return JobResult("ok", "; ".join(events) if events else "nothing waits to be learned from")
 
     return run
 
@@ -641,6 +684,10 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
                 applications_board_job(settings, git),
             )
         )
+        jobs.append(
+            Job("applications-learning", Every(LEARNING_INTERVAL),
+                applications_learning_job(settings, git))
+        )  # fmt: skip
     if settings.agents_interval > 0:
         jobs.append(Job("agents", Every(settings.agents_interval), agents_job(settings, git)))
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))

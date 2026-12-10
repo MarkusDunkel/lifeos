@@ -96,7 +96,8 @@ def migrate(vault: Vault, files: FileStore, applications: Any, sheets: Sheets,
     paths = migrate_sheet(vault, sheets, slug, title)
     root = vault.resolve(APPLICATIONS_DIR)
     tickets = {e.get("folder"): e.get("issue_url") for e in applications.index().values()}
-    packages = [*root.glob(f"*/{PACKAGE_FILE}"), *root.glob(f"Archive/*/{PACKAGE_FILE}")]
+    # one level below Drafts, Sent or Archive; directly below the root in the layout before
+    packages = [*root.glob(f"*/{PACKAGE_FILE}"), *root.glob(f"*/*/{PACKAGE_FILE}")]
     for package in sorted(packages) if root.is_dir() else []:
         folder = vault.relative(package.parent)
         data = yaml.safe_load(package.read_text(encoding="utf-8")) or {}

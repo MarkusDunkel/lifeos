@@ -55,7 +55,7 @@ def vault(vault_root: Path) -> Vault:
 
 def test_the_starter_version_is_valid_and_complete() -> None:
     base = defaults()
-    assert {"C1", "C2", "C3", "C4", "research", "writer", "manager"} <= set(base.contracts)
+    assert {"C1", "C2", "C3", "C4", "C5", "research", "writer", "manager"} <= set(base.contracts)
     for contract in base.contracts.values():
         assert not contract.problems
         for criterion in criteria_of(contract):
@@ -68,9 +68,14 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     assert set(prompts) == {
         ("applications-circle", "rules"), ("research", "main"), ("research", "update"),
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
+        ("learning", "main"),
     }  # fmt: skip
-    assert placeholders(prompts["writer", "cv"]) == {"rules", "agent", "guide", "master",
-                                                     "example_cvs"}  # fmt: skip
+    for name in ("cv", "letter"):
+        assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",
+                                                         "master"}  # fmt: skip
+    assert placeholders(prompts["manager", "main"]) == {"rules", "agent", "knowledge", "master",
+                                                        "rubrics"}  # fmt: skip
+    assert placeholders(prompts["learning", "main"]) == {"knowledge", "places", "application"}
     assert placeholders(prompts["research", "main"]) == {"searches"}
 
 
@@ -78,16 +83,26 @@ def test_the_chain_and_the_inside_come_from_the_files() -> None:
     d = Definitions()
     assert [b.id for b in d.inside("")] == [
         "postings", "start", "start-writing", "applications-circle", "review-and-send",
-        "examples",
+        "learning", "knowledge",
     ]  # fmt: skip
+    assert (d.block("learning").kind, d.block("knowledge").kind) == ("process", "dataset")  # type: ignore[union-attr]
+    assert d.block("examples") is None
     assert [b.id for b in d.inside("applications-circle")] == ["research", "writer", "manager"]
     assert [(c.id, c.sender, c.receiver) for c in d.between("")] == [
         ("C1", "start", "start-writing"),
         ("C2", "start-writing", "applications-circle"),
         ("C3", "applications-circle", "review-and-send"),
-        ("C4", "review-and-send", "examples"),
+        ("C4", "review-and-send", "learning"),
+        ("C5", "learning", "knowledge"),
     ]
     assert [c.code for c in d.between("applications-circle")] == ["A1", "A2", "A3"]
+    archive, learned = d.contract("C4"), d.contract("C5")
+    assert archive is not None and learned is not None
+    assert [f.key for f in archive.fields] == ["pdfs", "folder", "comments", "ticket"]
+    comments = archive.fields[2]
+    assert comments.reference and not comments.required
+    assert learned.repair == "retry-learning" and learned.deadline_minutes == 240
+    assert [f.key for f in learned.fields if f.required] == ["application", "learned", "ticket"]
 
 
 def test_the_files_are_written_once_and_never_overwritten(vault: Vault) -> None:
@@ -157,13 +172,13 @@ def test_windows_line_ends_and_a_second_file_with_the_same_id(vault: Vault) -> N
 def test_a_prompt_must_keep_the_placeholders_the_code_fills(vault: Vault) -> None:
     d = Definitions(vault)
     assert d.block("writer").doc.store == "vault"  # type: ignore[union-attr]
-    edit(vault, WRITER, "{example_cvs}", "(none)")
+    edit(vault, WRITER, "{places}", "(none)")
     writer = d.block("writer")
     assert writer is not None and writer.doc.store == "code"  # the cache noticed the change
-    assert "{example_cvs}" in d.prompt("writer", "cv")
+    assert "{places}" in d.prompt("writer", "cv")
     assert "`## Prompt: cv` must use exactly these placeholders" in writer.problems[0]
     # a change of the words is taken, at once
-    edit(vault, WRITER, "(none)", "{example_cvs}")
+    edit(vault, WRITER, "(none)", "{places}")
     edit(
         vault, WRITER, "You write the CV for one job application", "Write the CV of one application"
     )
@@ -183,7 +198,9 @@ def test_split_names_what_is_wrong() -> None:
 def test_definitions_for_the_page() -> None:
     shown = Definitions().to_json()
     by_id = {c["id"]: c for c in shown["contracts"]}
-    assert set(by_id) == {"C1", "C2", "C3", "C4", "research", "writer", "manager"}
+    assert set(by_id) == {"C1", "C2", "C3", "C4", "C5", "research", "writer", "manager"}
+    assert by_id["C5"]["senderLabel"] == "Learning"
+    assert by_id["C5"]["receiverLabel"] == "Application knowledge"
     order = by_id["C2"]
     assert (
         order["senderLabel"] == "Start writing" and order["receiverLabel"] == "Application circle"
@@ -195,6 +212,29 @@ def test_definitions_for_the_page() -> None:
     blocks = {b["id"]: b for b in shown["blocks"]}
     assert blocks["applications-circle"]["inside"] is True and blocks["start"]["inside"] is False
     assert blocks["writer"]["prompts"] == ["cv", "letter"]
+    assert "examples" not in blocks and blocks["knowledge"]["kind"] == "dataset"
+    assert blocks["learning"]["prompts"] == ["main"]
+    assert blocks["learning"]["settings"] == {
+        "model": "claude-fable-5-2", "effort": "max", "timeout_minutes": 60, "max_turns": 200,
+    }  # fmt: skip
+    # where the agent works; without a vault nothing is resolved
+    access = blocks["learning"]["access"]
+    assert [(e["mode"], e["label"]) for e in access] == [
+        ("always", "Career/Applications/START.md"),
+        ("always", "Career/Applications/Knowledge/"),
+        ("always", "Career/Applications/Master/cv.yaml"),
+        ("always", "{application}/"),
+        ("on_demand", "Career/Applications/Sent/"),
+        ("on_demand", "Career/Applications/Drafts/"),
+        ("write", "Career/Applications/Knowledge/"),
+        ("write", "Career/Applications/START.md"),
+        ("write", "{application}/Learned.md"),
+    ]
+    assert [e["kind"] for e in access[:4]] == ["file", "folder", "file", "pattern"]
+    assert not any(e["exists"] for e in access) and all(e["note"] for e in access)
+    assert set(access[0]) == {"mode", "label", "path", "kind", "exists", "knowledge", "children",
+                              "more", "note"}  # fmt: skip
+    assert blocks["start"]["access"] == []
     assert shown["vocabulary"]["statuses"]["grey"]["label"] == "Not yet"
     assert shown["vocabulary"]["repairs"]["resume-run"]["does"]
 

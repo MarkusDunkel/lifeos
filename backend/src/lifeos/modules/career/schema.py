@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from lifeos.modules.applications.writer import FeedbackItem, Notes
+from lifeos.modules.applications.writer import Notes, ProposalItem
 
 
 class SkillLine(BaseModel):
@@ -63,6 +63,6 @@ class DesignerOutput(BaseModel):
         "overview yet; empty when all have one"
     )
     notes: Notes
-    feedback: list[FeedbackItem] = Field(
+    feedback: list[ProposalItem] = Field(
         description="one item per comment in <owner_feedback>, in order; empty without feedback"
     )

@@ -2,13 +2,18 @@
 
 Research → writer, then the reviewer in the middle; each hands its work to the next in a
 contract of control room v2 (``lifeos.modules.room``). The writer writes the CV and then the
-cover letter the way the application writer always did, from the sent examples and the
-owner's corrections in them, and corrects what the fixed checks in the code find (words,
-pages, entries of the master CV, how full the second CV page is). The reviewer reads the
-result twice – against the owner's standard and as the person who hires – and gives the
-writer at most a few concrete points. The writer revises once; then the application goes to
-the owner. Without a point it goes to him at once. There is no second review: the owner
-decides.
+cover letter. It works on its own responsibility: it gets the knowledge folder of the
+applications in full (what its block states under ``access.always``) and may look into every
+other application, drafts and sent ones, with read-only file tools. It corrects what the
+fixed checks in the code find (words, pages, entries of the master CV, how full the second CV
+page is). The reviewer reads the result twice – against the owner's standard and as the person
+who hires – and names at most a few problems, never the wording. The writer then writes the
+document again as a whole; then the application goes to the owner. Without a point it goes to
+him at once. There is no second review: the owner decides.
+
+A revision never patches: the owner's comments and the reviewer's points say what has to be
+different, and the writer returns a document that reads in one piece. What holds beyond one
+application goes to the lessons file of the knowledge folder at the end of a run.
 
 Every step is stored before the next one begins. A run that breaks (an error, a usage
 limit, a deploy) is red at the agent it broke in and continues there when the ticket is
@@ -35,7 +40,7 @@ from pydantic import BaseModel
 
 from lifeos.agents.config import AgentDef
 from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
-from lifeos.agents.team import AgentBlocked, Proposal, RunContext, RunResult
+from lifeos.agents.team import AgentBlocked, RunContext, RunResult
 from lifeos.core.files import FileStore
 from lifeos.core.vault import write_atomic
 from lifeos.modules.applications import writer as w
@@ -56,11 +61,11 @@ from lifeos.modules.applications.circle_parts import (
     fact_of,
     review_markdown,
 )
+from lifeos.modules.applications.knowledge import add_lessons
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
 from lifeos.modules.applications.model import Draft, DraftError, Letter, resolve_cv
 from lifeos.modules.applications.profile import (
-    EXAMPLE_CVS_DIR,
-    GUIDE_FILE,
+    COMMENTS_FILE,
     MASTER_FILE,
     ProfileError,
     application_address,
@@ -68,6 +73,8 @@ from lifeos.modules.applications.profile import (
 )
 from lifeos.modules.applications.render import MIN_FILL, Rendered, RenderError, render
 from lifeos.modules.applications.review import cv_markdown, letter_markdown
+from lifeos.modules.applications.service import write_comments
+from lifeos.modules.room.access import knowledge_text, places_text
 from lifeos.modules.room.checks import param
 from lifeos.modules.room.contracts import (
     AGENT_LABELS,
@@ -88,6 +95,8 @@ from lifeos.modules.room.store import Subject
 
 log = logging.getLogger("lifeos.applications.circle")
 
+READ_TOOLS = ("Read", "Glob", "Grep")  # what the writer looks around the vault with
+READ_TURNS = 60  # tool calls and answers of one writing call
 RETRIES = 2  # an agent corrects its own failed fixed checks this often before handing over
 ACCEPTED = "accepted"  # the reviewer had no point: the draft goes to the owner as it is
 REVISED = "revised once after the review"  # the writer worked the points in; the owner decides
@@ -164,13 +173,9 @@ class Circle:
         except ProfileError as exc:
             raise AgentBlocked(f"The master CV cannot be read: {exc}") from exc
         self.body = w.instructions(ctx.agent.body)
-        self.guide = w.read_text(ctx, GUIDE_FILE)
         self.master_raw = w.read_text(ctx, MASTER_FILE)
         self.master_text = self.master_raw
         self.master_data: dict[str, Any] = yaml.safe_load(self.master_raw) or {}
-        # the owner's sent applications: what the writer and the reviewer learn from
-        self.examples = w.examples(ctx)
-        self.example_cvs = w.examples(ctx, EXAMPLE_CVS_DIR)
 
         feedback = ctx.owner_feedback()
         self.plain = len(feedback)  # comments on the ticket; review-page comments follow
@@ -194,6 +199,8 @@ class Circle:
         self.applied = apply_updates(self.master_data, [], self.origins)
         self.previous = w.read_text(ctx, f"{self.folder}/{self.names['draft']}")
         self.research_rel = f"{self.folder}/{self.names['research']}"
+        # the owner's comments of earlier rounds on this application, as the last run left them
+        self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
         self.fit = w.fit_assessment(ctx)
         self.name = self.folder.rsplit("/", 1)[-1]
 
@@ -257,11 +264,23 @@ class Circle:
         spent: dict[str, float] = self.state["spent"]
         return max(spent["usd"], spent["list_usd"]) * self.settings.eur_per_usd
 
+    def _reads(self, step: str) -> bool:
+        """Can the model of this step look into the vault itself (read-only file tools)?"""
+        return bool(getattr(self._llm(step), "reads_files", False))
+
     def _parse(self, step: str, agent: str, system: str, prompt: str, schema: type[BaseModel],
-               images: list[bytes] | None = None) -> Any:  # fmt: skip
+               images: list[bytes] | None = None, files: bool = False) -> Any:  # fmt: skip
+        """``files``: the call may read the vault with file tools before it answers."""
         self._event("call_started", agent, what=step)
         effort = self.effort.get(step) or self.effort.get("write" if step != "brief" else "review")
-        out, used = self._llm(step).parse(system, prompt, schema, effort or "high", images=images)
+        llm = self._llm(step)
+        if files and self._reads(step):
+            out, used = cast(Any, llm).parse(
+                system, prompt, schema, effort or "high", tools=READ_TOOLS,
+                workdir=self.ctx.vault.root, max_turns=READ_TURNS,
+            )  # fmt: skip
+        else:
+            out, used = llm.parse(system, prompt, schema, effort or "high", images=images)
         self._charge(used, agent)
         return out
 
@@ -477,9 +496,15 @@ class Circle:
         self.profile.master = self.applied.master
         self.master_text = dump(self.applied.data) if self.applied.changed else self.master_raw
 
-    def _common(self) -> dict[str, str]:
+    def _common(self, agent: str) -> dict[str, str]:
+        """What every prompt of ``agent`` is filled with. ``knowledge`` is what its block
+        always reads (``access.always``), in full and as the vault holds it now."""
         return {"rules": self.defs.prompt(CIRCLE, "rules"), "agent": self.body,
-                "guide": self.guide, "master": self.master_text}  # fmt: skip
+                "knowledge": knowledge_text(self.ctx.vault, self.blocks.get(agent)),
+                "master": self.master_text}  # fmt: skip
+
+    def _places(self, step: str) -> str:
+        return places_text(self.blocks.get(WRITER), self.folder, tools=self._reads(step))
 
     def _base(self) -> list[str]:
         """What the writer sees: ticket, posting, research, and the owner's order. The
@@ -490,17 +515,30 @@ class Circle:
             parts.append(w.tag("fit_assessment", self.fit))
         if self.state["revision"]:
             parts.append(w.tag("previous_draft", self.previous))
+        if self.earlier:  # what he said about earlier drafts of this application still holds
+            parts.append(w.tag("earlier_comments", self.earlier))
         if self.owner:
             parts.append(self.owner)
         return parts
 
     @staticmethod
-    def _rework(current: str, todo: list[str], who: str = "The reviewer") -> list[str]:
+    def _rework(current: str, todo: list[str], checks: bool = False) -> list[str]:
+        """The order for another pass. After the review the document is written again as a
+        whole; a failed fixed check (``checks``) is a narrow correction."""
         if not todo:
             return []
+        found = "\n".join(f"- {p}" for p in todo)
+        if checks:
+            return [w.tag("current_draft", current),
+                    "The fixed checks of the code found these problems in <current_draft>. "
+                    "Correct them and change nothing else that is good:\n" + found]  # fmt: skip
         return [w.tag("current_draft", current),
-                f"{who} found these problems in <current_draft>; fix them there and keep "
-                "everything else:\n" + "\n".join(f"- {p}" for p in todo)]  # fmt: skip
+                "The reviewer read <current_draft> and found the problems below. They say what "
+                "is wrong and in which direction to go, never the wording: find your own "
+                "words. Solve each of them, and then return the whole document again so that "
+                "it reads in one piece: change whatever else has to change for that, keep "
+                "what is good, and never leave a sentence in only because it was "
+                "there.\n" + found]  # fmt: skip
 
     # -- drafts and pages -------------------------------------------------------------------------
 
@@ -551,8 +589,7 @@ class Circle:
         write_atomic(self.ctx.vault.resolve(self.research_rel), text + "\n")
         items = [
             w.FeedbackItem(number=n, comment=self._short(n), applied=True, general=False,
-                           understood="looked up; see the research notes",
-                           proposal_title="", proposal_body="")
+                           understood="looked up; see the research notes")
             for n in self._mine(RESEARCH)
         ]  # fmt: skip
         fields = {
@@ -571,13 +608,22 @@ class Circle:
     def _tasks(self) -> tuple[str, str]:
         """What the writer's two calls are asked to do: write, follow a briefing, or revise."""
         if self.state["revision"]:
+            how = (
+                "<previous_draft> is what the owner read; his comments say what he wants "
+                "different and, between the lines, what he wants from this application. Meet "
+                "every comment that is yours in substance: understand what it is after and "
+                "solve that in your own words. Never paste the wording of a comment into the "
+                "document, unless he gives a text to use. "
+            )
             return (
-                "Revise the CV of the previous draft: apply every comment of the owner that is "
-                "yours, put the facts the comments state into master_updates, and leave "
-                "everything nobody commented on as it is.",
-                "Revise the cover letter of the previous draft: apply every comment of the "
-                "owner that is yours and leave everything nobody commented on as it is (unless "
-                "a comment asks to rewrite the letter).",
+                "Revise the CV. " + how + "Put the facts the comments state into "
+                "master_updates. Then make it the best CV for this posting as a whole: what "
+                "nobody commented on may change where that serves the whole, and stays where "
+                "it is good.",
+                "Write the cover letter again as a whole. " + how + "Keep what was good in "
+                "the previous draft, but never keep a sentence only because it was there: the "
+                "letter has to read in one piece, as if written in one go. What nobody "
+                "commented on may change where that serves the whole.",
             )
         if self.owner:
             return (
@@ -595,15 +641,16 @@ class Circle:
         mine = self._mine_line(WRITER)
         if mine:
             mine += " Facts about the owner in any comment still go into master_updates."
-        system = self.defs.prompt(WRITER, "cv").format(**self._common(),
-                                                       example_cvs=self.example_cvs)  # fmt: skip
+        system = self.defs.prompt(WRITER, "cv").format(**self._common(WRITER),
+                                                       places=self._places("cv"))  # fmt: skip
         current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
         pages: int | None = None
         problems: list[str] = []
         for attempt in range(RETRIES + 1):
-            extra = self._rework(current, todo) if current else []
+            extra = self._rework(current, todo, checks=attempt > 0) if current else []
             prompt = "\n\n".join(p for p in [*self._base(), mine, task, *extra] if p)
-            self.cv = cast(w.CvPart, self._parse("cv", WRITER, system, prompt, w.CvPart))
+            self.cv = cast(w.CvPart, self._parse("cv", WRITER, system, prompt, w.CvPart,
+                                                 files=True))  # fmt: skip
             self._absorb(self.cv.master_updates)
             letter = self.letter.letter if self.letter else PLACEHOLDER
             rendered, found = self._render(Draft(language=self.cv.language, cv=self.cv.cv,
@@ -622,20 +669,20 @@ class Circle:
         part = cast(w.CvPart, self.cv)
         language = {"de": "German", "en": "English"}[part.language]
         _, task = self._tasks()
-        system = self.defs.prompt(WRITER, "letter").format(**self._common(),
-                                                           examples=self.examples)  # fmt: skip
+        places = self._places("letter")
+        system = self.defs.prompt(WRITER, "letter").format(**self._common(WRITER), places=places)
         cv = self._cv_text(Draft(language=part.language, cv=part.cv, letter=PLACEHOLDER))
         words = (f"The paragraphs of the letter together have {self.words[0]} to {self.words[1]} "
                  "words. `plan` is the thread you follow: decide it before you write.")  # fmt: skip
         current = self.letter.letter.model_dump_json(indent=1) if self.letter and todo else ""
         problems: list[str] = []
         for attempt in range(RETRIES + 1):
-            extra = self._rework(current, todo) if current else []
+            extra = self._rework(current, todo, checks=attempt > 0) if current else []
             pieces = [*self._base(), w.tag("cv", cv), self._mine_line(WRITER),
                       f"{task} Write it in {language}. {words}", *extra]  # fmt: skip
             prompt = "\n\n".join(p for p in pieces if p)
             self.letter = cast(WriterLetter, self._parse("letter", WRITER, system, prompt,
-                                                         WriterLetter))  # fmt: skip
+                                                         WriterLetter, files=True))  # fmt: skip
             _, found = self._render(self._writer_draft())
             problems = [p for p in found if _document(p) == "letter"]
             problems += check_words(self.letter.letter, self.words)
@@ -778,9 +825,7 @@ class Circle:
             stored[WRITER] = sorted({*stored.get(WRITER, []), *failed})
             return None
         rubrics, self._rubric_refs = self._rubrics()
-        system = self.defs.prompt(MANAGER).format(**self._common(), rubrics=rubrics,
-                                                  examples=self.examples,
-                                                  example_cvs=self.example_cvs)  # fmt: skip
+        system = self.defs.prompt(MANAGER).format(**self._common(MANAGER), rubrics=rubrics)
         rows = "\n".join(f"- comment {r['n']}: {r['agent']}, "
                          f"{'applied' if r['applied'] else 'not applied'}"
                          for r in self._comment_rows())  # fmt: skip
@@ -878,7 +923,7 @@ class Circle:
         """What each agent works on in the revision: the reviewer's points, the claims that
         are not defensible, the facts to look up, and what the fixed checks still found."""
         writer: Todo = [{"document": p.document,
-                         "text": f"{p.where}: „{p.quote}“ – {p.problem} Change: {p.change}"}
+                         "text": f"{p.where}: „{p.quote}“ – {p.problem} Direction: {p.change}"}
                         for p in review.points]  # fmt: skip
         writer += [{"document": "both", "text": f"not defensible: {c}"}
                    for c in review.not_defensible]  # fmt: skip
@@ -997,6 +1042,10 @@ class Circle:
         w.write_review_package(ctx, folder, names, draft, self.profile)
         if not self.previous:
             w.write_first_draft(ctx, folder, draft, self.profile)
+        # every comment of the owner on this application, readable next to its documents
+        ticket_comments = [self.numbered[n].split("\n", 1)[-1] for n in sorted(self.numbered)
+                           if n <= self.plain]  # fmt: skip
+        write_comments(ctx.vault, folder, ticket_comments)
         paths = [folder]
         if self.applied.changed:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(self.applied.data))
@@ -1031,6 +1080,12 @@ class Circle:
             report += "\n\n" + w.review_answers(ctx, self.reviewed, answers)
         if self.applied.done or self.applied.rejected:
             report += "\n\n" + w.master_report(ctx, self.applied.done, self.applied.rejected)
+        # what holds beyond this application goes to the lessons, for every later run
+        lessons = w.lessons_of(answers.values(), self.origins)
+        learned = add_lessons(ctx.vault, lessons)
+        if learned:
+            report += "\n\n" + w.lessons_report(lessons)
+            paths += learned
         if self.settings.public_url:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
@@ -1045,13 +1100,8 @@ class Circle:
                                 why, self.cost_eur)  # fmt: skip
         self._event("run_ended", outcome="passed" if passed else "red", why=why)
         company = ctx.ticket.title.split(" – ", 1)[0]
-        proposals = [
-            Proposal(item.proposal_title, item.proposal_body)
-            for item in answers.values()
-            if item.general and item.proposal_title.strip() and item.proposal_body.strip()
-        ]
         return RunResult(report=report, summary=company, paths=[*paths, *responses],
-                         cost_eur=ctx.cost_eur, proposals=proposals)  # fmt: skip
+                         cost_eur=ctx.cost_eur)  # fmt: skip
 
     def _answers(self) -> dict[int, w.FeedbackItem]:
         """How each comment of the owner was read, by the agent that took it."""

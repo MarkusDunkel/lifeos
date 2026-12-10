@@ -29,7 +29,10 @@ repairs:
     does: Fetches the posting again and writes Posting.md into the application folder. Then checks the contract again.
   retry-freeze:
     label: Retry freezing the documents
-    does: Stores the PDFs of the sent application in the file store and copies letter and CV to the examples. Then checks the contract again.
+    does: Moves the sent application to the folder Sent and stores its PDFs in the file store. Then checks the contract again.
+  retry-learning:
+    label: Run the learning again
+    does: Makes the learning due once more. The learning agent takes the sent application at its next round and reworks the knowledge folder from the state it has then.
   restart-circle:
     label: Restart the circle
     does: Frees the ticket and moves it to Active. The agents begin a new run with research at their next round.
@@ -81,7 +84,8 @@ A repair is a fixed entry point that picks the work up where it broke. It is sta
 button in the contract view, or by `POST /api/room/repair` with `{"action": …, "ticket": …}`.
 
 - **recreate-snapshot.** Fetches the posting again and writes `Posting.md`.
-- **retry-freeze.** Stores the PDFs of a sent application and copies it to the examples.
+- **retry-freeze.** Moves a sent application to `Sent/` and stores its PDFs.
+- **retry-learning.** Makes the learning from a sent application due once more.
 - **restart-circle.** Frees the ticket; the circle begins a new run with research.
 - **resume-run.** Frees the ticket; the run continues at the agent where it broke.
 

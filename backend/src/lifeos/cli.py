@@ -49,8 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     apps = sub.add_parser("applications", help="job applications board")
     apps.add_argument(
         "action",
-        choices=["setup-board", "migrate-vault", "migrate-files"],
-        help="migrate-files (once): move the PDFs of sent applications and the project page "
+        choices=["setup-board", "migrate-vault", "migrate-files", "restructure"],
+        help="restructure (once, on the server): move the applications into Drafts/, Sent/ "
+        "and Archive/, the master CV into Master/, and drop Examples/ and the guide; "
+        "migrate-files (once): move the PDFs of sent applications and the project page "
         "out of the vault into the file store and write the sent records",
     )
     apps.add_argument("--sheet-slug", default="project", help="name of the first project sheet")
@@ -187,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
             return _applications_migrate(args)
         if args.action == "migrate-files":
             return _applications_migrate_files(args)
+        if args.action == "restructure":
+            return _applications_restructure(args)
         return _applications_setup()
     if args.cmd == "import":
         from lifeos.core.importer import import_tree
@@ -356,6 +360,38 @@ def _applications_migrate(args) -> int:
 
         git = git_sync_for(get_settings())
         message = "application: move career data to English names\n"
+        committed = git.commit_paths(changed_paths(), message)
+        print(f"committed {len(committed)} file(s); sync: {git.run().status}")
+    return 0
+
+
+def _applications_restructure(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from lifeos.core.config import get_settings
+    from lifeos.core.db import Database
+    from lifeos.core.git_sync import git_sync_for
+    from lifeos.core.vault import Vault
+    from lifeos.modules.applications.restructure import changed_paths, index_folders, restructure
+    from lifeos.modules.room.store import RoomStore
+
+    settings = get_settings()
+    vault = Vault.open(args.vault or settings.vault_root)
+    moved = restructure(vault)
+    for old, new in moved:
+        print(f"{old} -> {new or '(removed)'}")
+    print(f"{len(moved)} item(s) moved or removed")
+    # the control room keeps the folder of each application: follow the index
+    store = RoomStore(Database.for_vault(vault))
+    folders = index_folders(vault)
+    for subject in store.subjects("applications"):
+        folder = folders.get(subject.ticket)
+        if folder and folder != subject.folder:
+            store.upsert_subject(replace(subject, folder=folder))
+            print(f"control room: #{subject.ticket} -> {folder}")
+    if args.commit:
+        git = git_sync_for(settings)
+        message = "applications: one folder with Knowledge, Master, Drafts, Sent, Archive\n"
         committed = git.commit_paths(changed_paths(), message)
         print(f"committed {len(committed)} file(s); sync: {git.run().status}")
     return 0

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, BookOpen, Check, Circle, ExternalLink, FileText, Layers, RefreshCw, Wrench, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Circle, ExternalLink, FileText, Folder, Layers, RefreshCw, Wrench, X } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { Badge, Button, Notice, QueryState, SectionTitle } from "../../components/ui";
 import { formatAgo } from "../../lib/time";
@@ -11,6 +11,9 @@ import { contractQuery, listingQuery, requestRepair } from "./api";
 import type { ContractState, ContractView, ListRow, Repair, Status } from "./api";
 import { ContractChip } from "./ContractChip";
 import {
+  accessGroups,
+  accessHint,
+  accessMore,
   blockDef,
   bySide,
   contractDef,
@@ -26,7 +29,7 @@ import {
   repairDoes,
   statusLabel,
 } from "./definitions";
-import type { ContractDef, CriterionState, DocRef, FieldSpec, Vocabulary } from "./definitions";
+import type { AccessEntry, ContractDef, CriterionState, DocRef, FieldSpec, Vocabulary } from "./definitions";
 import { deadlineText, isReference, STATUS_STYLE } from "./status";
 
 /**
@@ -578,6 +581,89 @@ function Value({ value }: { value: unknown }): ReactNode {
   return <span>{String(value)}</span>;
 }
 
+// -- where an agent works in the vault ------------------------------------------------------------------
+
+/** One line of the tree: an icon, the name (a link when the knowledge page can open it) and what to add. */
+function TreeRow({
+  kind,
+  name,
+  knowledge,
+  italic = false,
+  children,
+}: {
+  kind: "file" | "folder" | "pattern";
+  name: string;
+  knowledge: string | null;
+  italic?: boolean;
+  children?: ReactNode;
+}) {
+  const Icon = kind === "file" ? FileText : Folder;
+  const text = <span className={`break-all ${italic ? "italic" : ""}`}>{name}</span>;
+  return (
+    <div className="flex items-start gap-1.5">
+      <Icon className="mt-0.5 size-3.5 shrink-0 text-slate-400" />
+      <span className="min-w-0">
+        {knowledge ? <KnowledgeLink path={knowledge}>{text}</KnowledgeLink> : text}
+        {children}
+      </span>
+    </div>
+  );
+}
+
+/** A place of the vault with, for a folder, its first level below it. */
+function AccessLine({ entry }: { entry: AccessEntry }) {
+  const pattern = entry.kind === "pattern";
+  const hint = accessHint(entry);
+  const more = accessMore(entry.more);
+  const children = entry.children ?? [];
+  return (
+    <li className="space-y-1">
+      <TreeRow kind={entry.kind} name={entry.label} knowledge={pattern ? null : entry.knowledge} italic={pattern}>
+        {hint && <span className="ml-1.5 text-xs text-slate-400">{hint}</span>}
+        {entry.note && <span className="block text-xs text-slate-500">{entry.note}</span>}
+      </TreeRow>
+      {(children.length > 0 || more) && (
+        <ul className="ml-1.5 space-y-1 border-l border-slate-200 pl-3 dark:border-slate-800">
+          {children.map((child) => (
+            <li key={`${child.kind}-${child.name}`}>
+              <TreeRow kind={child.kind} name={child.name} knowledge={child.knowledge} />
+            </li>
+          ))}
+          {more && <li className="text-xs text-slate-400">{more}</li>}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** Where the agent of a block works: what it always gets, where it may look, and what it changes. */
+function VaultAccess({ access }: { access: AccessEntry[] | undefined }) {
+  const groups = accessGroups(access);
+  if (!groups.length) return null;
+  return (
+    <section className="space-y-3">
+      <SectionTitle>Vault access</SectionTitle>
+      {groups.map((group) => (
+        <div key={group.mode} className="space-y-1.5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+              {group.title}
+              <Badge tone={group.tone}>{group.badge}</Badge>
+            </div>
+            <p className="text-xs text-slate-500">{group.hint}</p>
+          </div>
+          <ul className="space-y-2 text-sm">
+            {group.entries.map((entry) => (
+              <AccessLine key={`${entry.path}-${entry.label}`} entry={entry} />
+            ))}
+          </ul>
+        </div>
+      ))}
+      <p className="text-xs text-slate-500">Technically the agent can read the whole vault. This is where it is meant to work.</p>
+    </section>
+  );
+}
+
 // -- a block -------------------------------------------------------------------------------------------
 
 /**
@@ -673,6 +759,7 @@ export function BlockPanel({
           </section>
         ) : null,
       )}
+      <VaultAccess access={def.access} />
       {settings.length > 0 && (
         <section>
           <SectionTitle hint="From the front matter of the file. Changing it there changes what runs.">Settings</SectionTitle>

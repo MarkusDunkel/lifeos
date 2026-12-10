@@ -384,20 +384,38 @@ ticket to **Active** hands it to the AI teammate named in the board contract (se
 Deleting an application's issue on GitHub rolls the application back (worker job
 `applications-board`): the posting is released for a new application, and the folder moves
 to `Career/Applications/Archive/` with `status: abandoned` and a notice in `Application.md`.
-Only `Career/Applications/Examples/` serves as examples for new cover letters and
-`Career/Applications/Examples/CV/` for new CVs (the rendered CV plus its selection of master
-ids); both get there when the ticket reaches **Sent**, i.e. after the user's last review.
-The writer reads the three newest of each, the newest as the starting point. Archived drafts
-never do. Issues that are only taken off the board are left alone.
+Issues that are only taken off the board are left alone.
+
+Everything about applications lies in one folder, `Career/Applications/` (since 2026-12-10;
+`lifeos applications restructure [--commit]` moves an older vault there): `START.md` (the
+entry page), `Knowledge/` (who the applicant is, what a good letter and a good CV are, the
+lessons from the owner's reviews, approved passages, the quality bar), `Master/` (master CV,
+personal data), and the applications themselves in `Drafts/`, `Sent/` and `Archive/`. A new
+application starts in `Drafts/`; when its ticket reaches **Sent** the folder moves to `Sent/`
+together with the feedback rounds on its documents, and `Comments.md` there holds every
+comment of the owner. A sent application is the example for later ones; there are no copies.
+
+Each agent of the application process states in its block file of the control room where it
+works in the vault (`access: {always, on_demand, write}`, `modules/room/access.py`). The
+statement is shown on the page (block panel, "Vault access"), builds the prompt (`always` is
+given in full as `{knowledge}`, the rest named as `{places}`) and limits what an agent with
+write tools may change. The writer reads other applications itself with read-only file tools
+(`Read`, `Glob`, `Grep`, working directory: the vault). A revision writes the document again
+as a whole; lessons that hold beyond one application are appended to `Knowledge/Lessons.md`.
+
+After a green C4 the contract C5 becomes due: the worker job `applications-learning` runs the
+learning agent (`modules/applications/learning.py`, block `learning`), which compares first
+draft, comments and sent text and reworks `Knowledge/`. Changes outside its `access.write`
+are taken back; the run ends with one commit, `Learned.md` in the application's folder and a
+comment on the ticket. A green C5 closes the application.
 
 The worker job `applications-board` (`LIFEOS_APPLICATIONS_INTERVAL`) polls the board for the
 mechanical consequences of the user's moves (state in `.lifeos/applications/board.json`):
 outcome columns close the issue; moving it back reopens it.
 
 Documents are rendered with Typst (`typst` Python package) from `templates/typst/` and the
-bundled XCharter font; the master CV (`Career/CV/cv.yaml`) and personal data
-(`Career/CV/personal.yaml`) live in the vault; `Career/Application-Guide.md` collects rules
-and lessons, `Career/Applications/Examples/` earlier cover letters and CVs. The sender address
+bundled XCharter font; the master CV (`Career/Applications/Master/cv.yaml`) and personal data
+(`Career/Applications/Master/personal.yaml`) live in the vault. The sender address
 in both headers is one of `addresses:` in the personal data (the first is the default):
 `Application.md` names it (`address: <key>`), set when the application starts from the
 posting's living scenario (`address:` of the scenario, `address_in: {state: key}` for
@@ -642,7 +660,7 @@ profile loop below or the review page: comment, send feedback, move the ticket b
 the description, weighted core 3 / secondary 2 / edge 1, full at 12 points) + 40 % title
 (best word share of a typical title). Salary is deliberately not used. Where: the **living
 scenario** of the posting (`modules/career/scenarios.py`, `scenarios:` in
-`Career/CV/personal.yaml`) – within so many minutes by car of a home (`homes:` there), in an
+`Career/Applications/Master/personal.yaml`) – within so many minutes by car of a home (`homes:` there), in an
 area (state names, optionally only east of a longitude), or fully remote (detected from the
 text). Each scenario has a `rank` (the factor on the ranking, stored as `penalty`), the home
 office the owner wants to negotiate (`homeoffice_days`; not a condition here) and a few words

@@ -22,7 +22,9 @@ from lifeos.modules.room.contracts import (
     QUALITY,
     RED,
     REPAIR_FREEZE,
+    REPAIR_LEARN,
     REPAIR_SNAPSHOT,
+    REPAIRS,
     RUNNING,
     TECHNICAL,
 )
@@ -30,6 +32,7 @@ from lifeos.modules.room.service import CIRCLE_OFF, Room, RoomError
 from lifeos.modules.room.store import RoomStore
 
 FOLDER = "ready/applications/2026-12-01 Nordwind Analytics"
+SENT_FOLDER = "ready/knowledge/Career/Applications/Sent/2026-12-01 Nordwind Analytics"
 
 
 class Clock:
@@ -49,6 +52,7 @@ class FakeApplications:
     def __init__(self, vault: Vault) -> None:
         self.vault = vault
         self.on_started: Any = None
+        self.on_moved: Any = None
         self.entries: dict[str, dict[str, Any]] = {}
         self.freeze: Any = "frozen 2 documents"
 
@@ -92,10 +96,11 @@ class Setup:
         self.rooms.started(number, self.applications.add(number, snapshot=snapshot))
 
     def freeze_files(self) -> None:
-        """Make the archive fields resolve: two PDFs and the two examples."""
+        """Make the archive fields resolve: two PDFs and the folder in ``Sent/``."""
         self.rooms._archive_fields = lambda number, entry: {  # type: ignore[method-assign]
             "pdfs": [{"path": "a.pdf", "rev": "1"}, {"path": "b.pdf", "rev": "2"}],
-            "examples": [{"path": "l.md", "rev": "3"}, {"path": "c.md", "rev": "4"}],
+            "folder": SENT_FOLDER,
+            "comments": None,
             "ticket": {"number": number, "status": "Sent"},
         }
 
@@ -183,13 +188,102 @@ def test_order_runs_with_a_deadline_and_turns_red_when_nobody_takes_it(
 # -- C4 -----------------------------------------------------------------------------------------
 
 
-def test_sent_freezes_and_c4_turns_green_and_the_application_is_closed(setup: Setup) -> None:
+def test_sent_freezes_and_c4_turns_green_and_the_learning_becomes_due(setup: Setup) -> None:
     setup.start()
     setup.freeze_files()
     assert setup.rooms.sent(item()) == "frozen 2 documents"
-    assert setup.room.current("C4", 7).status == GREEN
+    archive = setup.room.current("C4", 7)
+    assert archive.status == GREEN and archive.fields["folder"] == SENT_FOLDER
+    learning = setup.room.current("C5", 7)
+    assert learning.status == RUNNING and learning.deadline is not None
+    assert learning.fields["ticket"] == {
+        "number": 7, "url": "https://example.test/issues/7", "status": "Sent",
+    }  # fmt: skip
+    assert [s.ticket for s in setup.room.learning_due()] == [7]
     subject = setup.room.store.subject(7)
-    assert subject is not None and subject.closed is not None
+    assert subject is not None and subject.closed is None  # the learning is still to come
+
+
+def test_a_green_c5_closes_the_application(setup: Setup) -> None:
+    setup.start()
+    setup.freeze_files()
+    setup.rooms.sent(item())
+    fields = {"application": SENT_FOLDER, "ticket": {"number": 7, "status": "Sent"}}
+    failed = setup.room.learned(7, fields, error="RuntimeError: no answer")
+    assert (failed.status, failed.fault, failed.repair) == (RED, TECHNICAL, REPAIR_LEARN)
+    assert setup.room.store.subject(7).closed is None  # type: ignore[union-attr]
+    assert setup.room.learning_due() == []
+    nothing = setup.room.learned(7, fields, reason="no sent application to learn from")
+    assert (nothing.status, nothing.fault) == (RED, QUALITY)
+    incomplete = setup.room.learned(7, fields)  # the report is missing
+    assert incomplete.status == RED and "Report" in incomplete.reason
+    assert setup.room.store.subject(7).closed is None  # type: ignore[union-attr]
+    done = setup.room.learned(7, fields | {"learned": {"path": "Learned.md", "rev": "1"}})
+    assert done.status == GREEN
+    assert setup.room.store.subject(7).closed is not None  # type: ignore[union-attr]
+    # the ticket stays in Sent: the board does not open the application again
+    setup.rooms.observe([item(7, "Sent")])
+    assert setup.room.store.subject(7).closed is not None  # type: ignore[union-attr]
+
+
+def test_a_frozen_application_is_not_done_before_it_was_learned_from(setup: Setup) -> None:
+    setup.start()
+    setup.rooms.observe([item(7, "Rejected")])
+    assert setup.room.store.subject(7).closed is not None  # type: ignore[union-attr]
+    setup.freeze_files()
+    setup.rooms.sent(item())
+    setup.rooms.observe([item(7, "Sent")])  # back among the open ones: C5 is not green yet
+    assert setup.room.store.subject(7).closed is None  # type: ignore[union-attr]
+
+
+def test_retry_learning_makes_c5_due_again_for_a_sent_application(setup: Setup) -> None:
+    assert REPAIR_LEARN == "retry-learning" and REPAIR_LEARN in REPAIRS
+    setup.start()
+    refused = setup.room.repair(REPAIR_LEARN, 7)  # not sent: nothing to learn from
+    assert refused["state"] == "failed" and "was not sent" in refused["result"]
+    assert setup.room.current("C5", 7).status == GREY
+    setup.freeze_files()
+    setup.rooms.sent(item())
+    setup.applications.entries["7"]["folder"] = SENT_FOLDER
+    setup.room.learned(7, {"application": SENT_FOLDER}, error="RuntimeError: no answer")
+    assert setup.room.current("C5", 7).status == RED
+    done = setup.room.repair(REPAIR_LEARN, 7)
+    assert done["state"] == "done" and "next round" in done["result"]
+    again = setup.room.current("C5", 7)
+    assert again.status == RUNNING and again.fields["application"] == SENT_FOLDER
+    assert [s.status for s in setup.room.store.history("C5", 7)] == [RUNNING, RED, RUNNING]
+
+
+def test_a_second_freeze_does_not_ask_for_the_learning_again(setup: Setup) -> None:
+    setup.start()
+    setup.freeze_files()
+    setup.rooms.sent(item())
+    fields = {"application": SENT_FOLDER, "ticket": {"number": 7, "status": "Sent"},
+              "learned": {"path": "Learned.md", "rev": "1"}}  # fmt: skip
+    setup.room.learned(7, fields)
+    setup.room.repair(REPAIR_FREEZE, 7)
+    assert setup.room.current("C5", 7).status == GREEN
+
+
+def test_a_moved_folder_reaches_the_subject_and_the_archive_fields(setup: Setup) -> None:
+    setup.start()
+    assert setup.applications.on_moved == setup.rooms.moved
+    entry = setup.applications.entries["7"]
+    assert setup.rooms._archive_fields(7, entry)["folder"] == ""  # not in Sent/
+    entry["folder"] = SENT_FOLDER
+    assert setup.rooms._archive_fields(7, entry)["folder"] == ""  # no such folder
+    folder = setup.vault.root / SENT_FOLDER
+    folder.mkdir(parents=True)
+    setup.rooms.moved(7, SENT_FOLDER)
+    assert setup.room.store.subject(7).folder == SENT_FOLDER  # type: ignore[union-attr]
+    fields = setup.rooms._archive_fields(7, entry)
+    assert fields["folder"] == SENT_FOLDER and fields["comments"] is None
+    assert fields["pdfs"] == [] and fields["ticket"]["status"] == "Sent"
+    (folder / "Comments.md").write_text("# The owner's review comments\n", encoding="utf-8")
+    comments = setup.rooms._archive_fields(7, entry)["comments"]
+    assert comments["path"] == f"{SENT_FOLDER}/Comments.md" and len(comments["rev"]) == 12
+    setup.rooms.moved(99, SENT_FOLDER)  # an application the room does not know: ignored
+    assert setup.room.store.subject(99) is None
 
 
 def test_missed_archive_deadline_is_red_and_green_later_keeps_the_red_time(setup: Setup) -> None:
@@ -235,10 +329,11 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
                                                   snapshot=False))  # fmt: skip
     data = setup.room.pipeline()
     assert data["applications"] == 2
-    assert [c["id"] for c in data["contracts"]] == ["C1", "C2", "C3", "C4"]
+    assert [c["id"] for c in data["contracts"]] == ["C1", "C2", "C3", "C4", "C5"]
     first = data["contracts"][0]
     assert first["counts"] == {GREEN: 1, RED: 1} and first["status"] == RED
     assert data["contracts"][3]["counts"] == {GREY: 2}
+    assert data["contracts"][4]["counts"] == {GREY: 2}
     assert [n["id"] for n in data["nodes"]][0] == "postings"
     rows = setup.room.listing("C1")
     assert [r["ticket"] for r in rows] == [8, 7]  # red first
@@ -284,7 +379,7 @@ def test_api_serves_the_pipeline_and_refuses_strangers(
     assert anon.get("/api/room/pipeline").status_code == 401
     data = client.get("/api/room/pipeline").json()
     assert data["circleEnabled"] is False
-    assert len(data["contracts"]) == 4
+    assert len(data["contracts"]) == 5
     assert client.get("/api/room/contracts/C9").status_code == 404
     assert client.get("/api/room/contracts/C1/5").status_code == 404
     answer = client.post("/api/room/repair", json={"action": "retry-freeze", "ticket": 5})

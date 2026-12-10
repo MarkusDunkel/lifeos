@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bySide, contractsAt, deadlineSpan, docLink, faultLabel, insideOf, knowledgePath, statusLabel } from "./definitions";
-import type { BlockDef, ContractDef, Definitions, Vocabulary } from "./definitions";
+import { accessGroups, accessHint, accessMore, bySide, contractsAt, deadlineSpan, docLink, faultLabel, insideOf, knowledgePath, statusLabel } from "./definitions";
+import type { AccessEntry, AccessMode, BlockDef, ContractDef, Definitions, Vocabulary } from "./definitions";
 
 const doc = { path: "defaults/x.md", store: "code", rev: "abc" };
 const block = (id: string, parent = "", order = 1): BlockDef => ({
@@ -10,6 +10,9 @@ const block = (id: string, parent = "", order = 1): BlockDef => ({
 const contract = (id: string, sender: string, receiver: string): ContractDef => ({
   id, code: id, label: id, sender, receiver, senderLabel: sender, receiverLabel: receiver, summary: "", trigger: "",
   deadlineMinutes: null, repair: "", repairLabel: "", fix: "", fields: [], criteria: [], body: "", doc, problems: [],
+});
+const access = (mode: AccessMode, label: string, more: Partial<AccessEntry> = {}): AccessEntry => ({
+  mode, label, path: `ready/knowledge/${label}`, kind: "folder", exists: true, knowledge: label, children: [], more: 0, note: "", ...more,
 });
 const vocabulary: Vocabulary = {
   statuses: { green: { label: "Fulfilled", meaning: "Every criterion passed." } },
@@ -80,5 +83,42 @@ describe("deadlineSpan", () => {
     expect(deadlineSpan(240)).toBe("4 h");
     expect(deadlineSpan(4320)).toBe("3 days");
     expect(deadlineSpan(null)).toBe("");
+  });
+});
+
+describe("vault access", () => {
+  const entries = [
+    access("write", "Letters/{application}/", { kind: "pattern", exists: false, knowledge: null }),
+    access("always", "Letters/Knowledge/", { children: [{ name: "Style.md", kind: "file", knowledge: "Letters/Knowledge/Style.md" }], more: 2 }),
+    access("write", "Letters/Drafts/", { exists: false, knowledge: null }),
+    access("always", "Letters/Rules.md", { kind: "file" }),
+  ];
+  it("groups the entries by mode in a fixed order and keeps their order inside", () => {
+    const groups = accessGroups(entries);
+    expect(groups.map((g) => g.mode)).toEqual(["always", "write"]);
+    expect(groups.map((g) => g.title)).toEqual(["Always reads", "Writes"]);
+    expect(groups[0].entries.map((e) => e.label)).toEqual(["Letters/Knowledge/", "Letters/Rules.md"]);
+    expect(groups[1].entries.map((e) => e.label)).toEqual(["Letters/{application}/", "Letters/Drafts/"]);
+  });
+  it("names all three groups, each with a hint and a badge", () => {
+    const groups = accessGroups([access("write", "c"), access("on_demand", "b"), access("always", "a")]);
+    expect(groups.map((g) => g.title)).toEqual(["Always reads", "Reads on demand", "Writes"]);
+    expect(groups.every((g) => g.hint && g.badge && g.tone)).toBe(true);
+  });
+  it("is empty for a block that declares none, and leaves out an unknown mode", () => {
+    expect(accessGroups(undefined)).toEqual([]);
+    expect(accessGroups([])).toEqual([]);
+    expect(block("writer").access).toBeUndefined();
+    expect(accessGroups([access("other" as AccessMode, "x")])).toEqual([]);
+  });
+  it("says when a place is not there yet, and that a pattern is decided per run", () => {
+    expect(accessHint(entries[1])).toBe("");
+    expect(accessHint(entries[2])).toBe("not there yet");
+    expect(accessHint(entries[0])).toBe("decided per run");
+  });
+  it("counts what a folder left out", () => {
+    expect(accessMore(2)).toBe("… and 2 more");
+    expect(accessMore(0)).toBe("");
+    expect(accessMore(undefined)).toBe("");
   });
 });

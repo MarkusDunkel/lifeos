@@ -13,16 +13,42 @@ from lifeos.core.vault import KNOWLEDGE, Vault
 from lifeos.modules.applications.model import MasterCv, Personal
 
 CAREER = f"{KNOWLEDGE}/Career"
-CV_DIR = f"{CAREER}/CV"
+# Everything about applications lies in one folder: the knowledge, the master CV and one
+# folder per application, sorted by where it stands (``START.md`` there explains the layout).
+APPLICATIONS_DIR = f"{CAREER}/Applications"
+START_FILE = f"{APPLICATIONS_DIR}/START.md"  # the entry page: what lies where
+KNOWLEDGE_DIR = f"{APPLICATIONS_DIR}/Knowledge"  # what a good application is; lessons learned
+LESSONS_FILE = f"{KNOWLEDGE_DIR}/Lessons.md"
+ABOUT_FILE = f"{KNOWLEDGE_DIR}/Applicant.md"
+CV_DIR = f"{APPLICATIONS_DIR}/Master"
 PERSONAL_FILE = f"{CV_DIR}/personal.yaml"
 MASTER_FILE = f"{CV_DIR}/cv.yaml"
-APPLICATIONS_DIR = f"{CAREER}/Applications"
-EXAMPLES_DIR = f"{APPLICATIONS_DIR}/Examples"  # sent cover letters
-EXAMPLE_CVS_DIR = f"{EXAMPLES_DIR}/CV"  # sent CVs with their selection
-GUIDE_FILE = f"{CAREER}/Application-Guide.md"
-# in an application folder: the writer's first draft, kept for the examples once sent
-FIRST_DRAFT_LETTER = "first-draft-letter.md"
+DRAFTS_DIR = f"{APPLICATIONS_DIR}/Drafts"  # applications in work
+SENT_DIR = f"{APPLICATIONS_DIR}/Sent"  # sent applications, frozen: the models for new ones
+ARCHIVE_DIR = f"{APPLICATIONS_DIR}/Archive"  # abandoned, never a model
+STAGES = (DRAFTS_DIR, SENT_DIR, ARCHIVE_DIR)
+# the layout until 2026-12-10, for the migrations: copies of sent letters and CVs, the guide,
+# the master CV next to the applications
+OLD_EXAMPLES_DIR = f"{APPLICATIONS_DIR}/Examples"
+OLD_EXAMPLE_CVS_DIR = f"{OLD_EXAMPLES_DIR}/CV"
+OLD_GUIDE_FILE = f"{CAREER}/Application-Guide.md"
+OLD_CV_DIR = f"{CAREER}/CV"
+# who the owner is and how he wants to be positioned: what the matcher and the profile
+# designer read of the application knowledge
+GUIDE_FILE = ABOUT_FILE
+# in an application folder
+FIRST_DRAFT_LETTER = "first-draft-letter.md"  # the writer's first draft, never overwritten
 FIRST_DRAFT_CV = "first-draft-cv.md"
+COMMENTS_FILE = "Comments.md"  # every review comment of the owner on this application
+LEARNED_FILE = "Learned.md"  # in a sent application: what the learning agent took from it
+
+
+def is_application_folder(folder: str) -> bool:
+    """``folder`` names an application: one level below Drafts, Sent or Archive."""
+    folder = folder.strip("/")
+    return any(
+        folder.startswith(f"{stage}/") and "/" not in folder[len(stage) + 1 :] for stage in STAGES
+    )
 
 
 class ProfileError(Exception):

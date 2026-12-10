@@ -31,6 +31,31 @@ export type BlockDef = {
   doc: DocRef;
   /** Why the starter version applies instead of the file in the vault. */
   problems: string[];
+  /** Where in the vault the agent of this block works; missing or empty when it declares none. */
+  access?: AccessEntry[];
+};
+
+/** How an agent uses a place of the vault. */
+export type AccessMode = "always" | "on_demand" | "write";
+
+export type AccessChild = { name: string; kind: "file" | "folder"; knowledge: string | null };
+
+export type AccessEntry = {
+  mode: AccessMode;
+  /** The path as the block file states it. */
+  label: string;
+  /** The path below the vault root. */
+  path: string;
+  /** A pattern stands for a folder decided per run. */
+  kind: "file" | "folder" | "pattern";
+  exists: boolean;
+  /** The path the knowledge page opens, or null when it cannot be opened. */
+  knowledge: string | null;
+  /** For a folder: its first level, folders first. */
+  children: AccessChild[];
+  /** How many children were left out. */
+  more: number;
+  note: string;
 };
 
 export type FieldSpec = { key: string; label: string; required: boolean; reference: boolean };
@@ -111,6 +136,37 @@ export function contractsAt(defs: Definitions | undefined, block: string): { rea
 export function insideOf(defs: Definitions | undefined, parent: string): BlockDef[] {
   return (defs?.blocks ?? []).filter((b) => b.parent === parent).sort((a, b) => a.order - b.order);
 }
+
+export type AccessGroup = {
+  mode: AccessMode;
+  title: string;
+  /** The short word on the badge. */
+  badge: string;
+  tone: "accent" | "neutral" | "warn";
+  hint: string;
+  entries: AccessEntry[];
+};
+
+const ACCESS_MODES: Omit<AccessGroup, "entries">[] = [
+  { mode: "always", title: "Always reads", badge: "every run", tone: "accent", hint: "Before every run, given to the agent in full." },
+  { mode: "on_demand", title: "Reads on demand", badge: "when it helps", tone: "neutral", hint: "The agent looks there itself when it helps." },
+  { mode: "write", title: "Writes", badge: "changes", tone: "warn", hint: "The only places it changes." },
+];
+
+/** The vault access of a block in its three groups, in a fixed order; a group without entries is left out. */
+export function accessGroups(access: AccessEntry[] | undefined | null): AccessGroup[] {
+  const all = access ?? [];
+  return ACCESS_MODES.map((group) => ({ ...group, entries: all.filter((e) => e.mode === group.mode) })).filter((g) => g.entries.length > 0);
+}
+
+/** What to say beside an entry that cannot be opened as it stands; "" when nothing is to say. */
+export function accessHint(entry: Pick<AccessEntry, "kind" | "exists">): string {
+  if (entry.kind === "pattern") return "decided per run";
+  return entry.exists ? "" : "not there yet";
+}
+
+/** "… and 3 more" for the children a folder left out. */
+export const accessMore = (more: number | undefined | null): string => (more && more > 0 ? `… and ${more} more` : "");
 
 const KNOWLEDGE = "ready/knowledge/";
 

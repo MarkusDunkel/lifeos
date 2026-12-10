@@ -23,9 +23,15 @@ from lifeos.core.vault import KNOWLEDGE, Vault, write_atomic
 from lifeos.modules.applications.profile import (
     APPLICATIONS_DIR,
     CAREER,
-    CV_DIR,
-    EXAMPLES_DIR,
-    GUIDE_FILE,
+)
+from lifeos.modules.applications.profile import (
+    OLD_CV_DIR as CV_DIR,
+)
+from lifeos.modules.applications.profile import (
+    OLD_EXAMPLES_DIR as EXAMPLES_DIR,
+)
+from lifeos.modules.applications.profile import (
+    OLD_GUIDE_FILE as GUIDE_FILE,
 )
 from lifeos.modules.applications.service import INDEX_FILE
 

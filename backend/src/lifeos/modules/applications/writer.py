@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
@@ -50,8 +50,9 @@ from lifeos.agents.llm import (  # noqa: F401 - re-exported for callers of the w
     default_llm,
     usage_usd,
 )
-from lifeos.agents.team import AgentBlocked, Proposal, RunContext, RunResult
+from lifeos.agents.team import AgentBlocked, RunContext, RunResult
 from lifeos.core.vault import write_atomic
+from lifeos.modules.applications.knowledge import add_lessons
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
 from lifeos.modules.applications.model import (
     CvSelection,
@@ -62,11 +63,9 @@ from lifeos.modules.applications.model import (
     resolve_cv,
 )
 from lifeos.modules.applications.profile import (
-    EXAMPLE_CVS_DIR,
-    EXAMPLES_DIR,
     FIRST_DRAFT_CV,
     FIRST_DRAFT_LETTER,
-    GUIDE_FILE,
+    LESSONS_FILE,
     MASTER_FILE,
     ProfileError,
     application_address,
@@ -74,9 +73,10 @@ from lifeos.modules.applications.profile import (
 )
 from lifeos.modules.applications.render import RenderError, render
 from lifeos.modules.applications.review import cv_markdown, letter_markdown, package_yaml
-from lifeos.modules.applications.service import INDEX_FILE
+from lifeos.modules.applications.service import INDEX_FILE, write_comments
 from lifeos.modules.reviews.handoff import SentRound, where
 from lifeos.modules.reviews.package import PACKAGE_FILE, parse_package
+from lifeos.modules.room.access import knowledge_text, places_text
 from lifeos.modules.room.definitions import Definitions
 from lifeos.modules.workspaces.feedback import Item
 from lifeos.modules.workspaces.rounds import Answer, FeedbackRounds
@@ -92,7 +92,6 @@ DEFAULT_FILES = {
     "research": "Research.md",
     "notes": "Notes.md",
 }
-MAX_EXAMPLES = 12  # sent examples per kind, newest first; the writer picks the similar ones
 # sections of the agent file that are for the owner only, not for the model
 HIDDEN_SECTIONS = {"verlauf", "verworfen", "history", "rejected"}
 
@@ -136,11 +135,24 @@ class FeedbackItem(BaseModel):
     general: bool = Field(
         description="true when it is meant beyond this application (a rule for the future)"
     )
+    lesson: str = Field(
+        default="",
+        description="for a general point that the knowledge files (<knowledge>) do not say "
+        "yet: the lesson for every future application, in the language of the knowledge "
+        "files, as one or two sentences that stand on their own: what to do or avoid, and "
+        "why. Empty when the comment concerns only this application or the knowledge "
+        "already says it",
+    )
+
+
+class ProposalItem(FeedbackItem):
+    """A comment as an agent read it that keeps its rules in its agent file (the profile
+    designer): a general point becomes a proposal to change those instructions."""
+
+    lesson: str = Field(default="", description="leave empty")
     proposal_title: str = Field(
         description="for a general point not starting with 'KI:': title of a proposal to change "
-        "the agent's instructions, but only for a hard ban or a lesson that the sent examples "
-        "and the owner's corrections in them cannot show; otherwise empty (the examples carry "
-        "it: say so in 'understood')"
+        "the agent's instructions; otherwise empty"
     )
     proposal_body: str = Field(
         description="Markdown for that proposal: occasion (quote), current instructions, proposed "
@@ -173,19 +185,25 @@ class LetterPart(BaseModel):
     feedback: list[FeedbackItem] = Field(
         default_factory=list,
         description="one item per comment in <owner_feedback> that concerns the cover letter "
-        "(its number, how you applied it); none for comments about the CV only; leave "
-        "`proposal_title` and `proposal_body` empty",
+        "(its number, how you applied it); none for comments about the CV only",
     )
 
 
 def combine(cv: CvPart, letter: LetterPart) -> WriterOutput:
     """Both parts as one output. For a comment both calls answered, the letter call says how
-    it was applied; the CV call's proposal for a general point stays."""
+    it was applied; a lesson either call drew from it stays."""
     feedback = {item.number: item for item in cv.feedback}
     for item in letter.feedback:
         mine = feedback.get(item.number)
         feedback[item.number] = (
-            mine.model_copy(update={"applied": item.applied, "understood": item.understood})
+            mine.model_copy(
+                update={
+                    "applied": item.applied,
+                    "understood": item.understood,
+                    "general": mine.general or item.general,
+                    "lesson": item.lesson or mine.lesson,
+                }
+            )  # fmt: skip
             if mine is not None
             else item
         )
@@ -240,12 +258,12 @@ short reason, and list the concrete fixes (none if everything passed): changes i
 `fixes`, changes in the cover letter in `letter_fixes` – two writers work on them separately.
 Check facts strictly against the master CV and the owner's comments in <owner_feedback>: a
 fact the owner states there is verified. The owner's comments win over the master CV, the
-guide and the checklist – never ask the writer to undo, weaken or drop what a comment asks
+knowledge files and the checklist – never ask the writer to undo, weaken or drop what a comment asks
 for, and fail a check if a comment was not applied. In a revision, compare with
 <previous_draft>: content nobody commented on must not have changed, and you do not ask for
 changes there either (except to keep it consistent with a comment). The rendered pages are
 attached as images (cover letter first, then the CV): judge layout and appearance from them.
-Write in the language of the guide.
+Write in the language of the knowledge files.
 
 Separate what the writer can fix from what it cannot. The writer controls only what is in
 <draft>: `language`, the letter (recipient, subject, salutation, paragraphs, closing), the
@@ -267,9 +285,9 @@ another address is a limit that names this choice, not a missing feature.
 {agent}
 </agent_instructions>
 
-<application_guide>
-{guide}
-</application_guide>
+<knowledge>
+{knowledge}
+</knowledge>
 
 <master_cv>
 {master}
@@ -316,18 +334,15 @@ def read_text(ctx: RunContext, rel: str) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-def examples(ctx: RunContext, rel: str = EXAMPLES_DIR) -> str:
-    """The newest sent examples first (file names start with the date)."""
-    root = ctx.vault.resolve(rel)
-    if not root.is_dir():
-        return "(none)"
-    files = sorted(root.glob("*.md"), key=lambda p: p.name, reverse=True)[:MAX_EXAMPLES]
-    if not files:
-        return "(none)"
-    return "\n\n".join(
-        f"--- {i}. {f.stem}{' (newest)' if i == 1 else ''} ---\n{f.read_text(encoding='utf-8')}"
-        for i, f in enumerate(files, 1)
-    )
+def lessons_of(items: Iterable[FeedbackItem], origins: dict[int, str]) -> list[tuple[str, str]]:
+    """The lessons the writer drew from the owner's comments, each with where it comes from."""
+    return [(item.lesson, origins.get(item.number, "")) for item in items if item.lesson.strip()]
+
+
+def lessons_report(lessons: list[tuple[str, str]]) -> str:
+    """The part of the report that says what went into the lessons file."""
+    lines = [f"**Noted for every future application** (`{LESSONS_FILE}`)"]
+    return "\n".join(lines + [f"- {text}" for text, _ in lessons])
 
 
 def fit_assessment(ctx: RunContext) -> str:
@@ -427,7 +442,9 @@ def make_application_writer(
             return llms[model]
 
         body = instructions(agent.body)
-        guide = read_text(ctx, GUIDE_FILE)
+        writer_block = prompts.block("writer")
+        knowledge = knowledge_text(ctx.vault, writer_block)
+        places = places_text(writer_block, folder, tools=False)
         master = read_text(ctx, MASTER_FILE)
         feedback = ctx.owner_feedback()
         reviewed = review_items(ctx.review_rounds(), first=len(feedback) + 1)
@@ -484,17 +501,15 @@ def make_application_writer(
             ctx.step(f"research: {used.searches} web searches")
 
         # 2. write
-        letters, cvs = examples(ctx), examples(ctx, EXAMPLE_CVS_DIR)
-
         cv_system = letter_system = review_system = ""
 
         def refresh(master_text: str) -> None:
             """The system prompts with the master CV as it is now."""
             nonlocal cv_system, letter_system, review_system
             common = {"rules": prompts.prompt("applications-circle", "rules"), "agent": body,
-                      "guide": guide, "master": master_text}  # fmt: skip
-            cv_system = prompts.prompt("writer", "cv").format(**common, example_cvs=cvs)
-            letter_system = prompts.prompt("writer", "letter").format(**common, examples=letters)
+                      "knowledge": knowledge, "master": master_text}  # fmt: skip
+            cv_system = prompts.prompt("writer", "cv").format(**common, places=places)
+            letter_system = prompts.prompt("writer", "letter").format(**common, places=places)
             review_system = REVIEW_SYSTEM.format(**common)
 
         refresh(master)
@@ -510,14 +525,14 @@ def make_application_writer(
             parts.append(owner)
         if owner and previous:
             task = (
-                "Revise the previous draft: apply every comment of the owner, put the facts "
-                "they state into master_updates, and leave everything nobody commented on "
-                "as it is."
+                "Revise the previous draft: meet every comment of the owner in substance and "
+                "put the facts they state into master_updates. What nobody commented on may "
+                "change where that serves the whole, and stays where it is good."
             )
             letter_task = (
-                "Revise the cover letter of the previous draft: apply every comment of the "
-                "owner that concerns it and leave everything nobody commented on as it is "
-                "(unless a comment asks to rewrite the letter)."
+                "Write the cover letter again as a whole: meet every comment of the owner "
+                "that concerns it in substance, keep what was good, and let it read in one "
+                "piece."
             )
         elif owner:
             task = (
@@ -656,7 +671,7 @@ def make_application_writer(
             ctx.vault.resolve(f"{folder}/{stale}").unlink(missing_ok=True)
         write_atomic(ctx.vault.resolve(out["draft"]), output.draft.model_dump_json(indent=1) + "\n")
         write_review_package(ctx, folder, files, output.draft, profile)
-        if not previous:  # the first draft stays as it was, for the examples once sent
+        if not previous:  # the first draft stays as it was, next to the owner's comments
             write_first_draft(ctx, folder, output.draft, profile)
         paths = [folder]
         if applied.changed:
@@ -676,19 +691,19 @@ def make_application_writer(
         if settings.public_url:
             url = f"{settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
+        # what holds beyond this application goes to the lessons, for every later run
+        lessons = lessons_of(read_as, origins)
+        learned = add_lessons(ctx.vault, lessons)
+        if learned:
+            report += "\n\n" + lessons_report(lessons)
+        paths += write_comments(ctx.vault, folder, feedback) + learned
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")
         company = ctx.ticket.title.split(" – ", 1)[0]
-        proposals = [
-            Proposal(item.proposal_title, item.proposal_body)
-            for item in read_as
-            if item.general and item.proposal_title.strip() and item.proposal_body.strip()
-        ]
         return RunResult(
             report=report,
             summary=company,
             paths=[*paths, *responses],
             cost_eur=ctx.cost_eur,
-            proposals=proposals,
         )
 
     return run
