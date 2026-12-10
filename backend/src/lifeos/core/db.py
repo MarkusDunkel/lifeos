@@ -85,6 +85,14 @@ class Database:
             version = row["version"] if row else 0
             for number, script in enumerate(steps[version:], start=version + 1):
                 with self.transaction() as tx:
+                    # another process (web and worker start together) may have run this
+                    # step between the read above and this write lock
+                    done = tx.execute(
+                        "SELECT version FROM schema_versions WHERE module = ?", (module,)
+                    ).fetchone()
+                    if done is not None and done["version"] >= number:
+                        version = max(version, done["version"])
+                        continue
                     for statement in _statements(script):
                         tx.execute(statement)
                     tx.execute(

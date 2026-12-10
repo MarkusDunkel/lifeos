@@ -32,6 +32,26 @@ def test_migrate_runs_each_step_once(tmp_path: Path) -> None:
     assert versions == {"t": 2}
 
 
+def test_a_step_another_process_ran_meanwhile_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # web and worker start together: both read version 1, one runs step 2 first
+    slow, fast = Database(tmp_path / "x.db"), Database(tmp_path / "x.db")
+    slow.migrate("t", STEPS[:1])
+    begin = slow.transaction
+    raced: list[int] = []
+
+    def transaction():  # noqa: ANN202
+        if not raced:
+            raced.append(fast.migrate("t", STEPS))
+        return begin()
+
+    monkeypatch.setattr(slow, "transaction", transaction)
+    assert slow.migrate("t", STEPS) == 2
+    assert raced == [2]
+    slow.connect().execute("INSERT INTO t_items (name, size) VALUES ('a', 1)")
+
+
 def test_a_failed_step_leaves_no_trace(tmp_path: Path) -> None:
     db = Database(tmp_path / "x.db")
     with pytest.raises(Exception, match="syntax"):
