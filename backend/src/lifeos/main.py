@@ -58,6 +58,7 @@ from lifeos.modules.presentations.router import build_router as presentations_ro
 from lifeos.modules.reviews.router import build_router as reviews_router
 from lifeos.modules.reviews.service import ReviewService
 from lifeos.modules.room.applications import ApplicationRoom
+from lifeos.modules.room.definitions import Definitions
 from lifeos.modules.room.router import build_router as room_router
 from lifeos.modules.room.service import Room, RoomError
 from lifeos.modules.room.store import RoomStore
@@ -212,7 +213,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sheets=sheets,
     )
     app.include_router(applications_router(applications))
-    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
+                definitions=Definitions(vault))  # fmt: skip
     room_holder.append(ApplicationRoom(room, vault, files, applications))
     app.include_router(room_router(room))
     app.include_router(sheets_router(sheets, lambda: used_sheets(vault)))

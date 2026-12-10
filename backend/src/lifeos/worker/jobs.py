@@ -199,6 +199,7 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
     from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
     from lifeos.modules.jobsearch.store import JobStore
     from lifeos.modules.room.applications import ApplicationRoom, owner_comments
+    from lifeos.modules.room.definitions import Definitions
     from lifeos.modules.room.service import Room
     from lifeos.modules.room.store import RoomStore
     from lifeos.modules.sheets.service import Sheets
@@ -217,7 +218,8 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
         sheets=Sheets(vault, files, timezone=settings.timezone),
     )
     # the control room: the handlers below leave their contracts (C2, C4) there
-    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
+                definitions=Definitions(vault))  # fmt: skip
     rooms = ApplicationRoom(room, vault, files, applications, repairs=False)
 
     def run() -> JobResult:
@@ -272,11 +274,13 @@ def agents_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     from lifeos.connectors.github.client import GitHubClient
     from lifeos.core.db import Database
     from lifeos.modules.room.applications import circle_repairs
+    from lifeos.modules.room.definitions import Definitions
     from lifeos.modules.room.service import Room
     from lifeos.modules.room.store import RoomStore
 
     vault = Vault.open(settings.vault_root)
-    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
+                definitions=Definitions(vault))  # fmt: skip
     if settings.applications_project:
         circle_repairs(room, lambda: GitHubClient(settings.github_token or ""),
                        settings.applications_project)  # fmt: skip

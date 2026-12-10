@@ -21,6 +21,11 @@ class RepairRequest(BaseModel):
 def build_router(room: Room) -> APIRouter:
     router = APIRouter(prefix="/api/room", tags=["room"])
 
+    @router.get("/definitions")
+    def definitions() -> dict[str, Any]:
+        """What the room knows: blocks, contracts and vocabulary as the vault defines them."""
+        return room.definitions.to_json()
+
     @router.get("/pipeline")
     def pipeline() -> dict[str, Any]:
         return room.pipeline()

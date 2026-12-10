@@ -84,101 +84,17 @@ class ContractType:
     repair: str = ""  # the entry point offered when it is red
 
 
-TYPES: dict[str, ContractType] = {
-    t.id: t
-    for t in (
-        ContractType(
-            C1,
-            "Application started",
-            "Start an application",
-            "Application circle",
-            (
-                FieldSpec("snapshot", "Posting snapshot", reference=True),
-                FieldSpec("company", "Company"),
-                FieldSpec("folder", "Folder"),
-                FieldSpec("ticket", "Ticket"),
-            ),
-            repair=REPAIR_SNAPSHOT,
-        ),
-        ContractType(
-            C2,
-            "Order for the circle",
-            "Owner (ticket in Active)",
-            "Application circle",
-            (
-                FieldSpec("ticket", "Ticket"),
-                FieldSpec("comments", "Owner's comments", required=False),
-            ),
-            deadline_minutes=30,
-            overdue="deadline passed: the circle did not start within 30 minutes",
-            repair=REPAIR_RESTART,
-        ),
-        ContractType(
-            C3,
-            "Result",
-            "Application circle",
-            "Send / archive",
-            (
-                FieldSpec("cv_pdf", "CV (PDF)", reference=True),
-                FieldSpec("letter_pdf", "Cover letter (PDF)", reference=True),
-                FieldSpec("ticket", "Ticket"),
-                FieldSpec("outcome", "Outcome of the circle"),
-            ),
-            deadline_minutes=60,
-            overdue="deadline passed: no result within 60 minutes",
-            repair=REPAIR_RESUME,
-        ),
-        ContractType(
-            C4,
-            "Archive",
-            "Send / archive",
-            "Examples",
-            (
-                FieldSpec("pdfs", "Frozen PDFs"),
-                FieldSpec("examples", "Examples (letter and CV)"),
-                FieldSpec("ticket", "Ticket"),
-            ),
-            deadline_minutes=30,
-            overdue="deadline passed: nothing frozen within 30 minutes",
-            repair=REPAIR_FREEZE,
-        ),
-    )
-}
-
 AGENT_LABELS = {RESEARCH: "Research", WRITER: "Writer", EDITOR: "Editor", READER: "Reader",
                 MANAGER: "Reviewer", STRATEGY: "Strategy", CV: "CV",
                 LETTER: "Cover letter"}  # fmt: skip
 _COMMENTS = FieldSpec("comments", "Owner's comments taken", required=False)
 _ASSESSMENT = FieldSpec("assessment", "Reviewer's assessment", required=False)
 
-# Inside the circle: research hands its notes to the writer, the writer its draft to the
-# reviewer in the middle, who sends it back once with concrete points or lets it go to the
-# owner. These contracts exist per run and per step.
-TYPES.update({
+# The contracts of today live in the vault (``definitions.py``). Only the contracts of the
+# circles before 2026-12-08 are kept here, so that their runs can still be looked at.
+TYPES: dict[str, ContractType] = {
     t.id: t
     for t in (
-        ContractType(
-            RESEARCH, "Research notes", AGENT_LABELS[RESEARCH], AGENT_LABELS[WRITER],
-            (FieldSpec("notes", "Research notes", reference=True),
-             FieldSpec("searches", "Web searches", required=False),
-             FieldSpec("sources", "Sources named", required=False),
-             _COMMENTS, _ASSESSMENT),
-            repair=REPAIR_RESUME,
-        ),
-        ContractType(
-            WRITER, "Draft: CV and cover letter", AGENT_LABELS[WRITER], AGENT_LABELS[MANAGER],
-            (FieldSpec("cv", "CV", reference=True),
-             FieldSpec("letter", "Cover letter", reference=True),
-             FieldSpec("plan", "The thread of the application", required=False),
-             FieldSpec("pages", "Pages"),
-             FieldSpec("fill", "Last CV page filled", required=False),
-             FieldSpec("words", "Words of the letter (without address, subject and greeting)"),
-             FieldSpec("entries", "Entries chosen from the master CV"),
-             FieldSpec("master_updates", "Master CV updates from the owner's comments",
-                       required=False),
-             _COMMENTS, _ASSESSMENT),
-            repair=REPAIR_RESUME,
-        ),
         ContractType(
             EDITOR, "Edited draft (earlier circle)", AGENT_LABELS[EDITOR], AGENT_LABELS[READER],
             (FieldSpec("cv", "CV", reference=True),
@@ -198,20 +114,6 @@ TYPES.update({
              FieldSpec("impression", "After twenty seconds", required=False),
              FieldSpec("weak", "Where interest drops", required=False),
              FieldSpec("followed", "Followed by the manager", required=False)),
-            repair=REPAIR_RESUME,
-        ),
-        ContractType(
-            MANAGER, "Reviewer's judgement", AGENT_LABELS[MANAGER], "Agents of the circle",
-            (FieldSpec("decision", "Decision"),
-             FieldSpec("round", "Round"),
-             FieldSpec("scores", "Assessment per agent", required=False),
-             FieldSpec("points", "Points for the writer (at most five)", required=False),
-             FieldSpec("judgement", "Judgement", required=False, reference=True),
-             FieldSpec("goal", "Judgement: defensible, as good as the sent ones, invite",
-                       required=False),
-             FieldSpec("rubrics", "Rubrics used (state)", required=False),
-             FieldSpec("comments", "Owner's comments and who took them", required=False),
-             FieldSpec("limits", "Stop limits", required=False)),
             repair=REPAIR_RESUME,
         ),
         # the first circle (until 2026-12-08 morning): kept so that its runs can be shown
@@ -244,7 +146,7 @@ TYPES.update({
             repair=REPAIR_RESUME,
         ),
     )
-})  # fmt: skip
+}  # fmt: skip
 
 
 def ref(path: str, store: str, root: Path | None = None) -> dict[str, Any]:
@@ -309,6 +211,12 @@ class State:
     step: int | None = None
     at: str = ""
     seq: int = 0
+    # what the code of the process found, by the id of the criterion it belongs to
+    facts: dict[str, Any] = field(default_factory=dict[str, Any])
+    # the criteria as they stood when this version was stored (None: stored before r45)
+    criteria: list[dict[str, Any]] | None = None
+    # the definition that applied: where it lies and which state of it
+    definition: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def settle(state: State, kind: ContractType, *, fulfilled: bool, now: str) -> State:

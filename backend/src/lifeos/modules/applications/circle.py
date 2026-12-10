@@ -40,14 +40,10 @@ from lifeos.core.files import FileStore
 from lifeos.core.vault import write_atomic
 from lifeos.modules.applications import writer as w
 from lifeos.modules.applications.circle_parts import (
-    BRIEF_SYSTEM,
     BUDGET_EUR,
-    DEFAULT_RUBRICS,
     GOOD,
     POINTS,
-    REVIEWER_SYSTEM,
     REVISIONS,
-    RUBRICS_DIR,
     WORDS,
     Assessment,
     Brief,
@@ -57,6 +53,7 @@ from lifeos.modules.applications.circle_parts import (
     check_words,
     clockwise,
     count_words,
+    fact_of,
     review_markdown,
 )
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
@@ -69,8 +66,9 @@ from lifeos.modules.applications.profile import (
     application_address,
     load_profile,
 )
-from lifeos.modules.applications.render import Rendered, RenderError, render
+from lifeos.modules.applications.render import MIN_FILL, Rendered, RenderError, render
 from lifeos.modules.applications.review import cv_markdown, letter_markdown
+from lifeos.modules.room.checks import param
 from lifeos.modules.room.contracts import (
     AGENT_LABELS,
     AGENTS,
@@ -79,7 +77,6 @@ from lifeos.modules.room.contracts import (
     MANAGER,
     RED,
     RESEARCH,
-    TYPES,
     WRITER,
     Check,
     State,
@@ -120,17 +117,35 @@ class Circle:
         self.make_llm = make_llm
         self.ticket = ctx.ticket.number
         raw = ctx.agent.raw
-        options: dict[str, Any] = raw.get("circle") or {}
+        # What the circle works by lies in the vault (the control room's definitions): the
+        # agents' prompts and settings in their block files, the thresholds of the fixed
+        # checks in the contracts. The agent file gives the defaults for models and effort.
+        self.defs = room.definitions
+        blocks = {a: self.defs.block(a) for a in (RESEARCH, WRITER, MANAGER, CIRCLE)}
+        self.blocks = blocks
+
+        def setting(block: str, key: str, default: Any) -> Any:
+            found = blocks[block]
+            return found.setting(key, default) if found else default
+
         self.effort: dict[str, str] = {
             "research": "medium", "write": "high", "review": "high",
         } | (raw.get("effort") or {})  # fmt: skip
+        for step, block in (("research", RESEARCH), ("write", WRITER), ("review", MANAGER)):
+            self.effort[step] = str(setting(block, "effort", self.effort[step]))
         self.names: dict[str, str] = w.DEFAULT_FILES | (raw.get("files") or {})
-        self.max_searches = int(raw.get("max_searches", 5))
-        self.models: dict[str, Any] = raw.get("models") or {}
-        self.revisions = int(options.get("revisions", REVISIONS))
-        self.budget = float(options.get("budget_eur", BUDGET_EUR))
-        words: Any = options.get("letter_words") or WORDS
-        self.words: tuple[int, int] = (int(words[0]), int(words[1]))
+        self.max_searches = int(setting(RESEARCH, "max_searches", raw.get("max_searches", 5)))
+        self.models: dict[str, Any] = dict(raw.get("models") or {})
+        self.revisions = int(setting(CIRCLE, "revisions", REVISIONS))
+        self.budget = float(setting(CIRCLE, "budget_eur", BUDGET_EUR))
+        draft = room.kind(WRITER)
+        self.words: tuple[int, int] = (
+            int(param(draft, "letter-words", "min", WORDS[0])),
+            int(param(draft, "letter-words", "max", WORDS[1])),
+        )
+        self.min_fill = float(param(draft, "cv-fill", "min", MIN_FILL))
+        # from which score on the reviewer's assessment of an agent counts as passed
+        self.good = {a: int(param(room.kind(a), "reviewer-score", "min", GOOD)) for a in AGENTS}
         self.llms: dict[str, Llm] = {}
         self.session = Usage()  # what this process spent (a resumed run spent more before)
 
@@ -188,6 +203,10 @@ class Circle:
         self.state: dict[str, Any] = {}
         self.run_no = 0
         self._rubric_refs: list[dict[str, Any]] = []
+        # which state of the agents' definitions (prompts, settings) this run works by
+        self._definition_refs: list[dict[str, Any]] = [
+            b.doc.json() for b in blocks.values() if b is not None
+        ]
 
     # -- model access and bookkeeping -----------------------------------------------------------
 
@@ -195,7 +214,16 @@ class Circle:
         # the reviewer and the routing of comments use the default model unless `review` is
         # set: a model other than the writer's reads the draft
         fallbacks = {"cv": "write", "letter": "write", "brief": "review"}
-        model = self.models.get(step) or self.models.get(fallbacks.get(step, ""))
+        owner = {"research": RESEARCH, "cv": WRITER, "letter": WRITER}.get(step, MANAGER)
+        block = self.blocks.get(owner)
+        own: Any = None
+        if block is not None:  # the agent's block file names its model, per call or for all
+            per_call: Any = block.setting("models", {})
+            named: Any = (
+                cast("dict[str, Any]", per_call).get(step) if isinstance(per_call, dict) else None
+            )
+            own = named or block.setting("model")
+        model = own or self.models.get(step) or self.models.get(fallbacks.get(step, ""))
         model = str(model or self.ctx.agent.model)
         if model not in self.llms:
             self.llms[model] = self.make_llm(replace(self.ctx.agent, model=model))
@@ -290,7 +318,8 @@ class Circle:
     def _brief(self) -> None:
         """The reviewer routes the owner's comments: exactly one agent each."""
         self._event("step_started", MANAGER, what="route the owner's comments")
-        brief = cast(Brief, self._parse("brief", MANAGER, BRIEF_SYSTEM, self.owner, Brief))
+        brief = cast(Brief, self._parse("brief", MANAGER, self.defs.prompt(MANAGER, "routing"),
+                                        self.owner, Brief))  # fmt: skip
         assign = {str(a.number): a.agent for a in brief.assignments if a.number in self.numbered}
         why = {a.number: a.why for a in brief.assignments}
         for number in self.numbered:  # a comment the routing forgot goes to the writer
@@ -391,13 +420,17 @@ class Circle:
 
     def _put(self, agent: str, fields: dict[str, Any], problems: list[str], *, note: str = "",
              read: Check | None = None, error: str = "") -> State:  # fmt: skip
-        kind = TYPES[agent]
+        kind = self.room.kind(agent)
         written = check_written(kind, fields)
         if problems and written.status == GREEN:
             written = Check(RED, "; ".join(problems))
+        # what the fixed checks found, under the criterion of the contract it belongs to
+        facts: dict[str, Any] = {}
+        for problem in problems:
+            facts.setdefault(fact_of(problem), []).append(problem)
         state = State(agent, self.ticket, written=written, read=read or Check(), fields=fields,
                       note=note, error=error, run=self.run_no,
-                      step=int(self.state["step"]))  # fmt: skip
+                      step=int(self.state["step"]), facts=facts)  # fmt: skip
         return self.room.put(state, fulfilled=written.status == GREEN, kind=kind)
 
     def _again(self, agent: str, *, note: str = "", read: Check | None = None,
@@ -410,12 +443,14 @@ class Circle:
         state = State(agent, self.ticket, written=Check() if grey else now.written,
                       read=read or (Check() if grey else now.read),
                       fields=(now.fields | (fields or {})), note=note or now.note, run=self.run_no,
-                      step=int(self.state["step"]))  # fmt: skip
+                      step=int(self.state["step"]),
+                      facts={} if grey else dict(now.facts))  # fmt: skip
         fulfilled = not grey and state.written.status == GREEN
-        self.room.put(state, fulfilled=fulfilled, kind=TYPES[agent])
+        self.room.put(state, fulfilled=fulfilled, kind=self.room.kind(agent))
 
     def _manager_contract(self, decision: str, status: str, *, reason: str = "",
-                          **fields: Any) -> None:  # fmt: skip
+                          criterion: str = "", **fields: Any) -> None:  # fmt: skip
+        """``criterion``: when it is red, the criterion of the contract that failed."""
         content: dict[str, Any] = {
             "decision": decision,
             "round": self.state["round"],
@@ -425,9 +460,13 @@ class Circle:
             },
         } | fields
         written = Check(GREEN) if status == GREEN else Check(RED, reason or decision)
+        if self._definition_refs:
+            content.setdefault("definitions", self._definition_refs)
         state = State(MANAGER, self.ticket, written=written, read=Check(GREEN), fields=content,
-                      run=self.run_no, step=int(self.state["step"]))  # fmt: skip
-        self.room.put(state, fulfilled=status == GREEN, kind=TYPES[MANAGER])
+                      run=self.run_no, step=int(self.state["step"]),
+                      facts={criterion: reason or decision} if criterion and status != GREEN
+                      else {})  # fmt: skip
+        self.room.put(state, fulfilled=status == GREEN, kind=self.room.kind(MANAGER))
 
     # -- the master CV ----------------------------------------------------------------------------
 
@@ -439,8 +478,8 @@ class Circle:
         self.master_text = dump(self.applied.data) if self.applied.changed else self.master_raw
 
     def _common(self) -> dict[str, str]:
-        return {"rules": w.RULES, "agent": self.body, "guide": self.guide,
-                "master": self.master_text}  # fmt: skip
+        return {"rules": self.defs.prompt(CIRCLE, "rules"), "agent": self.body,
+                "guide": self.guide, "master": self.master_text}  # fmt: skip
 
     def _base(self) -> list[str]:
         """What the writer sees: ticket, posting, research, and the owner's order. The
@@ -492,7 +531,7 @@ class Circle:
         existing = w.read_text(self.ctx, self.research_rel)
         found = _texts(todo)
         if existing and (self.previous or found or self.state["round"] > 1):
-            system = w.RESEARCH_UPDATE_SYSTEM.format(searches=self.max_searches)
+            system = self.defs.prompt(RESEARCH, "update").format(searches=self.max_searches)
             parts = [w.tag("posting", self.posting), w.tag("research", existing), self.owner,
                      self._mine_line(RESEARCH)]  # fmt: skip
             if found:
@@ -503,7 +542,7 @@ class Circle:
                 parts.append(w.tag("reviewer_findings", "\n".join(f"- {t}" for t in found)))
             prompt = "\n\n".join(p for p in parts if p)
         else:
-            system = w.RESEARCH_SYSTEM.format(searches=self.max_searches)
+            system = self.defs.prompt(RESEARCH).format(searches=self.max_searches)
             prompt = w.tag("posting", self.posting)
         self._event("call_started", RESEARCH, what="research")
         text, used = self._llm("research").research(system, prompt, self.max_searches,
@@ -556,7 +595,8 @@ class Circle:
         mine = self._mine_line(WRITER)
         if mine:
             mine += " Facts about the owner in any comment still go into master_updates."
-        system = w.CV_SYSTEM.format(**self._common(), example_cvs=self.example_cvs)
+        system = self.defs.prompt(WRITER, "cv").format(**self._common(),
+                                                       example_cvs=self.example_cvs)  # fmt: skip
         current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
         pages: int | None = None
         problems: list[str] = []
@@ -571,7 +611,7 @@ class Circle:
             pages = rendered.pages.get("cv") if rendered else None
             problems = [p for p in found if _document(p) == "cv"]
             if rendered is not None:
-                problems += check_fill(pages, rendered.fill)
+                problems += check_fill(pages, rendered.fill, self.min_fill)
             if not problems:
                 break
             self._event("retry", WRITER, attempt=attempt + 1, document="cv", problems=problems)
@@ -582,7 +622,8 @@ class Circle:
         part = cast(w.CvPart, self.cv)
         language = {"de": "German", "en": "English"}[part.language]
         _, task = self._tasks()
-        system = w.LETTER_SYSTEM.format(**self._common(), examples=self.examples)
+        system = self.defs.prompt(WRITER, "letter").format(**self._common(),
+                                                           examples=self.examples)  # fmt: skip
         cv = self._cv_text(Draft(language=part.language, cv=part.cv, letter=PLACEHOLDER))
         words = (f"The paragraphs of the letter together have {self.words[0]} to {self.words[1]} "
                  "words. `plan` is the thread you follow: decide it before you write.")  # fmt: skip
@@ -618,7 +659,7 @@ class Circle:
         draft = self._writer_draft()
         rendered, found = self._render(draft)
         if rendered is not None:
-            found += check_fill(rendered.pages.get("cv"), rendered.fill)
+            found += check_fill(rendered.pages.get("cv"), rendered.fill, self.min_fill)
         problems = sorted(set(problems) | set(found))
         fields = self._writer_fields(self._doc(WRITER, self._cv_text(draft), "cv"),
                                      self._doc(WRITER, self._letter_text(draft), "letter"),
@@ -693,18 +734,14 @@ class Circle:
     # -- the reviewer -----------------------------------------------------------------------------
 
     def _rubrics(self) -> tuple[str, list[dict[str, Any]]]:
+        """The standard the reviewer judges each agent by: the section "Rubric" of the
+        agent's contract. The reference says which state of the file was used."""
         texts: list[str] = []
         refs: list[dict[str, Any]] = []
         for agent in AGENTS:
-            rel = f"{RUBRICS_DIR}/{agent}.md"
-            text = w.read_text(self.ctx, rel)
-            if text:
-                refs.append(ref(rel, "vault", self.ctx.vault.root))
-            else:
-                text = DEFAULT_RUBRICS[agent]
-                refs.append({"path": f"built-in rubric: {agent}", "store": "code",
-                             "rev": hashlib.sha256(text.encode()).hexdigest()[:12]})  # fmt: skip
-            texts.append(w.tag(f"rubric_{agent}", text))
+            kind = self.room.kind(agent)
+            texts.append(w.tag(f"rubric_{agent}", kind.section("Rubric")))
+            refs.append(kind.doc.json())
         return "\n\n".join(texts), refs
 
     def _unapplied(self) -> dict[str, list[str]]:
@@ -741,9 +778,9 @@ class Circle:
             stored[WRITER] = sorted({*stored.get(WRITER, []), *failed})
             return None
         rubrics, self._rubric_refs = self._rubrics()
-        system = REVIEWER_SYSTEM.format(**self._common(), rubrics=rubrics,
-                                        examples=self.examples,
-                                        example_cvs=self.example_cvs)  # fmt: skip
+        system = self.defs.prompt(MANAGER).format(**self._common(), rubrics=rubrics,
+                                                  examples=self.examples,
+                                                  example_cvs=self.example_cvs)  # fmt: skip
         rows = "\n".join(f"- comment {r['n']}: {r['agent']}, "
                          f"{'applied' if r['applied'] else 'not applied'}"
                          for r in self._comment_rows())  # fmt: skip
@@ -802,10 +839,11 @@ class Circle:
         judged: dict[str, Assessment] = {a.agent: a for a in review.assessments}
         for agent in AGENTS:
             a = judged.get(agent)
-            score = a.score if a else GOOD
+            good = self.good[agent]
+            score = a.score if a else good
             findings = a.findings if a else []
             scores[agent] = score
-            passed = score >= GOOD
+            passed = score >= good
             if not passed:
                 failing.append(agent)
             self._again(agent,
@@ -863,7 +901,7 @@ class Circle:
         if self.cost_eur >= self.budget:
             stop = f"budget of {self.budget:.2f} € reached"
             self._manager_contract(f"stopped: {stop}", RED, reason=f"stopped: {stop} before "
-                                   "the revision", **shown)  # fmt: skip
+                                   "the revision", criterion="budget", **shown)  # fmt: skip
             return self._decided(stop, summary)
         queue = clockwise(start)
         decision = (f"back to {' and '.join(AGENT_LABELS[a] for a in queue)} once; then to "
@@ -886,7 +924,8 @@ class Circle:
             return self._decided(REVISED, "revised once after the review")
         why = "the fixed checks still fail after the revision"
         self._manager_contract(f"stopped: {why}", RED, reason=f"{why}: {'; '.join(found)}",
-                               open=found, comments=self._comment_rows() or None)  # fmt: skip
+                               criterion="checks-closed", open=found,
+                               comments=self._comment_rows() or None)  # fmt: skip
         return self._decided(why, "; ".join(found))
 
     def _decided(self, why: str, summary: str) -> str:
@@ -930,7 +969,7 @@ class Circle:
             state = State(who, self.ticket, fields=now.fields if now else {}, error=error,
                           reason=f"{AGENT_LABELS[who]} broke: {error.splitlines()[0][:160]}",
                           run=self.run_no, step=int(self.state["step"]))  # fmt: skip
-            self.room.put(state, fulfilled=False, kind=TYPES[who])
+            self.room.put(state, fulfilled=False, kind=self.room.kind(who))
             self._event("error", who, error=error[:500])
             self._save()
             self.room.store.end_run(self.run_no, self.room.now(), "error", error[:300],

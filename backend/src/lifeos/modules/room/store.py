@@ -89,6 +89,14 @@ MIGRATIONS = [
         done TEXT
     )
     """,
+    # r45: why a version has its colour (the criteria as they stood), what the code found
+    # (facts) and which definition applied. Only new columns with defaults: older code keeps
+    # working on this database.
+    """
+    ALTER TABLE room_contracts ADD COLUMN criteria TEXT;
+    ALTER TABLE room_contracts ADD COLUMN facts TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE room_contracts ADD COLUMN definition TEXT NOT NULL DEFAULT '{}'
+    """,
 ]
 
 
@@ -200,12 +208,16 @@ class RoomStore:
         """Store ``state`` as the next version of its contract."""
         cursor = self._conn().execute(
             "INSERT INTO room_contracts (contract, ticket, run, step, at, status, reason, fault, "
-            "repair, written, written_reason, read, read_reason, deadline, note, error, fields) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "repair, written, written_reason, read, read_reason, deadline, note, error, fields, "
+            "criteria, facts, definition) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (state.contract, state.ticket, state.run, state.step, at, state.status, state.reason,
              state.fault, state.repair, state.written.status, state.written.reason,
              state.read.status, state.read.reason, state.deadline, state.note, state.error,
-             json.dumps(state.fields, ensure_ascii=False)),
+             json.dumps(state.fields, ensure_ascii=False),
+             None if state.criteria is None else json.dumps(state.criteria, ensure_ascii=False),
+             json.dumps(state.facts, ensure_ascii=False),
+             json.dumps(state.definition, ensure_ascii=False)),
         )  # fmt: skip
         state.at, state.seq = at, int(cursor.lastrowid or 0)
         return state
@@ -223,6 +235,32 @@ class RoomStore:
             sql += " AND step <= ?"
             args.append(step)
         row = self._conn().execute(sql + " ORDER BY seq DESC LIMIT 1", args).fetchone()
+        return _state(row) if row else None
+
+    def last_seq(self, run: int, step: int) -> int | None:
+        """The last version any contract of ``run`` got up to ``step``: the point in the
+        room's history at which that step was over."""
+        row = (
+            self._conn()
+            .execute(
+                "SELECT MAX(seq) AS seq FROM room_contracts WHERE run = ? AND step <= ?",
+                (run, step),
+            )
+            .fetchone()
+        )
+        return int(row["seq"]) if row and row["seq"] is not None else None
+
+    def current_until(self, contract: str, ticket: int, seq: int) -> State | None:
+        """The version that was the newest when version ``seq`` was written."""
+        row = (
+            self._conn()
+            .execute(
+                "SELECT * FROM room_contracts WHERE contract = ? AND ticket = ? AND seq <= ? "
+                "ORDER BY seq DESC LIMIT 1",
+                (contract, ticket, seq),
+            )
+            .fetchone()
+        )
         return _state(row) if row else None
 
     def history(self, contract: str, ticket: int, run: int | None = None) -> list[State]:
@@ -388,6 +426,9 @@ def _state(row: sqlite3.Row) -> State:
         step=row["step"],
         at=row["at"],
         seq=row["seq"],
+        facts=json.loads(row["facts"] or "{}"),
+        criteria=None if row["criteria"] is None else json.loads(row["criteria"]),
+        definition=json.loads(row["definition"] or "{}"),
     )
 
 

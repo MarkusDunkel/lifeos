@@ -110,6 +110,13 @@ def main(argv: list[str] | None = None) -> int:
     whatsapp.add_argument(
         "--commit", action="store_true", help="commit the notes and sync the vault afterwards"
     )
+    room = sub.add_parser("room", help="control room: its definitions in the vault")
+    room.add_argument("action", choices=["definitions"])
+    room.add_argument(
+        "--vault", type=Path, default=None, help="vault root (else LIFEOS_VAULT_ROOT)"
+    )
+    room.add_argument("--write", action="store_true",
+                      help="create the definition files the vault does not have yet")  # fmt: skip
     sub.add_parser("worker", help="run background jobs (vault git sync)")
     sub.add_parser("git-sync", help="sync the vault with its git remote once")
     usage = sub.add_parser(
@@ -127,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
             return restarted
     if args.cmd == "claude-usage":
         return _claude_usage(args)
+    if args.cmd == "room":
+        return _room(args)
     if args.cmd == "worker":
         import logging
 
@@ -299,6 +308,32 @@ def _print(data) -> None:
             out.write(text + "\n")
     except (OSError, ValueError, UnicodeError):
         pass
+
+
+def _room(args: argparse.Namespace) -> int:
+    """Show what the control room's definitions are, or create the missing files."""
+    import os
+
+    from lifeos.core.vault import Vault
+    from lifeos.modules.room.definitions import DEFINITIONS_DIR, Definitions, write_defaults
+
+    root = args.vault or os.environ.get("LIFEOS_VAULT_ROOT")
+    if not root:
+        print("set --vault or LIFEOS_VAULT_ROOT", file=sys.stderr)
+        return 2
+    vault = Vault.open(Path(root))
+    if args.write:
+        written = write_defaults(vault)
+        for path in written:
+            print(f"created {path}")
+        print(f"{len(written)} file(s) created in {DEFINITIONS_DIR}")
+    loaded = Definitions(vault).load()
+    for found in [*loaded.blocks.values(), *loaded.contracts.values()]:
+        if found.doc.store == "vault" or found.problems:
+            print(f"{found.id}: {found.doc.store} {found.doc.path} {found.doc.rev}")
+    for problem in loaded.problems:
+        print(f"PROBLEM {problem}", file=sys.stderr)
+    return 1 if loaded.problems else 0
 
 
 def _applications_migrate(args) -> int:

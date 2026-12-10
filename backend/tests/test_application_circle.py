@@ -43,7 +43,6 @@ from lifeos.modules.room.contracts import (
     REPAIR_RESTART,
     REPAIR_RESUME,
     TECHNICAL,
-    TYPES,
     Check,
     State,
 )
@@ -179,7 +178,7 @@ def thin_second_page(monkeypatch: pytest.MonkeyPatch, times: int) -> list[int]:
     one page, so the measurement is stood in for)."""
     calls: list[int] = []
 
-    def fake(pages: int | None, fill: float) -> list[str]:
+    def fake(pages: int | None, fill: float, least: float = 0.5) -> list[str]:
         calls.append(1)
         return [FILL] if len(calls) <= times else []
 
@@ -526,7 +525,9 @@ def test_a_run_can_be_looked_at_as_it_was_after_any_step(world: World) -> None:
     assert view["rounds"][0]["quality"] == 4
 
     then = world.room.run_view(1, step=2)
-    assert set(then["contracts"]) == {"research", "writer", "manager"}  # the order, not judged
+    # the agents' contracts (the order, not judged), and the two of the chain that lead in and out
+    assert set(then["contracts"]) == {"research", "writer", "manager", "C2", "C3"}
+    assert then["contracts"]["C2"]["status"] == GREEN and then["contracts"]["C3"]["status"] != GREEN
     assert then["contracts"]["writer"]["status"] == GREEN and then["rounds"] == []
     assert then["tokens"] < view["tokens"]
     after = world.room.run_view(1, step=3)
@@ -544,7 +545,7 @@ def test_runs_of_the_earlier_circles_are_still_shown(world: World) -> None:
             store.add_event(1, "step_started", world.room.now(), run=run.number, step=step,
                             agent=agent, detail={})  # fmt: skip
             world.room.put(State(agent, 1, written=Check(GREEN), run=run.number, step=step),
-                           fulfilled=True, kind=TYPES[agent])  # fmt: skip
+                           fulfilled=True, kind=world.room.kind(agent))  # fmt: skip
         return run.number
 
     first = world.room.run_view(old_run(("research", "strategy", "cv", "letter")))
@@ -556,3 +557,101 @@ def test_runs_of_the_earlier_circles_are_still_shown(world: World) -> None:
                                          {"ring": ring}))  # fmt: skip
     assert second["ring"] == ring and second["center"] == ["reader", "manager"]
     assert second["contracts"]["reader"]["status"] == GREEN
+
+
+# -- criteria and definitions (r45) ----------------------------------------------------------------
+
+
+def criteria(world: World, contract: str) -> dict[str, dict[str, Any]]:
+    shown = world.room.state_json(world.now(contract))
+    return {c["id"]: c for c in shown["criteria"]}
+
+
+def test_a_green_draft_says_why_it_is_green(world: World) -> None:
+    world.run(Script())
+    draft = criteria(world, "writer")
+    assert {c["status"] for c in draft.values()} == {"passed"}
+    assert draft["letter-words"]["text"] == "The body of the cover letter has 350 to 400 words."
+    assert draft["letter-words"]["value"] == "370" and draft["renders"]["value"]
+    stored = draft["field-cv"]["value"]
+    assert stored.startswith("applications/") and "state" in stored
+    assert draft["reviewer-score"]["value"] == "score 4 of 5"
+    notes = criteria(world, "research")
+    assert notes["sources"]["status"] == "passed" and notes["sources"]["value"] == "1"
+    reviewer = world.room.state_json(world.now("manager"))
+    assert [d["path"] for d in reviewer["fields"]["definitions"]] == [
+        "defaults/Applications/Application circle/Blocks/Research.md",
+        "defaults/Applications/Application circle/Blocks/Writer.md",
+        "defaults/Applications/Application circle/Blocks/Reviewer.md",
+        "defaults/Applications/Blocks/Application circle.md",
+    ]
+    assert reviewer["fields"]["rubrics"][1]["path"].endswith("Contracts/A2 Draft.md")
+
+
+def test_a_red_contract_names_the_criterion_and_what_to_do(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thin_second_page(monkeypatch, times=100)
+    world.run(Script())
+    draft = criteria(world, "writer")
+    assert draft["cv-fill"]["status"] == "failed" and draft["cv-fill"]["detail"] == FILL
+    assert draft["cv-fill"]["repair"] == "restart-circle" and "comment" in draft["cv-fill"]["fix"]
+    assert draft["letter-words"]["status"] == "passed"  # the other checks say they passed
+    reviewer = criteria(world, "manager")
+    assert (
+        reviewer["checks-closed"]["status"] == "failed"
+        and FILL in reviewer["checks-closed"]["detail"]
+    )
+    assert reviewer["budget"]["status"] == "passed"
+    assert world.now("manager").repair == "restart-circle"  # the failed criterion's repair
+
+
+def test_the_budget_is_a_criterion_of_the_reviewers_contract(world: World) -> None:
+    llm = Script(Review=[review(point())])
+    llm.usage = Usage(0.0, 0, 1000, list_usd=2.0)
+    world.run(llm)
+    reviewer = criteria(world, "manager")
+    assert (
+        reviewer["budget"]["status"] == "failed"
+        and "budget of 5.00 €" in reviewer["budget"]["detail"]
+    )
+    assert "budget_eur" in reviewer["budget"]["fix"]
+
+
+def test_thresholds_prompts_and_rubrics_come_from_the_vault(world: World) -> None:
+    from lifeos.modules.room.definitions import DEFINITIONS_DIR, Definitions, write_defaults
+
+    write_defaults(world.vault)
+    inside = world.vault.root / DEFINITIONS_DIR / "Applications" / "Application circle"
+
+    def edit(rel: str, old: str, new: str) -> None:
+        path = inside / rel
+        text = path.read_text(encoding="utf-8")
+        assert old in text
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    edit("Contracts/A2 Draft.md", "params: {min: 350, max: 400}", "params: {min: 300, max: 330}")
+    first = "- After the first paragraph it is clear"
+    edit("Contracts/A2 Draft.md", first, f"- Der erste Absatz sagt, warum.\n{first}")
+    edit("Blocks/Research.md", "You research a company for a job application",
+         "Look the company up for a job application")  # fmt: skip
+    edit("Blocks/Reviewer.md", "model:\n", "model: test-reviewer-model\n")
+    world.room.definitions = Definitions(world.vault)
+    models: list[str] = []
+    llm = Script(WriterLetter=[letter(320)])
+
+    def make(agent: Any) -> Script:
+        models.append(agent.model)
+        return llm
+
+    workflow = make_application_circle(None, world.room, world.files, make)
+    team(world.gh, world.vault, "apps", {"application-writer": workflow}, git=FakeGit()).poll()
+    assert llm.kinds == ONE_PASS  # 320 words pass now: the limits of the vault count
+    assert "have 300 to 330 words" in llm.prompts("WriterLetter")[0]
+    assert llm.system("research").startswith("Look the company up")
+    assert "Der erste Absatz sagt, warum." in llm.system("Review")
+    assert "test-reviewer-model" in models
+    draft = criteria(world, "writer")
+    assert draft["letter-words"]["text"] == "The body of the cover letter has 300 to 330 words."
+    stored = world.now("writer").definition
+    assert stored["store"] == "vault" and stored["knowledge"].endswith("Contracts/A2 Draft.md")

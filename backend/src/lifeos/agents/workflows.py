@@ -69,9 +69,11 @@ def _application_workflow(settings: Settings, model_settings: LlmSettings) -> Wo
     from lifeos.core.files import FileStore
     from lifeos.core.vault import Vault
     from lifeos.modules.applications.circle import make_application_circle
+    from lifeos.modules.room.definitions import Definitions
     from lifeos.modules.room.service import Room
     from lifeos.modules.room.store import RoomStore
 
     vault = Vault.open(settings.vault_root)
-    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=True)
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=True,
+                definitions=Definitions(vault))  # fmt: skip
     return make_application_circle(model_settings, room, FileStore.open(settings.files_dir))

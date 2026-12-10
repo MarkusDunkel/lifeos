@@ -61,7 +61,7 @@ def test_a_red_contract_is_reported_once_with_reason_and_link(
     assert events == ["reported C2 of #7: https://example.test/issues/1"]
     report = board.tickets[0]
     assert "C2" in report["title"] and "#7 Nordwind Analytics GmbH" in report["title"]
-    assert "30 minutes" in report["body"] and "missing (the deadline passed" in report["body"]
+    assert "30 minutes" in report["body"] and "missing: The deadline passed" in report["body"]
     assert "Restart the circle" in report["body"]  # the entry point for the repair
     assert f"{BASE}/control-room?process=applications&contract=C2&ticket=7" in report["body"]
     setup.clock.forward(5)
@@ -139,3 +139,56 @@ def test_a_broken_run_is_reported_where_it_broke_with_its_error(world: World) ->
     assert "Writer contract is red for #1" in report["title"]
     assert "technical" in report["body"] and "usage limit reached" in report["body"]
     assert "Resume the run at this agent" in report["body"] and "`resume-run`" in report["body"]
+
+
+def test_the_report_says_what_the_page_says(vault_root: Path, tmp_path: Path) -> None:
+    """One source: the ticket is written from the same data `/api/room/reds` returns."""
+    setup = red_order(vault_root, tmp_path)
+    board = Board(setup.room)
+    board.manager.run()
+    body = board.tickets[0]["body"]
+    red = setup.room.reds(BASE)[0]
+    assert red["contract"] == {
+        "id": "C2", "code": "C2", "label": "Order for the circle",
+        "sender": "Start writing", "receiver": "Application circle",
+    }  # fmt: skip
+    assert [f["id"] for f in red["failed"]] == ["in-time"]
+    failed = red["failed"][0]
+    assert failed["text"] in body and failed["fix"] in body and "**What to do:**" in body
+    assert red["repair"]["action"] == "restart-circle"
+    assert red["repair"]["request"] == {
+        "method": "POST", "path": "/api/room/repair",
+        "body": {"action": "restart-circle", "ticket": 7},
+    }  # fmt: skip
+    assert red["link"] in body and red["since"] == red["state"]["at"]
+    assert red["definition"]["path"].endswith("Contracts/C2 Order for the circle.md")
+
+
+def test_the_report_links_the_definition_in_the_vault(vault_root: Path, tmp_path: Path) -> None:
+    from lifeos.modules.room.definitions import Definitions, write_defaults
+
+    setup = Setup(vault_root, tmp_path, circle=True)
+    write_defaults(setup.vault)
+    setup.room.definitions = Definitions(setup.vault)
+    setup.start()
+    setup.rooms.active(item(status="Active"))
+    setup.clock.forward(31)
+    setup.room.sweep()
+    board = Board(setup.room)
+    board.manager.run()
+    body = board.tickets[0]["body"]
+    assert "What this contract asks for is defined in the vault" in body
+    assert (f"{BASE}/knowledge/Projects/LifeOS/Control%20Room/Applications/Contracts/"
+            "C2%20Order%20for%20the%20circle.md") in body  # fmt: skip
+
+
+def test_a_stopped_circle_reports_the_open_criterion(
+    world: World,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thin_second_page(monkeypatch, times=100)
+    world.run(Script())
+    red = world.room.reds()[0]
+    assert red["contract"]["code"] == "A3" and [f["id"] for f in red["failed"]] == ["checks-closed"]
+    assert red["repair"]["request"]["body"] == {"action": "restart-circle", "ticket": 1,
+                                                "run": 1, "agent": "manager"}  # fmt: skip
