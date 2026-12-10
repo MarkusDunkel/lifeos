@@ -1,52 +1,79 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Database, FileInput, RefreshCw, Workflow } from "lucide-react";
-import { Fragment } from "react";
-import { Badge, Button, Card, Drawer, Notice, Page, PageHeader, QueryState } from "../../components/ui";
+import { BookOpen, Workflow } from "lucide-react";
+import { Badge, Card, Drawer, KEEP_DRAWER, Notice, Page, PageHeader, QueryState } from "../../components/ui";
 import { formatAgo } from "../../lib/time";
 import { pipelineQuery } from "./api";
-import type { Pipeline, PipelineContract, PipelineNode } from "./api";
+import type { Pipeline } from "./api";
+import { Block } from "./Block";
 import { CIRCLE, CircleModal } from "./CircleModal";
-import { ContractDetails, ContractList } from "./ContractPanel";
-import { counters, STATUS_STYLE } from "./status";
+import { ContractChip } from "./ContractChip";
+import { definitionsQuery, docLink } from "./definitions";
+import { RowGraph } from "./Graph";
+import { BlockPanel, ContractDetails, ContractList } from "./Panel";
 
-/** What is open: a contract's list, one contract of one application, a run of the circle. */
-export type RoomSearch = { process?: string; contract?: string; ticket?: number; run?: number; step?: number };
-
-const NODE_ICON = { source: FileInput, process: Workflow, circle: RefreshCw, dataset: Database };
+/** What is open: a block, a contract's list, one contract of one application, a run of the circle. */
+export type RoomSearch = { process?: string; block?: string; contract?: string; ticket?: number; run?: number; step?: number };
 
 export function RoomPage({ search, onSearch }: { search: RoomSearch; onSearch: (next: RoomSearch) => void }) {
   const query = useQuery(pipelineQuery);
+  const defs = useQuery(definitionsQuery).data;
   const data = query.data;
+  const index = docLink(defs?.index);
+  const inside = search.process === CIRCLE;
+  const waiting = data?.nodes.find((n) => n.id === search.block)?.waiting;
   return (
     <Page width="xl">
       <PageHeader
         icon={Workflow}
         title="Control Room v2"
-        subtitle="Processes hand their work over in contracts. A contract shows whether it was written, whether it was read, and where to start when it broke."
+        subtitle="Blocks hand their work over in contracts, one contract between two blocks. Everything shown here is written in the vault; click a block or a contract to read it."
         actions={
-          <Link to="/control" className="text-sm text-slate-500 underline">
-            Old control room
-          </Link>
+          <>
+            {index && (
+              <Link to="/knowledge/$" params={{ _splat: index }} className="inline-flex items-center gap-1 text-sm text-slate-500 underline">
+                <BookOpen className="size-4" /> Definitions in Knowledge
+              </Link>
+            )}
+            <Link to="/control" className="text-sm text-slate-500 underline">
+              Old control room
+            </Link>
+          </>
         }
       />
+      {(defs?.problems.length ?? 0) > 0 && (
+        <Notice tone="warn">Some definition files in the vault cannot be used; their starter versions apply: {defs?.problems.join("; ")}</Notice>
+      )}
       {!data ? (
         <QueryState query={query} what="the pipeline" />
       ) : (
-        <PipelineCard data={data} onContract={(contract) => onSearch({ contract })} onCircle={() => onSearch({ process: CIRCLE })} />
+        <PipelineCard
+          data={data}
+          search={search}
+          onContract={(contract) => onSearch({ contract })}
+          onBlock={(block, hasInside) => onSearch(hasInside && data.circleEnabled ? { process: block } : { block })}
+        />
       )}
-      {search.process === CIRCLE && <CircleModal search={search} onSearch={onSearch} />}
-      {search.contract && search.process !== CIRCLE && (
-        <Drawer label={`Contract ${search.contract}`} onClose={() => onSearch({})}>
-          {search.ticket ? (
+      {inside && <CircleModal search={search} onSearch={onSearch} />}
+      {!inside && (search.contract || search.block) && (
+        <Drawer label={search.contract ? `Contract ${search.contract}` : "Block"} onClose={() => onSearch({})}>
+          {search.contract && search.ticket ? (
             <ContractDetails
               contract={search.contract}
               ticket={search.ticket}
               onBack={() => onSearch({ contract: search.contract })}
               onRun={(run) => onSearch({ process: CIRCLE, run })}
             />
-          ) : (
+          ) : search.contract ? (
             <ContractList contract={search.contract} onOpen={(ticket) => onSearch({ contract: search.contract, ticket })} />
+          ) : (
+            <BlockPanel
+              block={search.block ?? ""}
+              waiting={waiting}
+              states={Object.fromEntries((data?.contracts ?? []).map((c) => [c.id, { status: c.status }]))}
+              onContract={(contract) => onSearch({ contract })}
+              onInside={data?.circleEnabled ? () => onSearch({ process: search.block }) : undefined}
+            />
           )}
         </Drawer>
       )}
@@ -54,12 +81,26 @@ export function RoomPage({ search, onSearch }: { search: RoomSearch; onSearch: (
   );
 }
 
-function PipelineCard({ data, onContract, onCircle }: { data: Pipeline; onContract: (id: string) => void; onCircle: () => void }) {
-  const node = (id: string) => data.nodes.find((n) => n.id === id);
-  const contract = (id: string) => data.contracts.find((c) => c.id === id);
-  const first = node(data.links[0]?.from ?? "");
+function PipelineCard({
+  data,
+  search,
+  onContract,
+  onBlock,
+}: {
+  data: Pipeline;
+  search: RoomSearch;
+  onContract: (id: string) => void;
+  onBlock: (id: string, inside: boolean) => void;
+}) {
+  const between = (from: string, to: string) =>
+    (data.links.find((l) => l.from === from && l.to === to)?.contracts ?? []).map((id) => {
+      const c = data.contracts.find((x) => x.id === id);
+      return c ? (
+        <ContractChip key={id} id={id} code={c.code} label={c.label} status={c.status} counts={c.counts} selected={search.contract === id} onOpen={() => onContract(id)} />
+      ) : null;
+    });
   return (
-    <Card className="space-y-4">
+    <Card className="space-y-4" {...KEEP_DRAWER}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">Applications</h2>
         <Badge>{data.applications} under way</Badge>
@@ -72,58 +113,23 @@ function PipelineCard({ data, onContract, onCircle }: { data: Pipeline; onContra
           circle stay grey.
         </Notice>
       )}
-      <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-center">
-        {first && <NodeBox node={first} />}
-        {data.links.map((link) => {
-          const target = node(link.to);
-          return (
-            <Fragment key={`${link.from}-${link.to}`}>
-              <div className="flex flex-row items-center justify-center gap-2 lg:flex-col">
-                {link.contracts.map((id) => {
-                  const c = contract(id);
-                  return c ? <ContractChip key={id} contract={c} onOpen={() => onContract(id)} /> : null;
-                })}
-                <ArrowRight className="size-4 shrink-0 rotate-90 text-slate-300 lg:rotate-0" />
-              </div>
-              {target && <NodeBox node={target} onOpen={target.kind === "circle" && data.circleEnabled ? onCircle : undefined} />}
-            </Fragment>
-          );
-        })}
-      </div>
+      <RowGraph
+        blocks={data.nodes.map((node) => ({
+          id: node.id,
+          node: (
+            <Block
+              id={node.id}
+              label={node.label}
+              kind={node.kind}
+              status={node.status}
+              note={node.waiting ? `${node.waiting} waiting` : undefined}
+              selected={search.block === node.id}
+              onOpen={() => onBlock(node.id, Boolean(node.inside))}
+            />
+          ),
+        }))}
+        between={between}
+      />
     </Card>
-  );
-}
-
-function NodeBox({ node, onOpen }: { node: PipelineNode; onOpen?: () => void }) {
-  const Icon = NODE_ICON[node.kind];
-  const style = STATUS_STYLE[node.status];
-  const body = (
-    <>
-      <Icon className={`size-4 shrink-0 ${node.status === "grey" ? "text-slate-400" : style.text}`} />
-      <span className="text-sm font-medium">{node.label}</span>
-    </>
-  );
-  const box = `flex min-w-0 flex-1 items-center gap-2 rounded-xl border px-3 py-3 ${node.status === "grey" ? "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" : style.box}`;
-  if (!onOpen) return <div className={box}>{body}</div>;
-  return (
-    <button type="button" onClick={onOpen} className={`${box} text-left transition hover:shadow-sm`} title="Open the circle">
-      {body}
-    </button>
-  );
-}
-
-function ContractChip({ contract, onOpen }: { contract: PipelineContract; onOpen: () => void }) {
-  const style = STATUS_STYLE[contract.status];
-  const shown = counters(contract.counts);
-  return (
-    <Button variant="secondary" size="sm" onClick={onOpen} title={`${contract.label}: ${contract.sender} → ${contract.receiver}`} className={`border ${style.box}`}>
-      <span className="font-semibold">{contract.id}</span>
-      {shown.map(({ status, count }) => (
-        <span key={status} className="inline-flex items-center gap-1" title={STATUS_STYLE[status].label}>
-          <span className={`size-2 rounded-full ${STATUS_STYLE[status].dot}`} />
-          {count}
-        </span>
-      ))}
-    </Button>
   );
 }

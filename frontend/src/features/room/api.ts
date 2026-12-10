@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../lib/api";
+import type { BlockKind, ContractDef, CriterionState, DocRef } from "./definitions";
 
 /** How a contract stands. ``running``: handed over, its deadline has not passed yet. */
 export type Status = "grey" | "running" | "green" | "red";
@@ -9,13 +10,19 @@ export type Fault = "" | "technical" | "quality" | "missing";
 export type PipelineNode = {
   id: string;
   label: string;
-  kind: "source" | "process" | "circle" | "dataset";
+  kind: BlockKind;
   status: Status;
+  /** The block has an inside made of blocks and contracts. */
+  inside?: boolean;
   enabled?: boolean;
+  /** At an actionable: how many applications wait for the owner here. */
+  waiting?: number;
 };
 
 export type PipelineContract = {
   id: string;
+  /** The short name shown at the chip (C1). */
+  code: string;
   label: string;
   sender: string;
   receiver: string;
@@ -68,6 +75,12 @@ export type ContractState = {
   read: Check;
   fields: Record<string, unknown>;
   missing: string[];
+  /** Every criterion of the contract with what was found in this version. */
+  criteria: CriterionState[];
+  /** False for a version from before criteria were stored: they were worked out just now. */
+  criteriaStored: boolean;
+  /** The definition file that applied when this version was written. */
+  definition: DocRef | null;
   deadline: string | null;
   note: string;
   error: string;
@@ -75,8 +88,6 @@ export type ContractState = {
   step: number | null;
   at: string;
 };
-
-export type FieldSpec = { key: string; label: string; required: boolean; reference: boolean };
 
 export type Repair = {
   id: number;
@@ -95,7 +106,7 @@ export type Transition = { at: string; status: Status; reason: string; note: str
 
 export type ContractView = {
   subject: Subject;
-  type: { id: string; label: string; sender: string; receiver: string; deadlineMinutes: number | null; fields: FieldSpec[] };
+  type: ContractDef;
   state: ContractState;
   history: Transition[];
   repairs: Repair[];
@@ -195,7 +206,8 @@ export type RunView = {
   /** The agents of this run clockwise, and who sits in the middle. */
   ring: AgentId[];
   center: CenterId[];
-  contracts: Partial<Record<StepAgent, ContractState>>;
+  /** The contracts inside the circle by their id, and the two of the chain around it (C2, C3). */
+  contracts: Partial<Record<string, ContractState>>;
   working: Step | null;
   tokens: number;
   decisions: { step: number; at: string; decision: string; start?: AgentId; keep?: AgentId[] }[];

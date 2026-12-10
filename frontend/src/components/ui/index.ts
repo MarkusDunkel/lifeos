@@ -8,3 +8,4 @@ export type { Tone } from "./Feedback";
 export { Card, cardClass, Page, pageClass, PageHeader, SectionTitle, Stat } from "./Layout";
 export { Dialog, Drawer, KEEP_DRAWER, PromptDialog } from "./Overlay";
 export type { PromptField } from "./Overlay";
+export { Hover } from "./Popover";

@@ -14,20 +14,13 @@ import type { Tone } from "../../components/ui";
 import { formatAgo } from "../../lib/time";
 import { runQuery, runsQuery } from "./api";
 import type { AgentId, RunSummary, RunView, Status, StepAgent } from "./api";
-import {
-  AGENT_LABEL,
-  agentLabel,
-  CENTER,
-  circleAt,
-  MIDDLE,
-  middlePosition,
-  position,
-  RING,
-  shownStep,
-  stepLabel,
-} from "./circle";
+import { Block } from "./Block";
+import { AGENT_LABEL, agentLabel, circleAt, layout, MIDDLE, RING, shownStep, stepLabel } from "./circle";
 import type { Picture } from "./circle";
-import { ContractDetails } from "./ContractPanel";
+import { ContractChip } from "./ContractChip";
+import { blockDef, definitionsQuery } from "./definitions";
+import { RingGraph } from "./Graph";
+import { BlockPanel, ContractDetails } from "./Panel";
 import type { RoomSearch } from "./RoomPage";
 import { STATUS_STYLE } from "./status";
 
@@ -59,8 +52,23 @@ export function CircleModal({
 }) {
   const close = () => onSearch({});
   const pick = (run: number) => onSearch({ process: CIRCLE, run });
+  const def = blockDef(useQuery(definitionsQuery).data, CIRCLE);
   return (
-    <Dialog title="Application circle" full onClose={close}>
+    <Dialog title={def?.label ?? "Application circle"} full onClose={close}>
+      {def?.summary && (
+        <p className="-mt-2 text-sm text-slate-500">
+          {def.summary}{" "}
+          {search.run && (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => onSearch({ process: CIRCLE, run: search.run, step: search.step, block: CIRCLE })}
+            >
+              About this block
+            </button>
+          )}
+        </p>
+      )}
       {search.run ? (
         <RunWindow
           number={search.run}
@@ -108,6 +116,7 @@ function RunWindow({
       run: number,
       step: search.step,
       contract: search.contract,
+      block: search.block,
       ...next,
     });
   const outcome = outcomeOf(view.run);
@@ -153,14 +162,15 @@ function RunWindow({
             <CirclePicture
               view={view}
               at={at}
-              selected={search.contract}
-              onSelect={(contract) => go({ contract })}
+              search={search}
+              onContract={(contract) => go({ contract, block: undefined })}
+              onBlock={(block) => go({ block, contract: undefined })}
             />
             <Timeline
               view={view}
               at={at}
               following={following}
-              onStep={(step, contract) => go({ step, contract })}
+              onStep={(step, contract) => go({ step, contract, block: undefined })}
               onLive={() => go({ step: undefined })}
             />
           </div>
@@ -172,6 +182,14 @@ function RunWindow({
                 run={number}
                 step={following ? undefined : at}
                 onBack={() => go({ contract: undefined })}
+                backLabel="The whole run"
+              />
+            ) : search.block ? (
+              <BlockPanel
+                block={search.block}
+                states={view.contracts}
+                onContract={(contract) => go({ contract, block: undefined })}
+                onBack={() => go({ block: undefined })}
                 backLabel="The whole run"
               />
             ) : (
@@ -186,349 +204,78 @@ function RunWindow({
 
 // -- the picture ---------------------------------------------------------------------------------
 
-const NODE = 38;
-
-/** A line from one point towards another, shortened so it ends at the rim of the nodes. */
-function between(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-  gapA = NODE + 4,
-  gapB = NODE + 10,
-) {
-  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const ux = (b.x - a.x) / length;
-  const uy = (b.y - a.y) / length;
-  return {
-    x1: a.x + ux * gapA,
-    y1: a.y + uy * gapA,
-    x2: b.x - ux * gapB,
-    y2: b.y - uy * gapB,
-  };
-}
-
+/**
+ * The inside of the circle, drawn like the chain: its agents are blocks, and between two
+ * blocks lies one contract. The contracts of the chain lead in and out.
+ */
 function CirclePicture({
   view,
   at,
-  selected,
-  onSelect,
+  search,
+  onContract,
+  onBlock,
 }: {
   view: RunView;
   at: number;
-  selected: string | undefined;
-  onSelect: (contract: StepAgent) => void;
+  search: RoomSearch;
+  onContract: (contract: string) => void;
+  onBlock: (block: string) => void;
 }) {
+  const defs = useQuery(definitionsQuery).data;
   const ring = view.ring?.length ? view.ring : RING;
   const middle = view.center?.length ? view.center : MIDDLE;
   const picture: Picture = circleAt(view.steps, at, ring);
-  const working =
-    view.working && view.working.step <= at ? view.working.agent : null;
-  const status = (agent: StepAgent): Status =>
-    view.contracts[agent]?.status ?? "grey";
-  const entry = picture.entry ?? ring[0];
-  const entryAt = position(entry, ring);
-  const exitAt = position(ring[ring.length - 1], ring);
-  const exitY = Math.min(exitAt.y + 62, 410);
-  // the last agent on the right hands the work over on the right, past the middle
-  const exitRight = exitAt.x > CENTER.x + 40;
-  const done =
-    !view.live && at === view.lastStep && view.run.outcome !== "error";
-  const last = picture.lastSpoke;
-  // the work goes to the first node of the middle (the reader) and comes back from the manager
-  const small = middle.length > 1;
-  const middleRadius = small ? 34 : 46;
-  const inAt = middlePosition(middle[0], middle);
-  const outAt = middlePosition("manager", middle);
-  return (
-    <svg
-      viewBox="0 0 600 420"
-      className="w-full rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40"
-      role="img"
-      aria-label="The application circle"
-    >
-      <defs>
-        <marker
-          id="room-arrow"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto-start-reverse"
-        >
-          <path d="M0 0 10 5 0 10z" className="fill-slate-500" />
-        </marker>
-        <marker
-          id="room-arrow-on"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto-start-reverse"
-        >
-          <path d="M0 0 10 5 0 10z" className="fill-accent-600" />
-        </marker>
-      </defs>
-      <circle
-        cx={CENTER.x}
-        cy={CENTER.y}
-        r={140}
-        className="fill-none stroke-slate-200 dark:stroke-slate-800"
-        strokeDasharray="3 6"
-      />
-
-      {/* in: the ticket in Active; out: the ticket in In Review */}
-      <text x={18} y={entryAt.y - 46} className="fill-slate-500 text-[13px]">
-        Active
-      </text>
-      <line
-        x1={22}
-        y1={entryAt.y - 38}
-        x2={entryAt.x - NODE - 10}
-        y2={entryAt.y - 8}
-        markerEnd="url(#room-arrow)"
-        className={
-          picture.entry
-            ? "stroke-slate-500"
-            : "stroke-slate-300 dark:stroke-slate-700"
-        }
-        strokeWidth={1.5}
-      />
-      <text
-        x={exitRight ? 582 : 18}
-        y={exitY}
-        textAnchor={exitRight ? "end" : "start"}
-        className={`text-[13px] ${done ? "fill-slate-600 dark:fill-slate-300" : "fill-slate-400"}`}
-      >
-        In Review
-      </text>
-      {done &&
-        (exitRight ? (
-          <line
-            x1={exitAt.x + NODE + 4}
-            y1={exitAt.y + 10}
-            x2={538}
-            y2={exitY - 16}
-            markerEnd="url(#room-arrow)"
-            className="stroke-slate-500"
-            strokeWidth={1.5}
-          />
-        ) : (
-          <line
-            x1={exitAt.x - NODE - 4}
-            y1={exitAt.y + 10}
-            x2={62}
-            y2={exitY - 16}
-            markerEnd="url(#room-arrow)"
-            className="stroke-slate-500"
-            strokeWidth={1.5}
-          />
-        ))}
-
-      {/* arrows between neighbours appear once the work has passed them */}
-      {picture.arcs.map((arc) => {
-        const [from, to] = arc.split(">") as [AgentId, AgentId];
-        const line = between(position(from, ring), position(to, ring));
-        return (
-          <line
-            key={arc}
-            {...line}
-            markerEnd="url(#room-arrow)"
-            className="stroke-slate-500"
-            strokeWidth={1.75}
-          />
-        );
-      })}
-
-      {/* spokes to and from the manager; the one used last stands out */}
-      {dedupe(picture).map((spoke) => {
-        const on =
-          last !== null &&
-          last.agent === spoke.agent &&
-          last.direction === spoke.direction;
-        const agentAt = position(spoke.agent, ring);
-        const line =
-          spoke.direction === "to-manager"
-            ? between(agentAt, inAt, NODE + 4, middleRadius + 10)
-            : between(outAt, agentAt, middleRadius + 4, NODE + 10);
-        return (
-          <line
-            key={`${spoke.agent}-${spoke.direction}`}
-            {...line}
-            markerEnd={on ? "url(#room-arrow-on)" : "url(#room-arrow)"}
-            className={on ? "stroke-accent-600" : "stroke-slate-400"}
-            strokeWidth={on ? 3 : 1.25}
-            strokeDasharray={on ? undefined : "4 4"}
-          />
-        );
-      })}
-
-      {ring.map((agent) => (
-        <Node
-          key={agent}
-          at={position(agent, ring)}
-          label={AGENT_LABEL[agent]}
-          status={status(agent)}
-          count={picture.counts[agent] ?? 0}
-          working={working === agent}
-          selected={selected === agent}
-          sub={
-            working === agent
-              ? `step ${view.working?.step}`
-              : (view.contracts[agent]?.note ?? "")
-          }
-          onClick={() => onSelect(agent)}
-        />
-      ))}
-      {/* the middle: the reader hands its judgement to the manager */}
-      {small && picture.read > 0 && (
-        <line
-          {...between(inAt, outAt, middleRadius + 2, middleRadius + 6)}
-          markerEnd="url(#room-arrow)"
-          className="stroke-slate-500"
-          strokeWidth={1.5}
-        />
-      )}
-      {middle.map((who) => (
-        <Node
-          key={who}
-          at={middlePosition(who, middle)}
-          radius={middleRadius}
-          label={agentLabel(who, ring)}
-          status={status(who)}
-          count={who === "manager" ? picture.judged : picture.read}
-          working={working === who}
-          selected={selected === who}
-          sub={working === who ? `step ${view.working?.step}` : ""}
-          onClick={() => onSelect(who)}
-        />
-      ))}
-      {working && (
-        <text
-          x={588}
-          y={404}
-          textAnchor="end"
-          className="fill-sky-600 text-[12px]"
-        >
-          {agentLabel(working, ring)} is working ·{" "}
-          {view.tokens.toLocaleString("en")} tokens so far
-        </text>
-      )}
-    </svg>
+  const working = view.working && view.working.step <= at ? view.working.agent : null;
+  const status = (contract: string): Status => view.contracts[contract]?.status ?? "grey";
+  const contracts = defs?.contracts ?? [];
+  const drawn = layout(
+    ring,
+    middle,
+    contracts.filter((c) => c.parent === CIRCLE),
+    { process: CIRCLE, chain: contracts.filter((c) => !c.parent) },
   );
-}
-
-/** Each spoke once per direction, the last one at the end so it is drawn on top. */
-function dedupe(picture: Picture) {
-  const seen = new Map<string, Picture["spokes"][number]>();
-  for (const spoke of picture.spokes) {
-    const key = `${spoke.agent}-${spoke.direction}`;
-    seen.delete(key);
-    seen.set(key, spoke);
-  }
-  return [...seen.values()];
-}
-
-function Node({
-  at,
-  radius = NODE,
-  label,
-  status,
-  count,
-  working,
-  selected,
-  sub,
-  onClick,
-}: {
-  at: { x: number; y: number };
-  radius?: number;
-  label: string;
-  status: Status;
-  count: number;
-  working: boolean;
-  selected: boolean;
-  sub: string;
-  onClick: () => void;
-}) {
-  const style = STATUS_STYLE[working ? "running" : status];
+  const count = (id: string): number | undefined =>
+    id === "manager" ? picture.judged : id === "reader" ? picture.read : picture.counts[id as AgentId];
   return (
-    <g
-      onClick={onClick}
-      className="cursor-pointer"
-      role="button"
-      aria-label={`${label}: ${style.label}`}
-    >
-      {working && (
-        <circle
-          cx={at.x}
-          cy={at.y}
-          r={radius + 8}
-          fill="none"
-          stroke={style.stroke}
-          strokeWidth={3}
-          opacity={0.5}
-        >
-          <animate
-            attributeName="r"
-            values={`${radius + 4};${radius + 14};${radius + 4}`}
-            dur="1.6s"
-            repeatCount="indefinite"
+    <RingGraph
+      label="The application circle"
+      places={drawn.at}
+      edges={drawn.edges}
+      status={(edge) => status(edge.contract)}
+      block={(id) => {
+        const outside = id === drawn.entry || id === drawn.exit;
+        return (
+          <Block
+            id={id}
+            label={outside ? undefined : agentLabel(id as StepAgent, ring)}
+            compact
+            status={outside ? "grey" : status(id)}
+            count={outside ? undefined : count(id)}
+            working={working === id}
+            selected={search.block === id}
+            note={working === id ? `step ${view.working?.step}` : outside ? undefined : view.contracts[id]?.note || undefined}
+            onOpen={() => onBlock(id)}
           />
-          <animate
-            attributeName="opacity"
-            values="0.6;0.1;0.6"
-            dur="1.6s"
-            repeatCount="indefinite"
-          />
-        </circle>
+        );
+      }}
+      chip={(edge) => (
+        <ContractChip
+          id={edge.contract}
+          label={agentLabel(edge.contract as StepAgent, ring)}
+          status={status(edge.contract)}
+          compact
+          selected={search.contract === edge.contract}
+          onOpen={() => onContract(edge.contract)}
+        />
       )}
-      <circle
-        cx={at.x}
-        cy={at.y}
-        r={radius}
-        stroke={style.stroke}
-        strokeWidth={selected ? 4 : 2.5}
-        className="fill-white dark:fill-slate-900"
-      />
-      <text
-        x={at.x}
-        y={at.y + 1}
-        textAnchor="middle"
-        dominantBaseline="middle"
-        className="fill-slate-800 text-[13px] font-medium dark:fill-slate-100"
-      >
-        {label}
-      </text>
-      {sub && (
-        <text
-          x={at.x}
-          y={at.y + radius + 15}
-          textAnchor="middle"
-          className="fill-slate-500 text-[11px]"
-        >
-          {sub.length > 34 ? `${sub.slice(0, 33)}…` : sub}
-        </text>
-      )}
-      {count > 0 && (
-        <g>
-          <circle
-            cx={at.x + radius * 0.72}
-            cy={at.y - radius * 0.72}
-            r={11}
-            fill={style.stroke}
-          />
-          <text
-            x={at.x + radius * 0.72}
-            y={at.y - radius * 0.72 + 1}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            className="fill-white text-[11px] font-semibold"
-          >
-            {count}
-          </text>
-        </g>
-      )}
-    </g>
+      footer={
+        working ? (
+          <>
+            {agentLabel(working, ring)} is working · {view.tokens.toLocaleString("en")} tokens so far
+          </>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -621,8 +368,8 @@ function RunSummaryPanel({ view }: { view: RunView }) {
   return (
     <div className="space-y-4 text-sm">
       <p className="text-slate-500">
-        Click a node of the circle to see its contract; click a step to see the
-        run as it was then.
+        Click a block to read what it does and its prompt, a contract to see
+        how it stands, a step to see the run as it was then.
       </p>
       {view.working && (
         <Notice tone="accent">

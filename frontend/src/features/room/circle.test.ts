@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AgentId, CenterId, Step, StepAgent } from "./api";
 import {
   agentLabel,
+  BLOCK,
+  CANVAS,
   CENTER,
   circleAt,
+  innerLinks,
+  layout,
   middlePosition,
   position,
   RADIUS,
@@ -210,5 +214,81 @@ describe("the picture", () => {
     expect(shownStep(undefined, 6)).toBe(6);
     expect(shownStep(3, 6)).toBe(3);
     expect(shownStep(12, 6)).toBe(6);
+  });
+});
+
+describe("the inside as blocks and contracts", () => {
+  // the contracts as the vault defines them: inside the circle, and the chain around it
+  const INNER = [
+    { id: "research", sender: "research", receiver: "writer" },
+    { id: "writer", sender: "writer", receiver: "manager" },
+    { id: "manager", sender: "manager", receiver: "writer" },
+  ];
+  const AROUND = {
+    process: "applications-circle",
+    chain: [
+      { id: "C1", sender: "start", receiver: "start-writing" },
+      { id: "C2", sender: "start-writing", receiver: "applications-circle" },
+      { id: "C3", sender: "applications-circle", receiver: "review-and-send" },
+    ],
+  };
+  const NOW_RING: AgentId[] = ["research", "writer"];
+  const NOW_MIDDLE: CenterId[] = ["manager"];
+
+  it("draws one edge per contract, with the chain leading in and out", () => {
+    const drawn = layout(NOW_RING, NOW_MIDDLE, INNER, AROUND);
+    expect(drawn.edges.map((e) => `${e.contract}:${e.from}>${e.to}`)).toEqual([
+      "C2:start-writing>research",
+      "research:research>writer",
+      "writer:writer>manager",
+      "manager:manager>writer",
+      "C3:manager>review-and-send",
+    ]);
+    expect(drawn.entry).toBe("start-writing");
+    expect(drawn.exit).toBe("review-and-send");
+    expect(Object.keys(drawn.at).sort()).toEqual(["manager", "research", "review-and-send", "start-writing", "writer"]);
+  });
+
+  it("keeps everything on the canvas and the chips apart", () => {
+    const drawn = layout(NOW_RING, NOW_MIDDLE, INNER, AROUND);
+    for (const p of [...Object.values(drawn.at), ...drawn.edges.map((e) => e.chip)]) {
+      expect(p.x).toBeGreaterThan(BLOCK.w / 2);
+      expect(p.x).toBeLessThan(CANVAS.width - BLOCK.w / 2);
+      expect(p.y).toBeGreaterThan(BLOCK.h / 2);
+      expect(p.y).toBeLessThan(CANVAS.height - BLOCK.h / 2);
+    }
+    const chips = drawn.edges.map((e) => e.chip);
+    chips.forEach((a, i) =>
+      chips.slice(i + 1).forEach((b) => {
+        expect(Math.abs(a.x - b.x) > 54 || Math.abs(a.y - b.y) > 30).toBe(true);
+      }),
+    );
+  });
+
+  it("runs the way to the reviewer and the way back side by side", () => {
+    const drawn = layout(NOW_RING, NOW_MIDDLE, INNER, AROUND);
+    const there = drawn.edges.find((e) => e.contract === "writer");
+    const back = drawn.edges.find((e) => e.contract === "manager");
+    expect(there && back).toBeTruthy();
+    expect(Math.hypot((there?.chip.x ?? 0) - (back?.chip.x ?? 0), (there?.chip.y ?? 0) - (back?.chip.y ?? 0))).toBeCloseTo(60);
+    // a single contract between two blocks lies on the straight line between them
+    const notes = drawn.edges.find((e) => e.contract === "research");
+    expect(notes?.chip.y).toBeCloseTo(drawn.at.research.y);
+  });
+
+  it("draws an earlier circle by its order when the vault does not define it", () => {
+    const links = innerLinks(R43, R43_MIDDLE, INNER);
+    expect(links.map((l) => `${l.sender}>${l.receiver}`)).toEqual([
+      "research>writer",
+      "writer>editor",
+      "editor>reader",
+      "reader>manager",
+      "manager>editor",
+    ]);
+    const four: AgentId[] = ["research", "strategy", "cv", "letter"];
+    const drawn = layout(four, ["manager"], INNER, AROUND);
+    expect(drawn.edges).toHaveLength(7);
+    expect(drawn.edges[0].to).toBe("research");
+    expect(drawn.edges[6].from).toBe("manager");
   });
 });

@@ -10,12 +10,13 @@ const count = (value: unknown, least: number) => {
 };
 
 /**
- * Everything that is open has an address: ``?contract=C1`` (the list), ``&ticket=7`` (one
- * contract), ``?process=applications-circle&run=7`` (a run of the circle, ``&step=`` a moment in it).
+ * Everything that is open has an address: ``?block=start`` (a block), ``?contract=C1`` (the
+ * list), ``&ticket=7`` (one contract), ``?process=applications-circle&run=7`` (a run of the circle, ``&step=`` a moment in it).
  */
 export const Route = createFileRoute("/_app/control-room")({
   validateSearch: (search: Record<string, unknown>): RoomSearch => ({
     process: text(search.process),
+    block: text(search.block),
     contract: text(search.contract),
     ticket: count(search.ticket, 1),
     run: count(search.run, 1),
