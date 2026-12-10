@@ -769,3 +769,101 @@ def test_a_request_to_rewrite_the_letter_is_part_of_the_rules(gh, vault) -> None
     assert "asks to rewrite a document" in letter_system and "written anew" in letter_system
     assert "unless a comment asks to rewrite the letter" in letter_prompt
     assert "asks to rewrite a document" in llm.calls[3][1]  # the reviewer knows it too
+
+
+def _review_package(gh, vault):
+    from lifeos.modules.reviews.service import ReviewService
+
+    mirrored(gh, vault)
+    gh.ticket(4, "Beispiel AG – Data Engineer", Status="Active")
+    run(gh, vault, FakeLlm([output(), review()]))
+    return ReviewService(vault, generators={}, github=lambda: gh)
+
+
+def test_the_owner_edits_a_text_on_the_review_page(gh, vault) -> None:
+    from lifeos.modules.workspaces.rounds import FeedbackError
+
+    service = _review_package(gh, vault)
+    folder = vault.resolve(FOLDER)
+    cv = service.package(FOLDER)["documents"][1]
+    bullet = next(b for b in cv["blocks"] if (b["field"] or "").endswith("bullets[0].text"))
+    locked = [b for b in cv["blocks"] if b["locked"]]
+    assert bullet["text"] and locked and all(b["field"] is None for b in locked)
+    assert cv["content"].split("\n")[bullet["start"] - 1] == f"- {bullet['text']}"
+
+    # a comment first: the edit must not make its round stale
+    rid = service.start(FOLDER, 1)["round"]
+    service.add_item(FOLDER, 1, rid, start_line=1, end_line=1, scope="blocks", feedback="Kürzer.")
+    result = service.edit(FOLDER, 1, bullet["field"], "  Neu\nformuliert. ", note="aktiver",
+                          base=cv["input_sha256"])  # fmt: skip
+    assert result["changed"] and result["round"]["round"] == rid and result["round"]["editable"]
+    edit = result["round"]["items"][1]
+    assert (edit["scope"], edit["quote"], edit["after"]) == ("edit", bullet["text"],
+                                                             "Neu formuliert.")  # fmt: skip
+    assert edit["field"] == bullet["field"] and edit["feedback"] == "aktiver"
+    after = service.package(FOLDER)["documents"][1]
+    assert "- Neu formuliert." in after["content"] and after["rounds"][0]["editable"]
+    assert after["input_sha256"] != cv["input_sha256"]
+    assert "Neu formuliert." in (folder / "draft.json").read_text(encoding="utf-8")
+    assert service.package(FOLDER)["documents"][0]["rounds"] == []  # the letter is untouched
+    service.update_item(FOLDER, 1, rid, "F1", "Viel kürzer.")  # the comment still works
+
+    # a second edit of the same text is the same item; the stale base is refused
+    with pytest.raises(FeedbackError, match="changed meanwhile"):
+        service.edit(FOLDER, 1, bullet["field"], "Anders.", base=cv["input_sha256"])
+    again = service.edit(FOLDER, 1, bullet["field"], "Noch besser.")["round"]
+    assert [i["id"] for i in again["items"]] == ["F1", "F2"]
+    assert (
+        again["items"][1]["quote"] == bullet["text"] and again["items"][1]["feedback"] == "aktiver"
+    )
+    # deleting the item takes the edit back
+    undone = service.delete_item(FOLDER, 1, rid, "F2")
+    assert [i["id"] for i in undone["items"]] == ["F1"]
+    assert service.package(FOLDER)["documents"][1]["content"] == cv["content"]
+
+    with pytest.raises(FeedbackError, match="cannot be edited"):
+        service.edit(FOLDER, 1, "cv.positions[0].id", "x")
+    with pytest.raises(FeedbackError, match="cannot be edited"):
+        service.edit(FOLDER, 1, "letter.subject", "x")  # a text of the other document
+
+
+def test_an_edit_reaches_the_writer_and_the_examples(gh, vault) -> None:
+    from types import SimpleNamespace
+
+    from lifeos.modules.applications.profile import EXAMPLES_DIR, FIRST_DRAFT_LETTER
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.applications.writer import review_items
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.reviews import handoff
+    from lifeos.modules.workspaces.feedback import parse
+
+    service = _review_package(gh, vault)
+    folder = vault.resolve(FOLDER)
+    (folder / FIRST_DRAFT_LETTER).write_text("# Erster Brief\n", encoding="utf-8")
+    letter = service.package(FOLDER)["documents"][0]
+    block = next(b for b in letter["blocks"] if b["field"] == "letter.paragraphs[0]")
+    rid = service.edit(FOLDER, 0, block["field"], "Ich bewerbe mich.", note="direkter")["round"][
+        "round"
+    ]
+    source = f"{FOLDER}/{letter['source'].rsplit('/', 1)[-1]}"
+    stored = parse(service.feedback.round_file(source, rid).read_text(encoding="utf-8"))
+    item = stored.items[0]
+    assert (item.scope, item.field, item.after) == ("edit", block["field"], "Ich bewerbe mich.")
+    assert item.quote == block["text"] and item.feedback == "direkter"
+
+    prompt = review_items([handoff.SentRound("Anschreiben", source, stored)], first=1)[0].prompt()
+    assert "CHANGED this text directly" in prompt and "Ich bewerbe mich." in prompt
+    assert block["text"] in prompt and "direkter" in prompt
+    summary = handoff.summary(comments.Texts(), [handoff.SentRound("Anschreiben", source, stored)],
+                              None)  # fmt: skip
+    assert "✏️" in summary and "⇒ “Ich bewerbe mich.”" in summary and "→ direkter" in summary
+
+    # never sent as feedback: moving the ticket to Sent still keeps the edit as a lesson
+    apps = Applications(vault, JobStore(vault), None, None, None,
+                        committer=lambda paths, msg: None)  # fmt: skip
+    apps.sent(SimpleNamespace(number=1))
+    example = vault.resolve(f"{EXAMPLES_DIR}/{folder.name}.md").read_text(encoding="utf-8")
+    assert "the owner rewrote it as: “Ich bewerbe mich.” (reason: direkter)" in example
+    assert service.package(FOLDER)["documents"][0]["blocks"] == []  # frozen: no more edits
+    with pytest.raises(Exception, match="was sent"):
+        service.edit(FOLDER, 0, block["field"], "Zu spät.")

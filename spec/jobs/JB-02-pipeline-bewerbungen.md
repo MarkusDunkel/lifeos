@@ -27,7 +27,7 @@ Pipeline: Inserate → (C1) Bewerbung starten → (C2) Bewerbungs-Kreis → (C3)
   Beginn des Kreises. C4 30 Minuten ab Ticket in *Sent*.
 - Der Kreis erzeugt Lebenslauf und Anschreiben als PDF am Ende jedes Laufs und legt sie beim Lauf ab
   (außerhalb des Vaults, wie die eingefrorenen PDFs). C3 prüft, dass sie vorliegen, und verweist darauf.
-  Die Review-Seite bleibt, wie sie ist.
+  Die Review-Seite ändert sich dadurch nicht (PG-02).
 - Ein rot beendeter Kreis geht trotzdem nach *In Review*, mit Kommentar am Ticket; C3 ist dann rot (JB-04).
 - In der Pipeline erscheinen C1 bis C4 als Sammelansicht über alle laufenden Bewerbungen (FN-01.01).
 - C1 und C4 gelten unabhängig vom Schalter des Kreises (JB-03); „Bewerbung starten“ und „Absenden/Archiv“

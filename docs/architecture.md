@@ -405,7 +405,11 @@ exceptions by the state of the job) and changeable on the review page until it i
 select master entries and bullets by id and titles from the allowed variants; companies and
 periods always come from the master. `check: true` marks master points still to be confirmed,
 `origin` where a fact came from. Technical skills can be grouped (`skills.groups`, one line
-per group in the PDF). The cover letter must fit one page, the CV two.
+per group in the PDF). The cover letter must fit one page, the CV two. On the review page the owner
+can reword the free texts of a draft in place (`PUT /api/reviews/edit`): the change goes into
+`draft.json`, the Markdown beside it is written again, and the open feedback round keeps it as an
+`edit` item (before, after, reason) that the writer reads as binding wording and that ends up in
+the examples; the PDF is made again when the owner asks for it.
 
 **Sent.** Moving the ticket to *Sent* freezes what went out. The vault holds text only, so the
 PDFs go to the **file store** (`core/files.py`, a folder beside the vault that is not a git

@@ -65,6 +65,13 @@ def application_generators() -> dict[str, Generator]:
     return {"application-letter": make("letter"), "application-cv": make("cv")}
 
 
+def application_editors() -> dict[str, Any]:
+    """Who can change the text behind a generated view, by generator (``DraftEditor``)."""
+    from lifeos.modules.applications.review import DraftEditor
+
+    return {"application-letter": DraftEditor("letter"), "application-cv": DraftEditor("cv")}
+
+
 def default_generators() -> dict[str, Generator]:
     from lifeos.modules.sheets.render import sheet_generators
 
@@ -85,6 +92,7 @@ class ReviewService:
         committer: Committer | None = None,
         public_url: str = "",
         files: FileStore | None = None,
+        editors: dict[str, Any] | None = None,
     ) -> None:
         self.vault = vault
         self.github = github  # a GitHub client factory; None without a token
@@ -93,8 +101,10 @@ class ReviewService:
         self.feedback = rounds or FeedbackRounds(vault)
         self.generators = generators if generators is not None else default_generators()
         self.files = files
+        self.editors = editors if editors is not None else application_editors()
         self._cache: OrderedDict[tuple[str, str], bytes] = OrderedDict()
         self._lock = threading.Lock()
+        self._edit_lock = threading.Lock()
 
     # -- packages ---------------------------------------------------------------------
 
@@ -154,6 +164,10 @@ class ReviewService:
             content = source.read_text(encoding="utf-8", errors="replace") if exists else ""
             sha = sha256_of(source) if exists else ""
             rel = package.rel(d.source)
+            blocks: list[dict[str, Any]] = []
+            if exists and not package.frozen:
+                blocks = self._blocks(d, folder, content)
+            made_from = self._inside(folder, d.view.input) if d.view.input else None
             documents.append({
                 "index": i,
                 "label": d.label,
@@ -162,10 +176,111 @@ class ReviewService:
                 "content": content,
                 "sha256": sha,
                 "view": d.view.type,
+                "blocks": blocks,  # the texts that can be edited here, by source lines
+                # what a generated view is made from: the page offers a fresh view when it changes
+                "input_sha256": sha256_of(made_from)
+                if made_from is not None and made_from.is_file() else "",
                 "rounds": [r.__dict__ for r in self.feedback.rounds(rel, sha)] if exists else [],
             })  # fmt: skip
         return {"path": package.path, "title": package.title, "ticket": package.ticket,
                 "frozen": package.frozen, "documents": documents}  # fmt: skip
+
+    # -- editing the text behind a generated view ---------------------------------------------
+
+    def _editor(self, d: Document, folder: Path) -> tuple[Any, Path] | None:
+        if d.view.type != "pdf-generated" or d.view.input is None:
+            return None
+        editor = self.editors.get(d.view.generator or "")
+        source = self._inside(folder, d.view.input)
+        return (editor, source) if editor is not None and source.is_file() else None
+
+    def _blocks(self, d: Document, folder: Path, content: str) -> list[dict[str, Any]]:
+        """The editable blocks of a document.
+
+        None when the document on disk is not what its input says now (e.g. the master CV
+        changed since the agent wrote it): the lines would point at the wrong text.
+        """
+        found = self._editor(d, folder)
+        if found is None:
+            return []
+        editor, source = found
+        try:
+            found_text: tuple[str, list[dict[str, Any]]] = editor.document(self.vault, source)
+            text, blocks = found_text
+        except Exception:  # an unreadable draft or master: the page still shows the text
+            return []
+        if text != content.replace("\r\n", "\n"):
+            return []
+        return blocks
+
+    def edit(self, path: str, doc: int, field: str, text: str, *, note: str | None = None,
+             base: str | None = None, exact: bool = False) -> dict[str, Any]:  # fmt: skip
+        """Change one text of a document's input and record the change as feedback.
+
+        The input (``draft.json``) gets the new text and the documents made from it are
+        written again; the open feedback draft of the document follows and keeps the edit
+        as an item (see :meth:`FeedbackRounds.record_edit`). ``base`` is the SHA-256 of the
+        input the page showed; a different one means it changed meanwhile.
+        """
+        from lifeos.modules.applications.review import EditError
+
+        package, d, folder = self._document(path, doc)
+        if package.frozen:
+            raise FeedbackError("this package was sent and can no longer change")
+        found = self._editor(d, folder)
+        if found is None:
+            raise FeedbackError("the text of this document cannot be edited here", 400)
+        editor, source = found
+        if not exact:  # one text, one line (an undo restores the old text as it was)
+            text = " ".join(text.split())
+        rel = self._source(path, doc)
+        with self._edit_lock:
+            if base and base != sha256_of(source):
+                raise FeedbackError("the draft changed meanwhile; reload the page")
+            target = self._inside(folder, d.source)
+            try:
+                before_text, blocks = editor.document(self.vault, source)
+                if before_text != target.read_text(encoding="utf-8").replace("\r\n", "\n"):
+                    raise FeedbackError("the text is older than its draft; let the agent "
+                                        "write it again before editing")  # fmt: skip
+                block = next((b for b in blocks if b["field"] == field), None)
+                if block is None:
+                    raise FeedbackError(f"{field} cannot be edited here", 400)
+                if not text:
+                    raise FeedbackError("the new text must not be empty", 400)
+                if text == block["text"]:
+                    return {"changed": False, "round": None}
+                data, new_input = editor.change(source, field, text)
+                # every document made from this input, as it reads afterwards
+                writes: list[tuple[Path, str]] = [(source, new_input)]
+                new_end = block["end"]
+                for other in package.documents:
+                    made = self._editor(other, folder)
+                    if made is None or made[1] != source:
+                        continue
+                    markdown, new_blocks = made[0].document(self.vault, source, data)
+                    file = self._inside(folder, other.source)
+                    if other.source == d.source:
+                        new_end = next(b["end"] for b in new_blocks if b["field"] == field)
+                    old = file.read_text(encoding="utf-8") if file.is_file() else ""
+                    if markdown != old.replace("\r\n", "\n"):
+                        writes.append((file, markdown))
+            except EditError as exc:
+                raise FeedbackError(str(exc), 400) from exc
+
+            def rewrite() -> None:
+                for file, content in writes:
+                    write_atomic(file, content)
+
+            result: dict[str, Any] = self.feedback.record_edit(
+                rel, field=field, before=block["text"], after=text, start_line=block["start"],
+                end_line=block["end"], new_end_line=new_end, rewrite=rewrite, note=note,
+            )  # fmt: skip
+        if self.committer:
+            paths = [self.vault.relative(file) for file, _ in writes]
+            paths.append(self.feedback.feedback_rel(rel, result["round"]))
+            self.committer(paths, f"review: edited {d.label} – {package.title}")
+        return {"changed": True, "round": result}
 
     # -- the rendered view --------------------------------------------------------------
 
@@ -192,11 +307,7 @@ class ReviewService:
         source = self._inside(folder, d.view.input)
         if not source.is_file():
             raise FileNotFoundError(d.view.input)
-        # what the view is made of: its input and the files the generator names (``also``)
-        digest = hashlib.sha256(source.read_bytes())
-        for other in getattr(generator, "also", lambda *_: [])(self.vault, source):
-            digest.update(other.read_bytes() if other.is_file() else b"-")
-        key = (d.view.generator, digest.hexdigest())
+        key = self._view_key(d, folder)
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
@@ -210,6 +321,18 @@ class ReviewService:
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
         return pdf
+
+    def _view_key(self, d: Document, folder: Path) -> tuple[str, str]:
+        """What a generated view is made of: its input and the files the generator names
+        (``also``), as one SHA-256. Empty when it cannot be made."""
+        generator = self.generators.get(d.view.generator or "")
+        source = self._inside(folder, d.view.input or "")
+        if generator is None or not d.view.input or not source.is_file():
+            return (d.view.generator or "", "")
+        digest = hashlib.sha256(source.read_bytes())
+        for other in getattr(generator, "also", lambda *_: [])(self.vault, source):
+            digest.update(other.read_bytes() if other.is_file() else b"-")
+        return (d.view.generator or "", digest.hexdigest())
 
     # -- freezing: the generated views become files ----------------------------------------
 
@@ -279,8 +402,16 @@ class ReviewService:
     def update_item(self, path: str, doc: int, round_id: str, item_id: str, text: str) -> dict:
         return self.feedback.update_item(self._source(path, doc), round_id, item_id, text)
 
-    def delete_item(self, path: str, doc: int, round_id: str, item_id: str) -> dict:
-        return self.feedback.delete_item(self._source(path, doc), round_id, item_id)
+    def delete_item(self, path: str, doc: int, round_id: str, item_id: str) -> dict[str, Any]:
+        """Delete a comment; deleting an edit takes the change back (undo)."""
+        source = self._source(path, doc)
+        current = self.feedback.round(source, round_id)
+        items: list[dict[str, Any]] = current["items"]
+        item = next((i for i in items if i["id"] == item_id), None)
+        if item is not None and item["scope"] == "edit" and current["editable"]:
+            result = self.edit(path, doc, item["field"], item["quote"], exact=True)
+            return result["round"] or self.feedback.round(source, round_id)
+        return self.feedback.delete_item(source, round_id, item_id)
 
     def seal(self, path: str, doc: int, round_id: str) -> dict:
         return self.feedback.seal(self._source(path, doc), round_id)

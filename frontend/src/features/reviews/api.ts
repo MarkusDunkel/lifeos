@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, qs } from "../../lib/api";
 import type { RoundData, RoundInfo } from "../workspaces/api";
+import type { Block } from "../workspaces/review";
 import type { NewItem, RoundsApi } from "../review/ReviewPane";
 
 export type ViewType = "markdown" | "pdf" | "pdf-generated" | "none";
@@ -23,6 +24,8 @@ export type ReviewDocument = {
   content: string;
   sha256: string;
   view: ViewType;
+  blocks: Block[]; // the texts that can be edited here; empty when none can
+  input_sha256: string; // what a generated view is made from ("" for other views)
   rounds: RoundInfo[];
 };
 
@@ -46,7 +49,7 @@ export const packageQuery = (path: string) =>
   });
 
 export const viewUrl = (path: string, doc: number, version: string) =>
-  `/api/reviews/view?${qs({ path, doc: String(doc), v: version.slice(0, 12) })}`;
+  `/api/reviews/view?${qs({ path, doc: String(doc), v: version })}`;
 
 /** A GitHub link for ``owner/repo#12``. */
 export function ticketUrl(ref: string): string | null {
@@ -56,7 +59,8 @@ export function ticketUrl(ref: string): string | null {
 
 const post = <T>(path: string, json: unknown, method = "POST") => api<T>(path, { method, json });
 
-export function roundsApi(path: string, doc: number): RoundsApi {
+/** `base`: the `input_sha256` the page showed, so a draft changed meanwhile is not overwritten. */
+export function roundsApi(path: string, doc: number, base?: string): RoundsApi {
   const ref = { path, doc };
   return {
     invalidate: ["reviews"],
@@ -69,6 +73,8 @@ export function roundsApi(path: string, doc: number): RoundsApi {
     add: (round, item: NewItem) => post<RoundData>("/api/reviews/rounds/items", { ...ref, round, ...item }),
     update: (round, id, feedback) => post<RoundData>("/api/reviews/rounds/items", { ...ref, round, id, feedback }, "PUT"),
     remove: (round, id) => post<RoundData>("/api/reviews/rounds/items/delete", { ...ref, round, id }),
+    edit: (field, text, note) =>
+      post<{ changed: boolean; round: RoundData | null }>("/api/reviews/edit", { ...ref, field, text, note, base }, "PUT"),
     // no `seal`: rounds of a package are sealed together by "Send feedback"
     discard: (round) => post("/api/reviews/rounds/discard", { ...ref, round }),
   };

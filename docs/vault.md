@@ -402,6 +402,15 @@ shows the source with comments on the left and the view on the right.
   `**Source lines:**` the item has `**Region:** page 1 · x 10.0% · y 20.0% · w 50.0% · h 8.0%`
   (rectangle in percent of the page, from the top left), and its selected content is the
   text found in that area (pdf.js text layer; may be empty).
+- **Edits** are items with scope `edit`: the owner changed a text of the document on the
+  review page. The item has `**Edit:** \`<field>\`` (the path of the text in the document's
+  input, e.g. `cv.positions[0].bullets[1].text` in `draft.json`), `### Before` and
+  `### After` instead of the selected content, and the reason under `### Feedback` (may be
+  empty). The change is already in the source: the app writes the input and the Markdown
+  made from it, and moves the draft's `source_sha256` along, so the round stays open.
+  Several edits of one field are one item; an edit back to the first text removes it.
+  Which lines can be edited comes from the document's generator (`DraftEditor` for
+  applications); facts from the master CV cannot.
 - **Send feedback** posts all open comments of a package as one comment on its ticket
   (readable summary plus a hidden `<!-- lifeos-review: {...} -->` marker naming the
   rounds), then seals and commits the rounds. The ticket is not moved.
@@ -413,7 +422,7 @@ shows the source with comments on the left and the view on the right.
   folder of the file store (`view: {type: pdf, store: files, file: applications/…}`); without
   one the PDF lands beside its source. Applications do this when their ticket moves to
   *Sent* and write `sent.yaml` (what went out: facts, the stored PDFs, the version of the
-  project sheet, the certificates); the sent letter is also copied to `Applications/Examples/` and the CV with its
+  project sheet, the certificates); open drafts with edits are sealed then, so the examples show them; the sent letter is also copied to `Applications/Examples/` and the CV with its
   selection to `Applications/Examples/CV/` as models for future applications, and the writer
   never rewrites a frozen application. Until then no PDFs are
   stored: the review page generates them on request.

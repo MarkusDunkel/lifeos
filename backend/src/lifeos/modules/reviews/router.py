@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -43,6 +45,13 @@ class AddItem(RoundRef):
 class UpdateItem(RoundRef):
     id: str
     feedback: str
+
+
+class EditText(DocRef):
+    field: str  # the block's ``field`` from the package
+    text: str
+    note: str | None = None  # why (optional)
+    base: str | None = None  # ``input_sha256`` of the document the page showed
 
 
 class DeleteItem(RoundRef):
@@ -99,6 +108,11 @@ def build_router(service: ReviewService) -> APIRouter:
     @router.post("/rounds/items/delete")
     def delete_item(body: DeleteItem) -> dict:
         return guarded(lambda: service.delete_item(body.path, body.doc, body.round, body.id))
+
+    @router.put("/edit")
+    def edit(body: EditText) -> dict[str, Any]:
+        return guarded(lambda: service.edit(body.path, body.doc, body.field, body.text,
+                                            note=body.note, base=body.base))  # fmt: skip
 
     @router.post("/rounds/seal")
     def seal(body: RoundRef) -> dict:

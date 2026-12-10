@@ -30,7 +30,7 @@ export type ReportDoc = {
   rounds: RoundInfo[];
 };
 
-export type Scope = "blocks" | "rendered-text" | "rendered-region";
+export type Scope = "blocks" | "rendered-text" | "rendered-region" | "edit";
 
 /** An area of the rendered view: page (1-based) and a rectangle in percent of the page. */
 export type Region = { page: number; x: number; y: number; w: number; h: number };
@@ -44,6 +44,10 @@ export type FeedbackItem = {
   feedback: string;
   target: string;
   region?: Region | null; // only for "rendered-region"
+  // "edit": the owner changed the text; `quote` is the text before, `after` the text now,
+  // `feedback` the optional reason
+  field?: string;
+  after?: string;
 };
 
 export type RoundData = {
@@ -57,6 +61,7 @@ export type RoundData = {
   items: FeedbackItem[];
   stale: boolean;
   editable: boolean;
+  outdated?: string[]; // comments on text the owner edited afterwards
 };
 
 export type Sealed = RoundData & { feedbackFile: string; prompt: string };

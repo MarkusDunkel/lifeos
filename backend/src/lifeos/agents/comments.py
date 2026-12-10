@@ -118,6 +118,8 @@ DEFAULT_TEXTS: dict[str, str] = {
     "review_sent_title": "📝 **Feedback from the review** ({count} comment(s))",
     "review_sent_document": "**{label}**",
     "review_sent_item": "- {id} · “{quote}”\n  → {feedback}",
+    # a text the owner changed on the review page: before, after, the reason if given
+    "review_sent_edit": "- {id} · ✏️ “{quote}”\n  ⇒ “{after}”{reason}",
     "review_sent_link": "[Open the review]({url})",
     "review_region": "area on page {page}",  # a comment on an area of the PDF
     # the agent's answer per review comment in its report

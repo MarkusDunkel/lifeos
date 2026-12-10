@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bodyLineOffset } from "../knowledge/links";
 import type { FeedbackItem } from "./api";
-import { itemsAt, merge, rangeLabel, shorten, sourceSlice, splitReportPath } from "./review";
+import { type Block, blockAt, itemsAt, merge, oneLine, rangeLabel, shorten, sourceSlice, splitReportPath } from "./review";
 
 const item = (id: string, start: number, end: number): FeedbackItem => ({
   id,
@@ -41,5 +41,22 @@ describe("helpers", () => {
     expect(shorten("x".repeat(20), 10)).toBe(`${"x".repeat(9)}…`);
     expect(splitReportPath("archive/r.md")).toEqual({ folder: "archive", name: "r.md" });
     expect(splitReportPath("r.md")).toEqual({ folder: null, name: "r.md" });
+  });
+});
+
+describe("blocks", () => {
+  const blocks: Block[] = [
+    { start: 1, end: 1, field: "cv.headline", text: "Data Engineer", locked: null },
+    { start: 7, end: 7, field: null, text: null, locked: "from the master CV" },
+  ];
+
+  it("finds the block that starts at a line", () => {
+    expect(blockAt(blocks, 1)?.field).toBe("cv.headline");
+    expect(blockAt(blocks, 7)?.locked).toBe("from the master CV");
+    expect(blockAt(blocks, 2)).toBeUndefined();
+  });
+
+  it("stores a text as one line", () => {
+    expect(oneLine("  Neu\nformuliert.  ")).toBe("Neu formuliert.");
   });
 });

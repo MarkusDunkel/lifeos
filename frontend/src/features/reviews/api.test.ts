@@ -20,6 +20,8 @@ const doc = (index: number, source: string, rounds: RoundInfo[]): ReviewDocument
   content: "",
   sha256: "",
   view: "markdown",
+  blocks: [],
+  input_sha256: "",
   rounds,
 });
 

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, ExternalLink, FileText, Send, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, FileText, RefreshCw, Send, TriangleAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { treeQuery } from "../knowledge/api";
 import { flattenFiles } from "../knowledge/links";
@@ -138,7 +138,7 @@ export function ReviewPage({ path }: { path: string }) {
   const pending = pendingComments(docs);
   const confirmSend = () => {
     const text =
-      `Send ${plural(pending, "comment")} to ${pkg.data.ticket}?\n\n` +
+      `Send ${plural(pending, "comment")} (your edits included) to ${pkg.data.ticket}?\n\n` +
       "The drafts are sealed and can no longer change. The ticket stays where it is: " +
       "move it back to the agent's column when it should rework the documents.";
     if (window.confirm(text)) send.mutate();
@@ -171,7 +171,7 @@ export function ReviewPage({ path }: { path: string }) {
             onClick={confirmSend}
             disabled={pending === 0 || send.isPending}
             className={`${buttonClass("primary")}`}
-            title={pending === 0 ? "Add comments to the documents first" : "Post all comments to the ticket"}
+            title={pending === 0 ? "Add comments to the documents first" : "Post all comments and edits to the ticket"}
           >
             <Send className="size-4" /> {send.isPending ? "Sending…" : `Send feedback${pending ? ` (${pending})` : ""}`}
           </button>
@@ -223,7 +223,8 @@ export function ReviewPage({ path }: { path: string }) {
 }
 
 function DocumentReview({ path, doc }: { path: string; doc: ReviewDocument }) {
-  const api = useMemo(() => roundsApi(path, doc.index), [path, doc.index]);
+  const api = useMemo(() => roundsApi(path, doc.index, doc.input_sha256 || undefined), [path, doc.index, doc.input_sha256]);
+  const pdf = doc.view === "pdf" || doc.view === "pdf-generated";
   if (!doc.exists) return <p className="p-6 text-slate-500">The file {doc.source} is missing.</p>;
   return (
     <ReviewPane
@@ -233,7 +234,9 @@ function DocumentReview({ path, doc }: { path: string; doc: ReviewDocument }) {
       api={api}
       canReview
       title={<span className="text-xs">{doc.source}</span>}
-      preview={(ctx) => <Preview path={path} doc={doc} ctx={ctx} />}
+      blocks={doc.blocks}
+      previewLabel={pdf ? "PDF" : "View"}
+      preview={doc.view === "none" ? undefined : (ctx) => <Preview path={path} doc={doc} ctx={ctx} />}
     />
   );
 }
@@ -243,6 +246,8 @@ function Preview({ path, doc, ctx }: { path: string; doc: ReviewDocument; ctx: P
   const files = useMemo(() => (tree.data ? flattenFiles(tree.data) : []), [tree.data]);
   // generated views of an application also change with its sender address
   const address = useQuery({ ...applicationAddressQuery(path), enabled: isApplication(path) });
+  // a generated PDF stays as it is while the text is edited; it is made again on request
+  const [shown, setShown] = useState({ input: doc.input_sha256, count: 0 });
   if (doc.view === "none") return null;
   if (doc.view === "markdown") {
     return (
@@ -252,5 +257,29 @@ function Preview({ path, doc, ctx }: { path: string; doc: ReviewDocument; ctx: P
     );
   }
   // PDFs (stored or generated on request), with comments on areas of the pages
-  return <PdfView url={viewUrl(path, doc.index, (address.data?.address ?? "") + doc.sha256)} title={`${doc.label} – view`} {...ctx} />;
+  const version = `${(shown.input || doc.sha256).slice(0, 12)}.${shown.count}.${address.data?.address ?? ""}`;
+  const view = <PdfView url={viewUrl(path, doc.index, version)} title={`${doc.label} – view`} {...ctx} />;
+  if (doc.view !== "pdf-generated") return view;
+  const changed = doc.input_sha256 !== shown.input;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        className={`flex items-center gap-2 border-b px-3 py-1 text-xs ${
+          changed
+            ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            : "border-slate-200 text-slate-400 dark:border-slate-800"
+        }`}
+      >
+        <span className="min-w-0 flex-1 truncate">{changed ? "The text changed since this PDF was made." : "PDF made from the current text."}</span>
+        <button
+          onClick={() => setShown({ input: doc.input_sha256, count: shown.count + 1 })}
+          className={buttonClass(changed ? "primary" : "ghost", "sm")}
+          title="Make the PDF again from the current text"
+        >
+          <RefreshCw className="size-3.5" /> Refresh PDF
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">{view}</div>
+    </div>
+  );
 }

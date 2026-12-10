@@ -49,7 +49,10 @@ export function PdfView({ url, title, items, reviewing, focus, onRegion, onPick 
       .then((d) => {
         if (d && !cancelled) setDoc(d);
       })
-      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
+      .catch(async (e: unknown) => {
+        const why = await serverReason(url); // e.g. "the letter has 2 pages": pdf.js only knows the status
+        if (!cancelled) setError(why ?? (e instanceof Error ? e.message : String(e)));
+      });
     return () => {
       cancelled = true;
       void task?.destroy(); // also frees the document and its worker data
@@ -95,6 +98,18 @@ export function PdfView({ url, title, items, reviewing, focus, onRegion, onPick 
       )}
     </div>
   );
+}
+
+/** What the server says about a view it could not make (the `detail` of its JSON answer). */
+async function serverReason(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, { credentials: "same-origin" });
+    if (res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    const body = (await res.json()) as { detail?: unknown };
+    return typeof body.detail === "string" ? body.detail : null;
+  } catch {
+    return null;
+  }
 }
 
 function PdfError({ message, url }: { message: string; url: string }) {

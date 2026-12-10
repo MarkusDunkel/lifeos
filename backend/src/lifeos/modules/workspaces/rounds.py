@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -55,8 +56,30 @@ class RoundInfo:
     editable: bool  # a draft written by LifeOS that still matches the source
 
 
-def round_payload(r: Round, stale: bool) -> dict:
-    return {**asdict(r), "stale": stale, "editable": r.state == "draft" and not stale}
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def outdated(r: Round) -> list[str]:
+    """Comments on text the owner edited afterwards: their quote is no longer in the source."""
+    edits = [i for i in r.items if i.scope == "edit"]
+    out: list[str] = []
+    for item in r.items:
+        if item.scope == "edit" or item.region is not None:
+            continue
+        quote = _flat(item.quote)
+        for e in edits:
+            touches = item.start_line <= e.end_line and e.start_line <= item.end_line
+            after = _flat(e.after)
+            if touches and quote not in after and after not in quote:
+                out.append(item.id)
+                break
+    return out
+
+
+def round_payload(r: Round, stale: bool) -> dict[str, Any]:
+    return {**asdict(r), "stale": stale, "editable": r.state == "draft" and not stale,
+            "outdated": outdated(r)}  # fmt: skip
 
 
 def sha256_of(path: Path) -> str:
@@ -125,7 +148,7 @@ class FeedbackRounds:
         out.sort(key=lambda i: i.round, reverse=True)
         return out
 
-    def round(self, source: str, round_id: str) -> dict:
+    def round(self, source: str, round_id: str) -> dict[str, Any]:
         path = self._source(source)
         file = self.round_file(source, round_id)
         if not file.is_file():
@@ -223,22 +246,106 @@ class FeedbackRounds:
             return round_payload(r, stale=False)
 
     def update_item(self, source: str, round_id: str, item_id: str, feedback: str) -> dict:
-        _check_text("feedback", feedback)
         with self._lock:
             file, r, _ = self._open_draft(source, round_id)
             item = next((i for i in r.items if i.id == item_id), None)
             if item is None:
                 raise FileNotFoundError(f"feedback {item_id}")
+            if item.scope != "edit" or feedback.strip():  # the reason of an edit is optional
+                _check_text("feedback", feedback)
             item.feedback = feedback.strip("\n")
             write_atomic(file, render(r))
             return round_payload(r, stale=False)
 
-    def delete_item(self, source: str, round_id: str, item_id: str) -> dict:
+    def delete_item(self, source: str, round_id: str, item_id: str) -> dict[str, Any]:
         with self._lock:
             file, r, _ = self._open_draft(source, round_id)
             r.items = [i for i in r.items if i.id != item_id]  # IDs are never reused (next_id)
             write_atomic(file, render(r))
             return round_payload(r, stale=False)
+
+    def record_edit(
+        self,
+        source: str,
+        *,
+        field: str,
+        before: str,
+        after: str,
+        start_line: int,
+        end_line: int,
+        new_end_line: int,
+        rewrite: Callable[[], None],
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """The owner changed ``field`` of ``source`` (lines ``start_line..end_line`` before,
+        ``..new_end_line`` after): let ``rewrite`` change the source and keep the open draft
+        valid, with the change as an ``edit`` item.
+
+        The draft is resumed or started, so no edit bypasses the feedback. It follows the
+        source instead of becoming stale: its SHA-256 moves to the new content and comments
+        below the changed lines move with them. Several edits of one field are one item
+        (from the first text to the last); an edit back to the first text removes it.
+        """
+        _check_text("the new text", after)
+        if note is not None and len(note) > MAX_TEXT:
+            raise FeedbackError(f"the reason is too long (max {MAX_TEXT} characters)", 400)
+        with self._lock:
+            path = self._source(source)
+            sha = sha256_of(path)
+            open_round = next((i for i in self.rounds(source, sha) if i.editable), None)
+            if open_round is not None:
+                file, r, _ = self._open_draft(source, open_round.round)
+            else:
+                now = self._now()
+                round_id = f"{now:%Y%m%dT%H%M%SZ}-{secrets.token_hex(2)}"
+                r = Round(round=round_id, source=source, source_sha256=sha, state="draft",
+                          created_at=_iso_ms(now), next_id="F1")  # fmt: skip
+                file = self.round_file(source, round_id)
+            rewrite()
+            r.source_sha256 = sha256_of(path)
+            shift = new_end_line - end_line
+            existing = next((i for i in r.items if i.scope == "edit" and i.field == field), None)
+            for item in r.items:
+                if shift and item.region is None and item.start_line > end_line:
+                    item.start_line += shift
+                    item.end_line += shift
+                    item.target = ""
+            if existing is None:
+                number = r.next_number
+                r.items.append(Item(id=f"F{number}", start_line=start_line, end_line=new_end_line,
+                                    scope="edit", quote=before, feedback=(note or "").strip("\n"),
+                                    field=field, after=after))  # fmt: skip
+                r.next_id = f"F{number + 1}"
+            elif existing.quote == after:
+                r.items.remove(existing)
+            else:
+                existing.after = after
+                existing.start_line, existing.end_line, existing.target = (
+                    start_line,
+                    new_end_line,
+                    "",
+                )
+                if note is not None:
+                    existing.feedback = note.strip("\n")
+            write_atomic(file, render(r))
+            return round_payload(r, stale=False)
+
+    def seal_edits(self, source: str) -> list[str]:
+        """Seal the open draft on ``source`` if the owner edited the text in it: the edits
+        are already in the source, so they need no hand-over. Returns the feedback files."""
+        out: list[str] = []
+        with self._lock:
+            for info in self.rounds(source):
+                if not info.editable:
+                    continue
+                file, r, _ = self._open_draft(source, info.round)
+                if not any(i.scope == "edit" for i in r.items):
+                    continue
+                r.state = "sealed"
+                r.sealed_at = _iso_ms(self._now())
+                write_atomic(file, render(r))
+                out.append(self.feedback_rel(source, info.round))
+        return out
 
     def seal(self, source: str, round_id: str) -> dict:
         with self._lock:

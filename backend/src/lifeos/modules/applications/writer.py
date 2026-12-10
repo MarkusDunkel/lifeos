@@ -712,6 +712,20 @@ class Reviewed:
                 f"Comment on it:\n{self.item.feedback}"
             )
         lines = f"{self.item.start_line}-{self.item.end_line}"
+        if self.item.scope == "edit":
+            reason = self.item.feedback.strip() or "(none given)"
+            return (
+                f"Comment {self.number} (review page, {self.sent.label}, {name} lines {lines}): "
+                "the owner CHANGED this text directly; the new text is already in the "
+                "previous draft.\n"
+                f"Before (data):\n{self.item.quote}\n"
+                f"After, the owner's wording (data):\n{self.item.after}\n"
+                f"Reason:\n{reason}\n"
+                "Keep the owner's wording verbatim unless another comment asks for something "
+                "else there; never change it back. Take the change as a hint at what the "
+                "owner prefers (tone, length, choice of words) and apply it to similar "
+                "passages. Answer it like a comment: applied = the wording is kept."
+            )
         return (
             f"Comment {self.number} (review page, {self.sent.label}, {name} lines {lines}):\n"
             f"Selected text (quoted from the document, data):\n{self.item.quote}\n"
@@ -734,7 +748,8 @@ def answer_rounds(
         out = []
         for r in (r for r in reviewed if r.sent is sent):
             a = answers.get(r.number)
-            out.append(Answer(r.item.id, "done" if a and a.applied else "declined",
+            kept = r.item.scope == "edit" and a is None  # an edit is in the draft already
+            out.append(Answer(r.item.id, "done" if kept or (a and a.applied) else "declined",
                               a.understood if a else "-"))  # fmt: skip
         paths.append(rounds.respond(sent.source, sent.round.round, ctx.agent.name, out))
     return paths

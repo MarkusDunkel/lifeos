@@ -22,7 +22,7 @@ from typing import Any, Literal
 import yaml
 
 SCHEMA = "md4h-feedback/v2"
-Scope = Literal["blocks", "rendered-text", "rendered-region"]
+Scope = Literal["blocks", "rendered-text", "rendered-region", "edit"]
 
 INSTRUCTIONS = """\
 # Instructions for AI coding agents
@@ -36,6 +36,8 @@ This file is a structured Feedback v2 implementation handoff.
 - Process and report every feedback ID in document order.
 - A `**Region:**` item points at an area of the rendered view (page, rectangle in percent of
   the page); its selected content is the text found in that area.
+- An `**Edit:**` item is a change the owner already made in the source (`### Before` and
+  `### After`); keep the new wording and learn from it. Its feedback, if any, says why.
 """
 
 HANDOFF_PROMPT = (
@@ -48,11 +50,13 @@ HANDOFF_PROMPT = (
 ITEM_RE = re.compile(r"^## (F\d+) · ")
 LINES_RE = re.compile(r"^\*\*Source lines:\*\* (\d+)(?:-(\d+))?\s*$")
 TARGET_RE = re.compile(r"^\*\*Target:\*\* (.*)$")
+EDIT_RE = re.compile(r"^\*\*Edit:\*\* `([^`]+)`\s*$")
 REGION_RE = re.compile(
     r"^\*\*Region:\*\* page (\d+) · x ([\d.]+)% · y ([\d.]+)% · w ([\d.]+)% · h ([\d.]+)%\s*$"
 )
 FENCE_RE = re.compile(r"^(`{3,})([\w-]*)\s*$")
 SECTION_QUOTE = {"### Selected source": "blocks", "### Selected content": "rendered-text"}
+SECTION_EDIT = {"### Before": "before", "### After": "after"}
 
 
 @dataclass
@@ -82,6 +86,11 @@ class Item:
     feedback: str
     target: str = ""
     region: Region | None = None  # only for scope "rendered-region" (no source lines then)
+    # scope "edit": the owner changed the text; ``quote`` is the text before, ``after`` the
+    # text now, ``field`` what was changed (a path the source's editor understands) and
+    # ``feedback`` the optional reason
+    field: str = ""
+    after: str = ""
 
 
 @dataclass
@@ -130,6 +139,9 @@ def _evidence(item: Item) -> dict[str, Any]:
         return {"effective": {"kind": "rendered-region", "fidelity": "rendered-approximate",
                               "page": r.page, "unit": "percent-of-page",
                               "rect": {"x": r.x, "y": r.y, "w": r.w, "h": r.h}}}  # fmt: skip
+    if item.scope == "edit":
+        return {"effective": {"kind": "owner-edit", "fidelity": "source-exact",
+                              "field": item.field}}  # fmt: skip
     if item.scope == "blocks":
         return {
             "effective": {
@@ -154,6 +166,8 @@ def _target(item: Item) -> str:
         if item.start_line == item.end_line
         else f"lines {line_label(item)}"
     )
+    if item.scope == "edit":
+        return f"Edited by the owner · {lines}"
     if item.scope == "blocks":
         return f"Whole blocks · exact · {lines}"
     return f"Selected rendered text · exact · {lines}"
@@ -197,26 +211,28 @@ def render(r: Round) -> str:
             if is_source
             else "Exact rendered text"
         )
+        out += ["", f"## {item.id} · text", "", anchor, ""]
+        if item.scope == "edit":
+            out += [f"**Edit:** `{item.field}`", ""]
+            fidelity = "Changed by the owner in the source"
         out += [
-            "",
-            f"## {item.id} · text",
-            "",
-            anchor,
-            "",
             f"<!-- md4h-evidence-v2:{evidence} -->",
             "",
             f"**Target:** {item.target or _target(item)}",
             "",
             f"**Fidelity:** {fidelity}",
             "",
-            "### Selected source" if is_source else "### Selected content",
-            "",
-            fenced(item.quote, "markdown" if is_source else "text"),
-            "",
-            "### Feedback",
-            "",
-            fenced(item.feedback, "markdown"),
         ]
+        if item.scope == "edit":
+            out += ["### Before", "", fenced(item.quote, "text"), "",
+                    "### After", "", fenced(item.after, "text")]  # fmt: skip
+        else:
+            out += [
+                "### Selected source" if is_source else "### Selected content",
+                "",
+                fenced(item.quote, "markdown" if is_source else "text"),
+            ]
+        out += ["", "### Feedback", "", fenced(item.feedback, "markdown")]
     return "\n".join(out) + "\n"
 
 
@@ -241,8 +257,12 @@ def parse(text: str) -> Round:
                 body = "\n".join(buffer)
                 if current is not None and pending == "feedback":
                     current.feedback = body
+                elif current is not None and pending == "before":
+                    current.quote = body
+                elif current is not None and pending == "after":
+                    current.after = body
                 elif current is not None and pending in ("blocks", "rendered-text"):
-                    if current.region is None:
+                    if current.region is None and current.scope != "edit":
                         current.scope = pending  # type: ignore[assignment]
                     current.quote = body
                 fence, pending, buffer = None, None, []
@@ -263,10 +283,15 @@ def parse(text: str) -> Round:
         elif m := REGION_RE.match(line):
             current.region = Region(int(m.group(1)), *(float(m.group(i)) for i in range(2, 6)))
             current.scope = "rendered-region"
+        elif m := EDIT_RE.match(line):
+            current.field = m.group(1)
+            current.scope = "edit"
         elif m := TARGET_RE.match(line):
             current.target = m.group(1)
         elif line in SECTION_QUOTE:
             pending = SECTION_QUOTE[line]
+        elif line in SECTION_EDIT:
+            pending = SECTION_EDIT[line]
         elif line == "### Feedback":
             pending = "feedback"
         elif line.startswith("### "):

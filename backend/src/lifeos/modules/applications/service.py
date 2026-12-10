@@ -488,6 +488,11 @@ class Applications:
             frozen = reviews.load(folder)
             pdfs = [d.view.file for d in frozen.documents if d.view.type == "pdf" and d.view.file]
             names = ", ".join(p.rsplit("/", 1)[-1] for p in pdfs)
+            # texts the owner edited on the review page but never sent as feedback: sealed
+            # now, so the examples below show them
+            for d in (letter, cv):
+                if d is not None and self.vault.resolve(package.rel(d.source)).is_file():
+                    paths += reviews.feedback.seal_edits(package.rel(d.source))
             if letter is not None:
                 paths.append(self._example(folder, package.rel(letter.source), entry, day))
             if cv is not None:
@@ -564,8 +569,8 @@ class Applications:
         return rel
 
     def _lessons(self, folder: str, source: str, first_draft: str) -> str:
-        """What the owner corrected: the writer's first draft and every comment of the sealed
-        review rounds on the document, oldest first. Empty without a first draft."""
+        """What the owner corrected: the writer's first draft and every comment and edit of
+        the sealed review rounds on the document, oldest first. Empty without a first draft."""
         from lifeos.modules.workspaces.rounds import FeedbackRounds
 
         first = self.vault.resolve(f"{folder}/{first_draft}")
@@ -574,13 +579,18 @@ class Applications:
         text = first.read_text(encoding="utf-8").strip()
         out = f"\n\n## First draft by the writer\n\n````markdown\n{text}\n````"
         rounds = FeedbackRounds(self.vault)
-        lines = []
+        lines: list[str] = []
         for info in reversed(rounds.rounds(source, current_sha="")):
             if info.state != "sealed":
                 continue
             for item in rounds.sealed(source, info.round).items:
                 quote = " ".join(item.quote.split())
                 comment = " ".join(item.feedback.split())
+                if item.scope == "edit":
+                    after = " ".join(item.after.split())
+                    why = f" (reason: {comment})" if comment else ""
+                    lines.append(f"- “{quote}” → the owner rewrote it as: “{after}”{why}")
+                    continue
                 if item.region is not None:
                     where = f"page {item.region.page}" + (f", “{quote}”" if quote else "")
                 else:

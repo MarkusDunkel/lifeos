@@ -23,6 +23,15 @@ export function itemsAt(items: FeedbackItem[], block: LineRange): FeedbackItem[]
   return items.filter((i) => overlaps({ start: i.start_line, end: i.end_line }, block));
 }
 
+/** A text of the document that can be edited (or says why not), by its source lines. */
+export type Block = { start: number; end: number; field: string | null; text: string | null; locked: string | null };
+
+/** The block that starts at a source line: the element rendered from that line shows it. */
+export const blockAt = (blocks: Block[], line: number): Block | undefined => blocks.find((b) => b.start === line);
+
+/** A text as it is stored: one line, single spaces (what the server makes of an edit). */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 export function shorten(text: string, max = 160): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;

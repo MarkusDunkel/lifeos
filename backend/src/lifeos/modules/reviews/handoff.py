@@ -87,6 +87,11 @@ def summary(t: Any, rounds: list[SentRound], review_url: str | None) -> str:
         lines += ["", t("review_sent_document", label=s.label)]
         for item in s.round.items:
             feedback = "\n  ".join(item.feedback.strip().splitlines())
+            if item.scope == "edit":
+                lines.append(t("review_sent_edit", id=item.id, quote=where(t, item),
+                               after=" ".join(item.after.split()),
+                               reason=f"\n  → {feedback}" if feedback else ""))  # fmt: skip
+                continue
             lines.append(t("review_sent_item", id=item.id, quote=where(t, item),
                            feedback=feedback))  # fmt: skip
     if review_url:
