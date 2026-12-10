@@ -9,6 +9,8 @@ Die vier festen Übergaben des Bewerbungsprozesses. Jede Bewerbung hinterlässt 
 Contract, an dem sich ablesen lässt, ob die Übergabe geklappt hat.
 
 ## Verhalten
+- Seit r45 stehen Felder, Fristen, Kriterien und Reparaturen von C1 bis C4 in ihren Dateien im Vault
+  (FN-01.09). C1 endet am Actionable „Start writing“, C3 am Actionable „Review and send“ (FN-01.11).
 Pipeline: Inserate → (C1) Bewerbung starten → (C2) Bewerbungs-Kreis → (C3) Absenden/Archiv → (C4) Beispiele.
 
 | Contract | Inhalt | Rot, wenn … |

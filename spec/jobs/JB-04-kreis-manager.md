@@ -12,6 +12,8 @@ prüfte und nicht Überzeugungskraft. Mehrere urteilende Stufen haben in der Pro
 Qualität gebracht.
 
 ## Verhalten
+- Seit r45 steht der Prompt des Reviewers in seinem Baustein im Vault, und sein Contract (A3) nennt die
+  Stände der Definitionen, nach denen er geurteilt hat (FN-01.09).
 - In der Mitte des Kreises sitzt der Prüfer. Er prüft den Entwurf des Schreibers einmal und schreibt
   nicht selbst.
 - Er nutzt standardmäßig ein anderes Modell als der Schreiber, damit sein Blick unabhängig ist.

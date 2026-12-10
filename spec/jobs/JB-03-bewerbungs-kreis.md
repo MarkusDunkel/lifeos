@@ -9,6 +9,11 @@ Der heutige Writer wird in einzelne Agenten mit eigenen Contracts aufgeteilt, da
 prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet, nicht nur neu dargestellt.
 
 ## Verhalten
+- Seit r45 liest der Kreis Prompts, Modelle, Aufwand und Grenzen seiner Agenten aus ihren
+  Baustein-Dateien im Vault und Revisionen und Budget aus dem Baustein „Application circle“; Wortgrenzen,
+  Füllgrad und Mindestnote sind Schwellen der Kriterien in A2, der Maßstab des Reviewers der Abschnitt
+  `## Rubric` in A1 und A2 (FN-01.09). Was der Code prüft, meldet er unter dem Namen des Kriteriums
+  (FN-01.10).
 - Kreis: Recherche → Schreiber, in der Mitte der Prüfer (JB-04). Einstieg: Ticket in *Active*.
   Ausstieg: *In Review*.
 - Die Agenten arbeiten im Uhrzeigersinn, die Recherche gibt an den Schreiber weiter. Danach prüft

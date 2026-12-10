@@ -9,6 +9,9 @@ Ein allgemeiner Manager für den ganzen Raum, Nachfolger des heutigen LifeOS-Man
 dass der Betreiber von Störungen erfährt, ohne selbst in den Raum schauen zu müssen.
 
 ## Verhalten
+- Seit r45 baut der Raum-Manager sein Ticket aus genau den Angaben, die auch das Panel zeigt: je rotem
+  Contract die durchgefallenen Kriterien mit Befund, Wert und Anleitung, die Reparatur mit ihrem Aufruf
+  und den Link auf die Definition im Wissens-Hub (FN-01.10).
 - Neben den Kreis-Managern gibt es einen allgemeinen Control-Room-Manager (Nachfolger des heutigen
   LifeOS-Managers). Er meldet Störungen, die er im Raum entdeckt, und sieht dasselbe Rot wie der Betreiber.
 - Er bewertet keine Inhalte und spricht keine Agenten an.

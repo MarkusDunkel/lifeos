@@ -9,6 +9,9 @@ Die gemeinsame Grundlage des Kontrollraums v2: ein Ort für Contracts und Ereign
 Manager auf demselben Weg lesen. Daraus folgt, dass der Betreiber dasselbe sieht wie die KI.
 
 ## Verhalten
+- Seit r45 speichert jede Version eines Contracts zusätzlich ihre Kriterien mit den gefundenen Werten,
+  die vom Code gemeldeten Befunde und Pfad und Stand der Definition, die galt (FN-01.09, FN-01.10). Die
+  Typen der Contracts stehen nicht mehr im Code, sondern im Vault.
 - Ein Contract hat ein festes Schema mit Pflichtfeldern, eine Frist und einen gespeicherten Status.
 - Ein gemeinsamer Ereignis-Speicher: Jeder Agent schreibt Ereignisse (gestartet, Tokens verbraucht,
   Schritt, fertig, Contract erfüllt oder gestört).

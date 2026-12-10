@@ -10,6 +10,9 @@ Störungen aufgetreten sind – und zwar dasselbe, was die KI sieht. Er steht al
 Kontrollraum (`/control`); beide sind über die App erreichbar.
 
 ## Aufbau
+- Seit r45: Alles, was die Seite zeigt, steht im Vault (FN-01.09). Es gibt vier Arten von Bausteinen
+  und genau einen Contract zwischen zwei Bausteinen, in der Kette wie im Inneren eines Prozesses
+  (FN-01.11). Jeder Contract zeigt seine Kriterien und bei Rot die Anleitung (FN-01.10).
 - Die Seite liegt unter `/control-room` und steht in der Navigation als „Control Room v2“ direkt unter dem
   alten Eintrag „Control room“.
 - Oberste Ebene: die Pipeline-Ansicht (FN-01.01) mit Quellen, Prozessen und Datenbeständen als Kette

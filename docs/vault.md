@@ -418,6 +418,25 @@ shows the source with comments on the left and the view on the right.
   never rewrites a frozen application. Until then no PDFs are
   stored: the review page generates them on request.
 
+## Control room definitions
+
+`ready/knowledge/Projects/LifeOS/Control Room/` holds what the control room (`/control-room`) is made of.
+The app reads it; nothing about blocks, contracts or agents' prompts is written in the code any more.
+
+- `Control Room.md` (entry page) and `Vocabulary.md` (colours, fault kinds, repairs, what counters count).
+- One folder per chain (`Applications/`) with `Blocks/` and `Contracts/`; the inside of a process repeats
+  that structure (`Applications/Application circle/`).
+- A file is found by `room:` (`block`, `contract`, `vocabulary`, `index`) and `id:` in its front matter, not
+  by its name. A block names its `kind` (`source`, `process`, `dataset`, `actionable`), `parent` and `order`;
+  an agent's block also holds `model`, `effort`, limits and its prompt as a `## Prompt` section. A contract
+  names `sender`, `receiver`, `deadline_minutes`, `fields` and `criteria`; each criterion names a check of
+  the code (`check`), its thresholds (`params`), the sentence shown, and what to do when it fails (`fix`,
+  `repair`).
+- A change takes effect without a deploy. A missing or invalid file falls back to the starter version
+  shipped with the app (`lifeos.modules.room.defaults`), and the page says why. `lifeos room definitions`
+  lists what applies; `--write` creates missing files and never overwrites.
+- The running state (which application stands where) is not in git: it stays in `.lifeos/lifeos.db`.
+
 ## Conventions
 
 - UTF-8, LF line endings (`.gitattributes` enforces it).
