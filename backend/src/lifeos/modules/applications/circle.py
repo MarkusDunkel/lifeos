@@ -1058,8 +1058,7 @@ class Circle:
                            if n <= self.plain]  # fmt: skip
         write_comments(ctx.vault, folder, ticket_comments)
         paths = [folder]
-        if self.applied.changed:
-            write_atomic(ctx.vault.resolve(MASTER_FILE), dump(self.applied.data))
+        if self.applied.changed and w.write_master(ctx, self.updates, self.origins):
             paths.append(MASTER_FILE)
 
         # the PDFs of this run: what the circle hands over (C3)

@@ -371,6 +371,17 @@ def application_folder(ctx: RunContext) -> str:
     return entry["folder"]
 
 
+def write_master(ctx: RunContext, updates: list[MasterUpdate], origins: dict[int, str]) -> bool:
+    """Write the master updates of a run onto the master CV **as it lies now**, not onto the
+    copy read at the start of the run: what others wrote meanwhile (another run, the owner, a
+    session) stays. True when the file changed."""
+    current: dict[str, Any] = yaml.safe_load(read_text(ctx, MASTER_FILE)) or {}
+    applied = apply_updates(current, updates, origins)
+    if applied.changed:
+        write_atomic(ctx.vault.resolve(MASTER_FILE), dump(applied.data))
+    return applied.changed
+
+
 def read_text(ctx: RunContext, rel: str) -> str:
     path = ctx.vault.resolve(rel)
     return path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -726,8 +737,7 @@ def make_application_writer(
         if not previous:  # the first draft stays as it was, next to the owner's comments
             write_first_draft(ctx, folder, output.draft, profile)
         paths = [folder]
-        if applied.changed:
-            write_atomic(ctx.vault.resolve(MASTER_FILE), dump(applied.data))
+        if applied.changed and write_master(ctx, updates, origins):
             paths.append(MASTER_FILE)
         answers = {item.number: item for item in read_as}
         responses = answer_rounds(ctx, reviewed, answers)

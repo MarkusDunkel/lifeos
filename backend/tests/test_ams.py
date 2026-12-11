@@ -562,3 +562,36 @@ def test_the_api(service: AmsService, letter_pdf: bytes) -> None:
     assert client.post(f"/api/ams/referrals/{rid}/apply").json()["issue"] == 1
     assert client.delete(f"/api/ams/referrals/{rid}").status_code == 409
     assert client.post("/api/ams/referrals/nope/retry").status_code == 404
+
+
+def test_a_run_keeps_what_others_wrote_to_the_master_meanwhile(
+    writer_vault: Vault,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The master is read at the start of a run; its updates go onto the file as it lies at
+    the end, so a change made meanwhile (another run, a session) is not overwritten."""
+    vault = writer_vault
+    world, _, _ = assigned_world(vault, tmp_path)
+    world.gh.add_comment("I1", "Keep this for good: I did Kafka.")
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="a fact")])
+    master = vault.resolve(MASTER_FILE)
+
+    class Meanwhile(Script):
+        def parse(self, system: str, prompt: str, schema: type, effort: str, images=None):
+            if schema.__name__ == "WriterLetter" and "acme-meanwhile" not in master.read_text(
+                encoding="utf-8"
+            ):
+                text = master.read_text(encoding="utf-8").replace(
+                    "    bullets:\n",
+                    "    bullets:\n      - id: acme-meanwhile\n        text: Written meanwhile\n",
+                    1,
+                )
+                master.write_text(text, encoding="utf-8")
+            return super().parse(system, prompt, schema, effort, images)
+
+    llm = Meanwhile(Brief=[brief], CvPart=[cv_with("acme-kafka", True)],
+                    WriterLetter=[letter(feedback=[read_as(True)])])  # fmt: skip
+    world.run(llm)
+    assert world.last.outcome == "passed"
+    text = master.read_text(encoding="utf-8")
+    assert "acme-meanwhile" in text and "acme-kafka" in text
