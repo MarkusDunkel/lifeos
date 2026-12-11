@@ -15,9 +15,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 from test_application_circle import Script, World, letter
-from test_application_writer import FOLDER
+from test_application_writer import EMPTY_NOTES, FOLDER
 from test_application_writer import vault as writer_vault  # noqa: F401 - the writer's vault
 from test_applications_board import FakeGitHub
+from test_applications_render import draft
 from test_career_matcher import AGENT_FILE, verdict
 from test_career_prefilter import DATA, OVERVIEW, PERSONAL, QA
 
@@ -42,6 +43,8 @@ from lifeos.modules.ams.service import (
 )
 from lifeos.modules.applications.board import ACTIVE, setup_board
 from lifeos.modules.applications.circle_parts import Assignment, Brief
+from lifeos.modules.applications.master import MasterUpdate
+from lifeos.modules.applications.model import Draft, resolve_cv
 from lifeos.modules.applications.profile import (
     ASSIGNED_DIR,
     ASSIGNED_STAGES,
@@ -52,6 +55,7 @@ from lifeos.modules.applications.profile import (
     is_application_folder,
     is_assigned_folder,
     is_sent_folder,
+    load_profile,
     stage_dirs,
 )
 from lifeos.modules.applications.service import (
@@ -59,7 +63,7 @@ from lifeos.modules.applications.service import (
     ApplicationError,
     Applications,
 )
-from lifeos.modules.applications.writer import FeedbackItem
+from lifeos.modules.applications.writer import CvPart, FeedbackItem
 from lifeos.modules.career.designer import past_applications
 from lifeos.modules.career.matcher import Matcher
 from lifeos.modules.career.prefilter import FitIndex
@@ -457,35 +461,78 @@ def test_nothing_reaches_the_pool_or_the_learning(
     assert past_applications(SimpleNamespace(vault=vault)) == "(none)"  # type: ignore[arg-type]
 
 
-def test_the_writer_learns_nothing_from_an_assigned_application(
-    writer_vault: Vault,  # noqa: F811
-    tmp_path: Path,
-) -> None:
-    vault = writer_vault
+def assigned_world(vault: Vault, tmp_path: Path) -> tuple[World, str, str]:
+    """The writer's test application, moved into the tree of the assigned ones."""
     assigned = FOLDER.replace(DRAFTS_DIR, ASSIGNED_STAGES[0])
     vault.resolve(assigned).parent.mkdir(parents=True)
     shutil.move(str(vault.resolve(FOLDER)), str(vault.resolve(assigned)))
     index = {"1": {"folder": assigned, "title": "Data Engineer", "company": "Beispiel AG"}}
     vault.resolve(INDEX_FILE).write_text(json.dumps(index), encoding="utf-8")
     master = vault.resolve(MASTER_FILE).read_text(encoding="utf-8")
+    return World(vault, tmp_path), assigned, master
 
-    world = World(vault, tmp_path)
-    world.gh.add_comment("I1", "In general: never name a salary.")
-    lesson = "Never name a salary unless the posting asks for it."
-    read = FeedbackItem(number=1, comment="never a salary", applied=True, general=True,
-                        understood="holds from now on", lesson=lesson)  # fmt: skip
+
+LESSON = "Never name a salary unless the posting asks for it."
+KAFKA = MasterUpdate(comment=1, op="add_bullet", entry="acme", bullet="acme-kafka",
+                     text="Streaming mit Kafka")  # fmt: skip
+
+
+def read_as(keep: bool) -> FeedbackItem:
+    return FeedbackItem(number=1, comment="never a salary; Kafka", applied=True, general=True,
+                        understood="holds from now on", lesson=LESSON, keep=keep)  # fmt: skip
+
+
+def cv_with(bullet: str, keep: bool) -> CvPart:
+    return CvPart(language="de", cv=draft(bullet=bullet).cv, notes=EMPTY_NOTES,
+                  feedback=[read_as(keep)], master_updates=[KAFKA])  # fmt: skip
+
+
+def test_the_writer_keeps_nothing_of_an_assigned_application_unasked(
+    writer_vault: Vault,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    vault = writer_vault
+    world, assigned, master = assigned_world(vault, tmp_path)
+    world.gh.add_comment("I1", "In general: never name a salary. I did Kafka streaming.")
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="a rule")])
-    llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[read])])
+    # the first CV relies on the new bullet: the check runs against the master as it will be
+    # written, without the fact, and sends the writer back before anything reaches the owner
+    llm = Script(Brief=[brief], CvPart=[cv_with("acme-kafka", False), cv_with("acme-sql", False)],
+                 WriterLetter=[letter(feedback=[read_as(False)])])  # fmt: skip
     world.run(llm)
     assert world.last.outcome == "passed"
+    assert "unknown bullet id 'acme-kafka'" in llm.prompts("CvPart")[1]
     assert vault.resolve(f"{assigned}/Cover-Letter.md").is_file()
     assert not vault.resolve(LESSONS_FILE).exists()
     assert vault.resolve(MASTER_FILE).read_text(encoding="utf-8") == master
     report = world.gh.comments[-1][1]
-    assert "Nothing is learned from this application" in report
+    assert "Kept only what the owner asked to keep" in report
     assert "Noted for every future application" not in report
     told = llm.prompts("WriterLetter")[0]
     assert "<assignment>" in told and "never write anything that aims at not being hired" in told
+    # what the owner reads is made from the files as they lie in the vault
+    shown = json.loads(vault.resolve(f"{assigned}/draft.json").read_text(encoding="utf-8"))
+    resolve_cv(Draft.model_validate(shown).cv, load_profile(vault).master)
+
+
+def test_the_writer_keeps_what_the_owner_asks_to_keep(
+    writer_vault: Vault,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    vault = writer_vault
+    world, assigned, _ = assigned_world(vault, tmp_path)
+    world.gh.add_comment("I1", "Keep this for good, AMS or not: no salary. I did Kafka.")
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="a rule")])
+    llm = Script(Brief=[brief], CvPart=[cv_with("acme-kafka", True)],
+                 WriterLetter=[letter(feedback=[read_as(True)])])  # fmt: skip
+    world.run(llm)
+    assert world.last.outcome == "passed"
+    assert "acme-kafka" in vault.resolve(MASTER_FILE).read_text(encoding="utf-8")
+    assert LESSON in vault.resolve(LESSONS_FILE).read_text(encoding="utf-8")
+    assert "Kept only what the owner asked to keep" not in world.gh.comments[-1][1]
+    # the PDFs of the review page resolve against the written master
+    shown = json.loads(vault.resolve(f"{assigned}/draft.json").read_text(encoding="utf-8"))
+    resolve_cv(Draft.model_validate(shown).cv, load_profile(vault).master)
 
 
 # -- the API --------------------------------------------------------------------------------

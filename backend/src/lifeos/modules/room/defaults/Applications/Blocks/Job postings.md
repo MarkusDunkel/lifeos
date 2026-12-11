@@ -15,7 +15,8 @@ The postings the job search collected and rated. An application starts from one 
 from a posting the owner pastes in by hand.
 
 Postings the employment service assigns (tab AMS of the Jobs page) are a second entry. They
-are kept apart from the pool: the owner has to apply to them, so nothing is learned from them.
+are kept apart from the pool: the owner has to apply to them, so nothing is learned from them,
+unless the owner asks in a comment to keep a point for good.
 
 ## Where it lies
 

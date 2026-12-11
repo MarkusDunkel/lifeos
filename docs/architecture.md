@@ -474,7 +474,10 @@ or dashboard count can come from one. Their applications lie in a tree of their 
 `Career/Applications/AMS/{Drafts,Sent,Archive}` (`is_assigned_folder`, `stage_dirs` in
 `applications/profile.py`), outside the paths the writer and the learning agent read as
 models, and nothing is learned from them: the writer adds no lessons and does not update the
-master CV, contract C5 never becomes due, and the profile designer does not list them. The
+master CV, unless the owner explicitly asks in a comment to keep its point for good (`keep` on
+the writer's reading of that comment; `kept_updates`, `kept_items` in `applications/writer.py`).
+The writer's checks run against the master as it will be written, so a draft never relies on
+a bullet that is not stored. Contract C5 never becomes due, and the profile designer does not list them. The
 writer is told that the posting was assigned and that the application has to be a serious one
 at the honest level.
 

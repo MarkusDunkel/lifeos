@@ -203,7 +203,7 @@ class Circle:
         # the owner's comments of earlier rounds on this application, as the last run left them
         self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
         self.fit = w.fit_assessment(ctx)
-        # assigned by the employment service: nothing is learned from this application
+        # assigned by the employment service: only what the owner asks to keep is kept
         self.assigned = is_assigned_folder(self.folder)
         self.name = self.folder.rsplit("/", 1)[-1]
 
@@ -492,8 +492,14 @@ class Circle:
 
     # -- the master CV ----------------------------------------------------------------------------
 
-    def _absorb(self, updates: list[MasterUpdate]) -> None:
-        """Facts the owner stated in comments go into the master CV before the next check."""
+    def _absorb(self, updates: list[MasterUpdate],
+                items: list[w.FeedbackItem] | None = None) -> None:  # fmt: skip
+        """Facts the owner stated in comments go into the master CV before the next check.
+        The checks run against the master as it will be written: of an assigned application
+        only the facts of comments the owner asked to keep (``items``), so a draft can never
+        rely on a bullet that is not written."""
+        if items is not None:
+            updates = w.kept_updates(updates, items, self.assigned)
         self.updates = merge(self.updates, updates)
         self.applied = apply_updates(self.master_data, self.updates, self.origins)
         self.profile.master = self.applied.master
@@ -656,7 +662,7 @@ class Circle:
             prompt = "\n\n".join(p for p in [*self._base(), mine, task, *extra] if p)
             self.cv = cast(w.CvPart, self._parse("cv", WRITER, system, prompt, w.CvPart,
                                                  files=True))  # fmt: skip
-            self._absorb(self.cv.master_updates)
+            self._absorb(self.cv.master_updates, self.cv.feedback)
             letter = self.letter.letter if self.letter else PLACEHOLDER
             rendered, found = self._render(Draft(language=self.cv.language, cv=self.cv.cv,
                                                  letter=letter))  # fmt: skip
@@ -1052,7 +1058,7 @@ class Circle:
                            if n <= self.plain]  # fmt: skip
         write_comments(ctx.vault, folder, ticket_comments)
         paths = [folder]
-        if self.applied.changed and not self.assigned:
+        if self.applied.changed:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(self.applied.data))
             paths.append(MASTER_FILE)
 
@@ -1083,15 +1089,15 @@ class Circle:
         report += "\n\n" + self._circle_report(why, last)
         if self.reviewed:
             report += "\n\n" + w.review_answers(ctx, self.reviewed, answers)
-        if (self.applied.done or self.applied.rejected) and not self.assigned:
+        if self.applied.done or self.applied.rejected:
             report += "\n\n" + w.master_report(ctx, self.applied.done, self.applied.rejected)
         # what holds beyond this application goes to the lessons, for every later run
-        lessons = w.lessons_of(answers.values(), self.origins)
-        learned = [] if self.assigned else add_lessons(ctx.vault, lessons)
+        lessons = w.lessons_of(w.kept_items(answers.values(), self.assigned), self.origins)
+        learned = add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + w.lessons_report(lessons)
             paths += learned
-        if self.assigned and (lessons or self.applied.done):
+        if len(lessons) < len(w.lessons_of(answers.values(), self.origins)):
             report += "\n\n" + w.ASSIGNED_REPORT
         if self.settings.public_url:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"

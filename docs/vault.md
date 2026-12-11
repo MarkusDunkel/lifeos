@@ -322,6 +322,7 @@ ready/knowledge/Career/
                        matter (order, received, report_by, reported, application), the posting as body
   Applications/AMS/    applications to assigned postings (Drafts, Sent, Archive): never a
                        model for other applications, nothing is learned from them
+                       unless the owner asks in a comment to keep it
 ready/knowledge/Career/Profiles/
   Overview.md          owner: profiles + weight % + status, own level per skill, generated curriculum
   Skill-Names.yaml     owner: spellings that mean the same skill (Name: [other, …])

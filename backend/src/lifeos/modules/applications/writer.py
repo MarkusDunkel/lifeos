@@ -144,6 +144,11 @@ class FeedbackItem(BaseModel):
         "why. Empty when the comment concerns only this application or the knowledge "
         "already says it",
     )
+    keep: bool = Field(
+        default=False,
+        description="true only when the owner explicitly asks in this comment that what it says "
+        "is kept for good (in the knowledge files or the master CV), beyond this application",
+    )
 
 
 class ProposalItem(FeedbackItem):
@@ -203,6 +208,7 @@ def combine(cv: CvPart, letter: LetterPart) -> WriterOutput:
                     "understood": item.understood,
                     "general": mine.general or item.general,
                     "lesson": item.lesson or mine.lesson,
+                    "keep": mine.keep or item.keep,
                 }
             )  # fmt: skip
             if mine is not None
@@ -320,13 +326,34 @@ ASSIGNED_NOTE = (
     "job suits him or not. Write a serious application that is meant to succeed, at the honest "
     "level as always: claim only what the master CV supports, and never write anything that "
     "aims at not being hired. Where the posting asks for more than he has, say what he brings "
-    "and leave the rest out."
+    "and leave the rest out. Nothing of this application is kept for later, unless the owner "
+    "explicitly asks for it in a comment (keep: true): only the facts of such a comment go into "
+    "master_updates, and only its lessons are kept. Without that, use only bullets and entries "
+    "the master CV already holds."
 )
 ASSIGNED_REPORT = (
-    "**Nothing is learned from this application** (it was assigned by the employment service): "
-    "lessons and facts from the comments were used for it only; the lessons file and the "
-    "master CV stay as they are."
+    "**Kept only what the owner asked to keep** (the employment service assigned this "
+    "application): the other lessons from the comments were used for it only and did not go "
+    "into the lessons file."
 )
+
+
+def kept_updates(
+    updates: list[MasterUpdate], items: Iterable[FeedbackItem], assigned: bool
+) -> list[MasterUpdate]:
+    """The master updates that are written. Of an assigned application only those of comments
+    in which the owner asked to keep them: the draft is checked against exactly this master,
+    so it can never rely on a bullet that is not written."""
+    if not assigned:
+        return updates
+    kept = {item.number for item in items if item.keep}
+    return [u for u in updates if u.comment in kept]
+
+
+def kept_items(items: Iterable[FeedbackItem], assigned: bool) -> list[FeedbackItem]:
+    """The comments whose lessons are kept: all, or of an assigned application only those the
+    owner asked to keep."""
+    return [item for item in items if item.keep or not assigned]
 
 
 def application_folder(ctx: RunContext) -> str:
@@ -440,6 +467,7 @@ def make_application_writer(
 
         prompts = Definitions(ctx.vault)  # the prompts, as the vault states them now
         folder = application_folder(ctx)
+        assigned = is_assigned_folder(folder)  # only what the owner asks to keep is kept
         frozen = sent_on(ctx, folder)
         if frozen:
             raise AgentBlocked(
@@ -483,7 +511,7 @@ def make_application_writer(
         def absorb(out: WriterOutput) -> str:
             """Apply the master updates of an output; the master text for the next prompts."""
             nonlocal updates, applied
-            updates = merge(updates, out.master_updates)
+            updates = merge(updates, kept_updates(out.master_updates, out.feedback, assigned))
             applied = apply_updates(master_data, updates, origins)
             profile.master = applied.master
             return dump(applied.data) if applied.changed else master
@@ -541,7 +569,7 @@ def make_application_writer(
         if fit:
             parts.append(tag("fit_assessment", fit))
             ctx.step("fit assessment of the job matcher given to the writer")
-        if is_assigned_folder(folder):
+        if assigned:
             parts.append(tag("assignment", ASSIGNED_NOTE))
         if previous:
             parts.append(tag("previous_draft", previous))
@@ -698,8 +726,7 @@ def make_application_writer(
         if not previous:  # the first draft stays as it was, next to the owner's comments
             write_first_draft(ctx, folder, output.draft, profile)
         paths = [folder]
-        assigned = is_assigned_folder(folder)  # nothing is learned from it
-        if applied.changed and not assigned:
+        if applied.changed:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(applied.data))
             paths.append(MASTER_FILE)
         answers = {item.number: item for item in read_as}
@@ -711,17 +738,17 @@ def make_application_writer(
                               spent.searches, plain, limits)  # fmt: skip
         if reviewed:
             report += "\n\n" + review_answers(ctx, reviewed, answers)
-        if (applied.done or applied.rejected) and not assigned:
+        if applied.done or applied.rejected:
             report += "\n\n" + master_report(ctx, applied.done, applied.rejected)
         if settings.public_url:
             url = f"{settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
         # what holds beyond this application goes to the lessons, for every later run
-        lessons = lessons_of(read_as, origins)
-        learned = [] if assigned else add_lessons(ctx.vault, lessons)
+        lessons = lessons_of(kept_items(read_as, assigned), origins)
+        learned = add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + lessons_report(lessons)
-        if assigned and (lessons or applied.done):
+        if len(lessons) < len(lessons_of(read_as, origins)):
             report += "\n\n" + ASSIGNED_REPORT
         paths += write_comments(ctx.vault, folder, feedback) + learned
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")
