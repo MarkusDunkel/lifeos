@@ -453,6 +453,31 @@ default: the sheet marked `default`); sending publishes a version if the working
 and records it. `lifeos applications migrate-files` moves PDFs frozen before the file store
 existed out of the vault and writes the missing `sent.yaml` files.
 
+**Referrals of the employment service** (`modules/ams`, `/api/ams`, tab *AMS* on the Jobs
+page). The employment service (AMS) assigns postings the owner has to apply to, as a PDF: a
+cover letter, the posting, a form for the company. He uploads it (`PUT /api/ams/referrals`,
+body = the file); it is kept in the file store (`ams/<id>.pdf`, `id` = the first 12 hex digits
+of its SHA-256). The worker job `ams-referrals` reads it with the model of
+`agents/ams-reader.md` and writes the referral into the vault
+(`Career/AMS/<letter date> <company> – <title>.md`: order number, letter date, the day to
+report back by, the posting as the body), then assesses the posting with the job matcher's
+`Matcher.judge`: the same assessment a recommended posting gets, told that the owner applies
+in any case. Fit and assessment stay in `.lifeos/ams/<id>.json`. A referral's state follows
+from what is there: a PDF without a record is being read, a record without an assessment is
+being assessed. **Apply now** starts the application like any other and moves the ticket to
+*Active* as its last step, when folder and index exist.
+
+These postings are not the owner's choice, so they are kept apart from what he chose. They
+never enter the pool: `JobStore.add` refuses the sources in `ASSIGNED_SOURCES`
+(`jobsearch/model.py`), so no recommendation, catalogue entry, decision, wish, profile finding
+or dashboard count can come from one. Their applications lie in a tree of their own,
+`Career/Applications/AMS/{Drafts,Sent,Archive}` (`is_assigned_folder`, `stage_dirs` in
+`applications/profile.py`), outside the paths the writer and the learning agent read as
+models, and nothing is learned from them: the writer adds no lessons and does not update the
+master CV, contract C5 never becomes due, and the profile designer does not list them. The
+writer is told that the posting was assigned and that the application has to be a serious one
+at the honest level.
+
 **The owner's comments win.** Every comment of the owner is applied, also against the master
 CV or the guide; the reviewer sees the comments too and never asks to undo them. Facts the
 owner states in a comment (a period, a new or corrected point, skills, a confirmation) come

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any, cast
 
 import yaml
 
@@ -39,11 +40,11 @@ def link(url: str) -> str:
 # -- frontmatter of mirror notes ---------------------------------------------------
 
 
-def dump_front(front: dict) -> str:
+def dump_front(front: dict[str, Any]) -> str:
     return "---\n" + yaml.safe_dump(front, sort_keys=False, allow_unicode=True).strip() + "\n---\n"
 
 
-def front_matter(content: str) -> dict:
+def front_matter(content: str) -> dict[str, Any]:
     if not content.startswith("---\n"):
         return {}
     end = content.find("\n---\n", 4)
@@ -53,7 +54,7 @@ def front_matter(content: str) -> dict:
         data = yaml.safe_load(content[4:end])
     except yaml.YAMLError:
         return {}
-    return data if isinstance(data, dict) else {}
+    return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
 
 
 def mark_deleted(content: str) -> str:

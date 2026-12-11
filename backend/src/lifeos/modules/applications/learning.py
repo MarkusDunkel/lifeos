@@ -29,7 +29,7 @@ from lifeos.agents.assistant_work import changed_since, git_changes
 from lifeos.agents.claude_code import FILE_TOOLS, ClaudeCode, ClaudeCodeError, SubscriptionLimit
 from lifeos.agents.comments import marker
 from lifeos.core.vault import Vault, write_atomic
-from lifeos.modules.applications.profile import LEARNED_FILE, SENT_DIR
+from lifeos.modules.applications.profile import LEARNED_FILE, SENT_DIR, is_assigned_folder
 from lifeos.modules.applications.service import Applications
 from lifeos.modules.room.access import knowledge_text, may_write, places_text
 from lifeos.modules.room.contracts import ref
@@ -169,6 +169,9 @@ class Learning:
             "application": folder,
             "ticket": {"number": ticket, "url": entry.get("issue_url") or "", "status": "Sent"},
         }
+        if is_assigned_folder(folder):  # never: the owner did not choose that job
+            self.room.learned(ticket, fields, reason="an assigned application: nothing to learn")
+            return "an assigned application: nothing to learn"
         if not folder.startswith(SENT_DIR + "/") or not self.vault.resolve(folder).is_dir():
             self.room.learned(ticket, fields, reason="no sent application to learn from")
             return "no sent application to learn from"

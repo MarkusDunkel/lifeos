@@ -93,6 +93,8 @@ REFS: dict[str, int] = {
     # WhatsApp groups: the listener (a container of its own) and the import job
     "whatsapp": 58, "whatsapp-inbox": 59, "kb-whatsapp": 60,
     "whatsapp-listener": 61, "whatsapp-import": 62,
+    # referral letters of the employment service: uploaded, read, assessed (never in the pool)
+    "ams": 64, "ams-referrals-data": 65, "ams-referrals": 66,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
@@ -221,6 +223,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("devjobs", "devjobs.at", "source", "job postings"),
         Node("github-boards", "GitHub boards", "source", "tickets and comments"),
         Node("job-boards", "Further job boards", "source", "collected by the server (extensions)"),
+        Node("ams", "Employment service (AMS)", "source", "referral letters, uploaded as PDF"),
         # what LifeOS keeps (vault and state)
         Node("kb-moodle", "Moodle courses", "dataset", f"{kb}/{s.moodle_dir}", s.moodle_dir),
         Node("kb-teams-chats", "Teams chats", "dataset", f"{kb}/{teams}/Chats", f"{teams}/Chats"),
@@ -251,6 +254,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("applications", "Application folders", "dataset", "drafts, frozen PDFs, postings"),
         Node("job-postings", "Job postings", "dataset", "the pool: every posting of every source"),
         Node("postings-commute", "Postings with commute", "dataset", "car and bike times added"),
+        Node("ams-referrals-data", "AMS referrals", "dataset", "assigned postings, kept apart"),
         # actionables: what makes the owner act
         Node(
             "act-university",
@@ -492,6 +496,18 @@ def build_catalog(s: Settings) -> Catalog:
             "prefiltered postings, then the assessment. 'apply' is a recommendation you "
             "review on the Jobs page.",
         ),  # fmt: skip
+        _job(
+            "ams-referrals",
+            "Read and assess AMS referrals",
+            60 if agents_on else 0,
+            inputs=("ams",),
+            outputs=("ams-referrals-data",),
+            quiet_skips=("no referral waits",),
+            ai=("ams-reader", "job-matcher"),
+            description="Reads the referral letters of the employment service you upload on "
+            "the Jobs page (tab AMS) and assesses their postings like recommended ones. They "
+            "never enter the pool, and nothing is learned from them: you have to apply.",
+        ),  # fmt: skip
         # the application cycle: you apply → the writer drafts → you review and send
         Process(
             "start-application",
@@ -499,7 +515,7 @@ def build_catalog(s: Settings) -> Catalog:
             MANUAL,
             "'Apply' on the Jobs page",
             enabled=bool(s.github_token and s.applications_project),
-            inputs=("job-postings",),
+            inputs=("job-postings", "ams-referrals-data"),
             outputs=("applications",),
             reacts_to=("act-job-assessments",),
             reaction="Apply",

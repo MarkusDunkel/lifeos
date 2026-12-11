@@ -12,6 +12,8 @@ import {
   postingsQuery,
   recommendationsQuery,
 } from "./api";
+import { AmsView } from "./Ams";
+import { referralsQuery } from "./amsApi";
 import { DashboardView } from "./Dashboard";
 import { ago, formatEmployment, formatSalary } from "./format";
 import { Badges, PostingDetails } from "./posting";
@@ -28,10 +30,11 @@ const PERIODS: [string, number | null][] = [
 // the map library is heavy: loaded when the tab is opened
 const MapView = lazy(() => import("./MapView"));
 
-export type JobsView = "recommendations" | "catalogue" | "map" | "dashboard";
+export type JobsView = "recommendations" | "ams" | "catalogue" | "map" | "dashboard";
 
 export function JobsPage({ view = "recommendations", onView }: { view?: JobsView; onView?: (view: JobsView) => void }) {
   const open = useQuery(recommendationsQuery).data?.open.length;
+  const assigned = useQuery(referralsQuery).data?.open;
   return (
     <Page width="lg">
       <PageHeader
@@ -51,6 +54,7 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
         onChange={(v: JobsView) => onView?.(v)}
         tabs={[
           { id: "recommendations", label: "Recommendations", count: open || undefined },
+          { id: "ams", label: "AMS", count: assigned || undefined },
           { id: "catalogue", label: "Catalogue" },
           { id: "map", label: "Map" },
           { id: "dashboard", label: "Dashboard" },
@@ -58,6 +62,8 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
       />
       {view === "dashboard" ? (
         <DashboardView />
+      ) : view === "ams" ? (
+        <AmsView />
       ) : view === "catalogue" ? (
         <Catalogue />
       ) : view === "map" ? (

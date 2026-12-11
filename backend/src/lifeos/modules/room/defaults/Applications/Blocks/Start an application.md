@@ -23,4 +23,6 @@ The posting (its text is fetched once and kept, because postings go offline).
 
 - the application folder in the vault, with `Posting.md`
 - a ticket on the applications board, in the column New
+- for a posting the employment service assigned ("Apply now" in the tab AMS): the folder
+  lies in `Career/Applications/AMS/Drafts/`, and the ticket goes to Active at once
 - the contract [[C1 Application started]]

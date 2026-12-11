@@ -19,7 +19,8 @@ vault/
 ```
 
 The vault holds **text only**. Binary files that must not reach git (certificates, the PDFs
-of sent applications, published project sheet versions) live in the file store, a folder
+of sent applications, published project sheet versions, referral letters of the employment
+service) live in the file store, a folder
 beside the vault (`LIFEOS_FILES_ROOT`, default `../files`):
 
 ```
@@ -27,6 +28,7 @@ files/
 ├── certificates/Zeugnisse.pdf        the current certificates (uploaded on the Sent page)
 ├── certificates/sent/<date>-<sha8>.pdf   the copy that went out with an application
 ├── applications/<folder>/*.pdf       frozen letter and CV of a sent application
+├── ams/<id>.pdf                      referral letters of the employment service, as uploaded
 └── project-sheets/<slug>/v<n>.pdf    published versions of a project sheet
 ```
 
@@ -316,6 +318,10 @@ ready/knowledge/Studium/<Subject>/lernstand.jsonl      progress log, one line pe
 ready/knowledge/Career/
   Wishes.md            owner: what a job should offer; read by the AI stages of the job search
   Jobs/decisions.jsonl the owner's yes/no on recommendations and picked postings, appended
+  AMS/<day> <company> – <title>.md   a referral of the employment service: facts in the front
+                       matter (order, received, report_by, reported, application), the posting as body
+  Applications/AMS/    applications to assigned postings (Drafts, Sent, Archive): never a
+                       model for other applications, nothing is learned from them
 ready/knowledge/Career/Profiles/
   Overview.md          owner: profiles + weight % + status, own level per skill, generated curriculum
   Skill-Names.yaml     owner: spellings that mean the same skill (Name: [other, …])

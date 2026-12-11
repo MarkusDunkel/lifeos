@@ -34,7 +34,7 @@ from typing import Any
 from lifeos.core.db import Database
 from lifeos.core.vault import Vault
 from lifeos.modules.jobsearch.dedup import cities, match_key, same_place
-from lifeos.modules.jobsearch.model import Posting
+from lifeos.modules.jobsearch.model import Posting, is_assigned
 from lifeos.modules.jobsearch.source import SourceItem
 
 MAX_RUNS = 50
@@ -244,6 +244,8 @@ class JobStore:
         self, source: str, listing: dict[str, str | None], at: str | None = None
     ) -> dict[str, int]:
         """Record what the board lists now: new ids, ids seen again, ids that went."""
+        if is_assigned(source):
+            raise ValueError(f"postings of {source!r} are assigned: they never enter the pool")
         at = at or now_iso()
         with self.db.transaction() as tx:
             rows = tx.execute(
@@ -317,6 +319,10 @@ class JobStore:
             for raw in items:
                 item = raw if isinstance(raw, SourceItem) else SourceItem(raw)
                 p = item.posting
+                if is_assigned(p.source):
+                    raise ValueError(
+                        f"postings of {p.source!r} are assigned: they never enter the pool"
+                    )
                 stored += 1
                 row = tx.execute(
                     "SELECT posting IS NOT NULL AS has FROM job_postings "

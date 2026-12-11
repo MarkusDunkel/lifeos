@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from lifeos.core.extract.pptx import Slide, extract, slides_markdown
 from lifeos.core.extract.text import ExtractError, dump_front, front_matter, link, mark_deleted
 
@@ -11,8 +13,8 @@ NOTICE = (
 )
 
 
-def render(meta: dict, slides: list[Slide]) -> str:
-    front = {
+def render(meta: dict[str, Any], slides: list[Slide]) -> str:
+    front: dict[str, Any] = {
         "type": "presentation",
         "source": "onedrive",
         "title": meta["title"],

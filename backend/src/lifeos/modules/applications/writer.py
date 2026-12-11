@@ -69,6 +69,7 @@ from lifeos.modules.applications.profile import (
     MASTER_FILE,
     ProfileError,
     application_address,
+    is_assigned_folder,
     load_profile,
 )
 from lifeos.modules.applications.render import RenderError, render
@@ -313,6 +314,20 @@ def instructions(body: str) -> str:
 
 Settings = LlmSettings  # model access settings of the writer
 
+# What the writer is told about an application to a posting the employment service assigned.
+ASSIGNED_NOTE = (
+    "The employment service assigned this posting to the owner: he has to apply, whether the "
+    "job suits him or not. Write a serious application that is meant to succeed, at the honest "
+    "level as always: claim only what the master CV supports, and never write anything that "
+    "aims at not being hired. Where the posting asks for more than he has, say what he brings "
+    "and leave the rest out."
+)
+ASSIGNED_REPORT = (
+    "**Nothing is learned from this application** (it was assigned by the employment service): "
+    "lessons and facts from the comments were used for it only; the lessons file and the "
+    "master CV stay as they are."
+)
+
 
 def application_folder(ctx: RunContext) -> str:
     path = ctx.vault.resolve(INDEX_FILE)
@@ -348,17 +363,24 @@ def lessons_report(lessons: list[tuple[str, str]]) -> str:
 def fit_assessment(ctx: RunContext) -> str:
     """The job matcher's assessment of the posting behind this application, as text for the
     writer: recommendation, strengths, gaps. Empty when there is none (manual posting)."""
+    from lifeos.modules.ams.service import assigned_assessment
     from lifeos.modules.career.matcher import stored_assessment
+    from lifeos.modules.jobsearch.model import is_assigned
 
+    assigned = False
     try:
         index = json.loads(ctx.vault.resolve(INDEX_FILE).read_text(encoding="utf-8"))
-        a = stored_assessment(ctx.vault, str(index[str(ctx.ticket.number)]["posting"]))
+        key = str(index[str(ctx.ticket.number)]["posting"])
+        assigned = is_assigned(key)
+        a = assigned_assessment(ctx.vault, key) if assigned else stored_assessment(ctx.vault, key)
     except (OSError, ValueError, KeyError, TypeError):
         return ""
     if not a:
         return ""
-    lines = [f"Recommendation: {a.get('recommendation')} (fit {a.get('fit')} of 100)",
-             str(a.get("summary", "")).strip()]  # fmt: skip
+    # an assigned posting is applied to in any case: there is no recommendation to follow
+    head = f"Fit {a.get('fit')} of 100" if assigned else (
+        f"Recommendation: {a.get('recommendation')} (fit {a.get('fit')} of 100)")  # fmt: skip
+    lines = [head, str(a.get("summary", "")).strip()]
     for label, key in (("Strengths", "strengths"), ("Gaps", "gaps"), ("Concerns", "red_flags")):
         items = [str(i).strip() for i in a.get(key) or [] if str(i).strip()]
         if items:
@@ -519,6 +541,8 @@ def make_application_writer(
         if fit:
             parts.append(tag("fit_assessment", fit))
             ctx.step("fit assessment of the job matcher given to the writer")
+        if is_assigned_folder(folder):
+            parts.append(tag("assignment", ASSIGNED_NOTE))
         if previous:
             parts.append(tag("previous_draft", previous))
         if owner:
@@ -674,7 +698,8 @@ def make_application_writer(
         if not previous:  # the first draft stays as it was, next to the owner's comments
             write_first_draft(ctx, folder, output.draft, profile)
         paths = [folder]
-        if applied.changed:
+        assigned = is_assigned_folder(folder)  # nothing is learned from it
+        if applied.changed and not assigned:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(applied.data))
             paths.append(MASTER_FILE)
         answers = {item.number: item for item in read_as}
@@ -686,16 +711,18 @@ def make_application_writer(
                               spent.searches, plain, limits)  # fmt: skip
         if reviewed:
             report += "\n\n" + review_answers(ctx, reviewed, answers)
-        if applied.done or applied.rejected:
+        if (applied.done or applied.rejected) and not assigned:
             report += "\n\n" + master_report(ctx, applied.done, applied.rejected)
         if settings.public_url:
             url = f"{settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
         # what holds beyond this application goes to the lessons, for every later run
         lessons = lessons_of(read_as, origins)
-        learned = add_lessons(ctx.vault, lessons)
+        learned = [] if assigned else add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + lessons_report(lessons)
+        if assigned and (lessons or applied.done):
+            report += "\n\n" + ASSIGNED_REPORT
         paths += write_comments(ctx.vault, folder, feedback) + learned
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")
         company = ctx.ticket.title.split(" – ", 1)[0]

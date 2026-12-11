@@ -24,9 +24,13 @@ from pypdf import PdfReader, PdfWriter
 
 from lifeos.core.extract.text import front_matter
 from lifeos.core.files import APPLICATIONS_DIR as STORE_APPLICATIONS
-from lifeos.core.files import CERTIFICATES_DIR, FileStore
+from lifeos.core.files import CERTIFICATES_DIR, FileStore, pdf_pages
 from lifeos.core.vault import Vault, write_atomic
-from lifeos.modules.applications.profile import APPLICATIONS_DIR, PERSONAL_FILE
+from lifeos.modules.applications.profile import (
+    APPLICATIONS_DIR,
+    ASSIGNED_STAGES,
+    PERSONAL_FILE,
+)
 
 SENT_FILE = "sent.yaml"
 CERTIFICATES = f"{CERTIFICATES_DIR}/Zeugnisse.pdf"  # the current file, replaced by an upload
@@ -130,7 +134,12 @@ def read_records(vault: Vault) -> list[dict[str, Any]]:
     # sent applications lie in ``Sent/``; until they are moved there, wherever they are
     found: set[Any] = set()
     if root.is_dir():
-        found = {*root.glob(f"*/{SENT_FILE}"), *root.glob(f"*/*/{SENT_FILE}")}
+        found = {
+            *root.glob(f"*/{SENT_FILE}"),
+            *root.glob(f"*/*/{SENT_FILE}"),
+            # the tree of the assigned applications
+            *vault.resolve(ASSIGNED_STAGES[1]).glob(f"*/{SENT_FILE}"),
+        }
     for file in sorted(found):
         try:
             data = yaml.safe_load(file.read_text(encoding="utf-8"))
@@ -208,11 +217,7 @@ class SentService:
     def set_certificates(self, data: bytes) -> dict[str, Any]:
         if len(data) > MAX_UPLOAD:
             raise SentError("the file is too large", 413)
-        try:
-            pages = len(PdfReader(io.BytesIO(data)).pages) if data.startswith(b"%PDF") else 0
-        except Exception:  # pypdf raises several types on broken files
-            pages = 0
-        if not pages:
+        if not pdf_pages(data):
             raise SentError("this is not a PDF file", 422)
         write_atomic(self.files.resolve(CERTIFICATES), data)
         return self.certificates()

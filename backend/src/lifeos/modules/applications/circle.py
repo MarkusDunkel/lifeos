@@ -69,6 +69,7 @@ from lifeos.modules.applications.profile import (
     MASTER_FILE,
     ProfileError,
     application_address,
+    is_assigned_folder,
     load_profile,
 )
 from lifeos.modules.applications.render import MIN_FILL, Rendered, RenderError, render
@@ -202,6 +203,8 @@ class Circle:
         # the owner's comments of earlier rounds on this application, as the last run left them
         self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
         self.fit = w.fit_assessment(ctx)
+        # assigned by the employment service: nothing is learned from this application
+        self.assigned = is_assigned_folder(self.folder)
         self.name = self.folder.rsplit("/", 1)[-1]
 
         self.cv: w.CvPart | None = None  # the writer's CV
@@ -513,6 +516,8 @@ class Circle:
                  w.tag("research", w.read_text(self.ctx, self.research_rel))]  # fmt: skip
         if self.fit:
             parts.append(w.tag("fit_assessment", self.fit))
+        if self.assigned:
+            parts.append(w.tag("assignment", w.ASSIGNED_NOTE))
         if self.state["revision"]:
             parts.append(w.tag("previous_draft", self.previous))
         if self.earlier:  # what he said about earlier drafts of this application still holds
@@ -1047,7 +1052,7 @@ class Circle:
                            if n <= self.plain]  # fmt: skip
         write_comments(ctx.vault, folder, ticket_comments)
         paths = [folder]
-        if self.applied.changed:
+        if self.applied.changed and not self.assigned:
             write_atomic(ctx.vault.resolve(MASTER_FILE), dump(self.applied.data))
             paths.append(MASTER_FILE)
 
@@ -1078,14 +1083,16 @@ class Circle:
         report += "\n\n" + self._circle_report(why, last)
         if self.reviewed:
             report += "\n\n" + w.review_answers(ctx, self.reviewed, answers)
-        if self.applied.done or self.applied.rejected:
+        if (self.applied.done or self.applied.rejected) and not self.assigned:
             report += "\n\n" + w.master_report(ctx, self.applied.done, self.applied.rejected)
         # what holds beyond this application goes to the lessons, for every later run
         lessons = w.lessons_of(answers.values(), self.origins)
-        learned = add_lessons(ctx.vault, lessons)
+        learned = [] if self.assigned else add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + w.lessons_report(lessons)
             paths += learned
+        if self.assigned and (lessons or self.applied.done):
+            report += "\n\n" + w.ASSIGNED_REPORT
         if self.settings.public_url:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report

@@ -23,6 +23,7 @@ from lifeos.core.vault import FEEDBACK, Vault, write_atomic
 from lifeos.modules.applications.profile import (
     APPLICATIONS_DIR,
     ARCHIVE_DIR,
+    ASSIGNED_DIR,
     CV_DIR,
     DRAFTS_DIR,
     KNOWLEDGE_DIR,
@@ -38,7 +39,8 @@ LETTER, CV = "Anschreiben.md", "Lebenslauf.md"
 
 
 def _stages() -> set[str]:
-    kept = (DRAFTS_DIR, SENT_DIR, ARCHIVE_DIR, KNOWLEDGE_DIR, CV_DIR, OLD_EXAMPLES_DIR)
+    kept = (DRAFTS_DIR, SENT_DIR, ARCHIVE_DIR, KNOWLEDGE_DIR, CV_DIR, OLD_EXAMPLES_DIR,
+            ASSIGNED_DIR)  # fmt: skip
     return {d.rsplit("/", 1)[-1] for d in kept}
 
 

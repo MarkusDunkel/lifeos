@@ -21,8 +21,9 @@ from lifeos.core.vault import Vault
 from lifeos.modules.applications.board import CLOSING, NEW, SENT, BoardItem
 from lifeos.modules.applications.profile import (
     COMMENTS_FILE,
-    SENT_DIR,
     is_application_folder,
+    is_assigned_folder,
+    is_sent_folder,
 )
 from lifeos.modules.applications.service import Applications
 from lifeos.modules.room.contracts import (
@@ -169,10 +170,13 @@ class ApplicationRoom:
     # -- C5 -----------------------------------------------------------------------------------
 
     def learn_due(self, number: int) -> State | None:
-        """The sent application waits for the learning agent (its worker job takes it)."""
+        """The sent application waits for the learning agent (its worker job takes it).
+        Nothing is learned from an assigned application: for it there is no C5."""
         if self.room.definitions.contract(C5) is None:
             return None
         entry = self.applications.index().get(str(number)) or {}
+        if is_assigned_folder(str(entry.get("folder") or "")):
+            return None
         return self.room.learn_due(number, {
             "application": str(entry.get("folder") or ""),
             "ticket": self._ticket(number, entry, SENT),
@@ -195,7 +199,7 @@ class ApplicationRoom:
                     stored = ref(view.file, "files", self.files.root)
                     if stored.get("rev"):
                         pdfs.append(stored)
-        kept = folder.startswith(SENT_DIR + "/") and is_application_folder(folder)
+        kept = is_sent_folder(folder) and is_application_folder(folder)
         comments = ref(f"{folder}/{COMMENTS_FILE}", "vault", self.vault.root)
         return {
             "pdfs": pdfs if len(pdfs) >= 2 else [],  # letter and CV, or it is not frozen
@@ -247,8 +251,10 @@ class ApplicationRoom:
     def _repair_learn(self, repair: Repair) -> str:
         entry = self.applications.index().get(str(repair.ticket)) or {}
         folder = str(entry.get("folder") or "")
-        if not folder.startswith(SENT_DIR + "/"):
+        if not is_sent_folder(folder):
             raise LookupError(f"the application of ticket #{repair.ticket} was not sent")
+        if is_assigned_folder(folder):
+            raise LookupError("an assigned application: nothing is learned from it")
         state = self.learn_due(repair.ticket)
         if state is None:
             raise LookupError("there is no contract C5")

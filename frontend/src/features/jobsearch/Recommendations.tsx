@@ -11,7 +11,7 @@ import { ago, formatSalary } from "./format";
 import { DecisionBar, FitBadges, PostingDetails, SourceBadge, STAGE, VerdictBadge } from "./posting";
 import { ScenarioSelect } from "./Scenarios";
 
-function Points({ title, items, tone }: { title: string; items: string[]; tone: string }) {
+export function Points({ title, items, tone }: { title: string; items: string[]; tone: string }) {
   if (items.length === 0) return null;
   return (
     <div>

@@ -14,6 +14,9 @@ summary: The postings the job search found and the owner may apply to.
 The postings the job search collected and rated. An application starts from one of them, or
 from a posting the owner pastes in by hand.
 
+Postings the employment service assigns (tab AMS of the Jobs page) are a second entry. They
+are kept apart from the pool: the owner has to apply to them, so nothing is learned from them.
+
 ## Where it lies
 
 The Jobs page of LifeOS. Loading and rating postings still belongs to the old control room;

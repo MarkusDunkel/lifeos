@@ -712,9 +712,23 @@ class Matcher:
         posting = self.store.posting(key)
         if posting is None:
             raise ValueError("posting not found")
+        record = self.judge(posting, self.fit.all([key]).get(key), agent, llm, settings, kind)
+        self._store(key, record)
+        a = record["assessment"]
+        self.store.trace(key, "assess", a["recommendation"], a["fit"], kind, record["version"],
+                         at=record["at"])  # fmt: skip
+        return record
+
+    def judge(self, posting: Posting, fit: Fit | None, agent: AgentDef, llm: Llm,
+              settings: LlmSettings, kind: str = "manual",
+              note: str = "") -> dict[str, Any]:  # fmt: skip
+        """Assess a posting and return the record; nothing is stored. The posting need not
+        be in the pool (a posting the employment service assigned is not). The owner's
+        decisions are read as examples, never written. ``note``: what else the model must
+        know about this posting."""
+        key = posting.key
         effort = {"research": "low", "assess": "medium"} | (agent.raw.get("effort") or {})
         searches = int(agent.raw.get("max_searches", 3))
-        fit = self.fit.all([key]).get(key)
         scenario = next((s for s in self.fit.scenarios() if fit and s.key == fit.scenario), None)
         spent = Usage()
         research, used = llm.research(RESEARCH.format(searches=searches),
@@ -739,17 +753,18 @@ class Matcher:
         if mine and mine.get("reason"):
             parts.append(tag("owner_note", "The owner says about this very posting: "
                              + mine["reason"]))  # fmt: skip
+        if note:
+            parts.append(tag("note", note))
         parts.append("Assess this posting for the owner.")
         assessment, used = llm.parse(system, "\n\n".join(parts), Assessment, effort["assess"])
         spent += used
         home_office_question(assessment, scenario)
-        version = self.version()
-        record = {
+        return {
             "key": key,
             "at": self.clock().isoformat(timespec="seconds"),
             "kind": kind,
             "signature": self.signature(),
-            "version": version,
+            "version": self.version(),
             "model": agent.model,
             "billing": agent.billing,
             "usage": {
@@ -761,10 +776,6 @@ class Matcher:
             "assessment": assessment.model_dump(),
             "research": research,
         }
-        self._store(key, record)
-        self.store.trace(key, "assess", assessment.recommendation, assessment.fit, kind, version,
-                         at=record["at"])  # fmt: skip
-        return record
 
     def _profiles_text(self) -> str:
         active = {e.slug for e in self.files.overview().entries if e.status == "active"}

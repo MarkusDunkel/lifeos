@@ -12,6 +12,15 @@ from pydantic import BaseModel, Field, field_validator
 
 SOURCE_PATTERN = re.compile(r"^[a-z0-9-]{1,32}$")
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# Sources whose postings the owner did not choose: the employment service assigns them and
+# he has to apply. They never enter the pool (the store refuses them), so nothing that reads
+# the pool (recommendations, the catalogue, the learning loops) ever sees one.
+ASSIGNED_SOURCES = frozenset({"ams"})
+
+
+def is_assigned(key_or_source: str) -> bool:
+    """A posting key (``source:id``) or a source name of an assigned source."""
+    return key_or_source.partition(":")[0] in ASSIGNED_SOURCES
 
 
 class Location(BaseModel):

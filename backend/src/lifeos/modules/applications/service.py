@@ -19,6 +19,7 @@ import re
 import shutil
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -41,16 +42,17 @@ from lifeos.modules.applications.board import (
 )
 from lifeos.modules.applications.model import Address
 from lifeos.modules.applications.profile import (
-    ARCHIVE_DIR,
+    ASSIGNED_STAGES,
     COMMENTS_FILE,
     DRAFTS_DIR,
-    SENT_DIR,
     ProfileError,
     application_address,
     is_application_folder,
+    is_sent_folder,
     load_personal,
+    stage_dirs,
 )
-from lifeos.modules.jobsearch.model import Posting
+from lifeos.modules.jobsearch.model import Posting, is_assigned
 from lifeos.modules.jobsearch.store import JobStore
 
 log = logging.getLogger("lifeos.applications")
@@ -76,6 +78,16 @@ class ManualPosting(BaseModel):
     place: str = Field(default="", max_length=200)
     url: str = Field(default="", max_length=1000)
     text: str = Field(min_length=1, max_length=100_000)
+
+
+@dataclass(frozen=True)
+class Assigned:
+    """A posting the employment service assigned: the owner has to apply. It is not in the
+    pool; its application lies in a tree of its own and nothing is learned from it."""
+
+    posting: Posting
+    received: str | None = None  # the day of the referral letter
+    scenario: str | None = None  # key of the living scenario its place belongs to
 
 
 def folder_name(day: str, company: str, title: str) -> str:
@@ -112,13 +124,15 @@ def posting_markdown(posting: Posting, imported: str | None) -> str:
     return dump_front({k: v for k, v in front.items() if v}) + "\n" + "\n".join(body)
 
 
-def issue_body(posting: Posting, folder: str, address: str = "") -> str:
+def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool = False) -> str:
     lines = [
         f"**{posting.company}** – {posting.title}",
         "",
         f"- Place: {posting.place() or '–'}",
         f"- Posting: {posting.url}" if posting.url else "- Posting: (entered by hand)",
     ]
+    if assigned:
+        lines.append("- Assigned by the employment service (AMS)")
     if posting.skills:
         lines.append(f"- Technologies: {', '.join(posting.skills)}")
     if address:
@@ -264,6 +278,8 @@ class Applications:
         self.on_started: Callable[[int, dict[str, Any]], Any] | None = None
         # told when an application's folder moved (ticket number, new folder)
         self.on_moved: Callable[[int, str], Any] | None = None
+        # the posting behind the key of an assigned application (it is not in the pool)
+        self.assigned_posting: Callable[[str], Posting | None] | None = None
 
     def missing(self) -> list[str]:
         missing = []
@@ -286,14 +302,22 @@ class Applications:
         rows = [{"issue": int(n), **entry} for n, entry in self.index().items()]
         return sorted(rows, key=lambda r: r.get("created", ""), reverse=True)
 
-    def start(self, posting_key: str | None = None, manual: ManualPosting | None = None) -> dict:
+    def start(self, posting_key: str | None = None, manual: ManualPosting | None = None,
+              assigned: Assigned | None = None) -> dict[str, Any]:  # fmt: skip
+        """Start an application to a posting of the pool, to one pasted by hand, or to one
+        the employment service assigned. An assigned one goes to **Active** at once (the owner
+        has to apply anyway), as the last step: the writer must find the folder."""
         if self.missing():
             raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
-        if (posting_key is None) == (manual is None):
+        if sum(x is not None for x in (posting_key, manual, assigned)) != 1:
             raise ApplicationError("give either a posting or a manual posting")
+        if posting_key is not None and is_assigned(posting_key):
+            raise ApplicationError("an assigned posting is started from its referral", 400)
         with self._lock:
             imported = None
-            if posting_key is not None:
+            if assigned is not None:
+                posting, imported = assigned.posting, assigned.received
+            elif posting_key is not None:
                 posting = self.jobs.posting(posting_key)
                 entry = self.jobs.entry(posting_key)
                 if posting is None or entry is None:
@@ -317,10 +341,18 @@ class Applications:
                     posting.locations = [Location(city=manual.place)]
 
             day = datetime.now(self.tz).date().isoformat()
-            folder = f"{DRAFTS_DIR}/{folder_name(day, posting.company, posting.title)}"
-            address = self._address_for(posting_key, posting)
+            drafts = ASSIGNED_STAGES[0] if assigned is not None else DRAFTS_DIR
+            folder = f"{drafts}/{folder_name(day, posting.company, posting.title)}"
+            if assigned is not None:
+                folder = _free(self.vault, folder)
+            address = self._address_for(
+                posting_key, posting, assigned.scenario if assigned is not None else None
+            )
             issue = self._create_ticket(
-                posting, folder, address.label or address.key if address else ""
+                posting,
+                folder,
+                address.label or address.key if address else "",
+                assigned=assigned is not None,
             )
 
             created = datetime.now(UTC).isoformat(timespec="seconds")
@@ -336,6 +368,8 @@ class Applications:
             }
             if address:
                 front["address"] = address.key
+            if assigned is not None:
+                front["assigned"] = posting.source
             text = (
                 f"# Application: {posting.company} – {posting.title}\n\n"
                 f"Ticket: {issue['url']}\n\nPosting: [[Posting]]\n\n## History\n\n"
@@ -355,6 +389,8 @@ class Applications:
                 "item_id": issue["item_id"],
                 "created": created,
             }
+            if assigned is not None:
+                index[str(issue["number"])]["assigned"] = posting.source
             write_atomic(
                 self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
             )
@@ -368,7 +404,24 @@ class Applications:
                     self.on_started(issue["number"], index[str(issue["number"])])
                 except Exception:  # the application exists; the room catches up on its own
                     log.exception("control room: contract for #%s not written", issue["number"])
-            return {"issue": issue["number"], "url": issue["url"], "folder": folder}
+            out: dict[str, Any] = {"issue": issue["number"], "url": issue["url"],
+                                   "folder": folder}  # fmt: skip
+            if assigned is not None:
+                out["active"] = self._activate(issue["item_id"])
+            return out
+
+    def _activate(self, item_id: str) -> bool:
+        """Move a ticket to Active. False when the board refused: the application exists,
+        and the owner moves the ticket himself."""
+        assert self.github is not None and self.project_ref
+        try:
+            gh = self.github()
+            project = gh.project(*split_project(self.project_ref))
+            gh.set_field(project.id, item_id, project.fields[STATUS], ACTIVE)
+        except GitHubError:
+            log.exception("the new ticket could not be moved to %s", ACTIVE)
+            return False
+        return True
 
     def resnapshot(self, number: int) -> str:
         """Write ``Posting.md`` of an application again from the stored posting (a repair:
@@ -381,10 +434,13 @@ class Applications:
         if path.is_file():
             return "the snapshot is there"
         key = str(entry.get("posting") or "")
-        posting = self.jobs.posting(key) if key and not key.startswith("manual:") else None
+        if is_assigned(key):
+            posting = self.assigned_posting(key) if self.assigned_posting else None
+        else:
+            posting = self.jobs.posting(key) if key and not key.startswith("manual:") else None
         if posting is None:
             raise ApplicationError("the posting is no longer stored; paste it by hand", 409)
-        stored = self.jobs.entry(key) or {}
+        stored = ({} if is_assigned(key) else self.jobs.entry(key)) or {}
         write_atomic(path, posting_markdown(posting, stored.get("firstSeen")))
         if self.committer:
             self.committer([folder], f"application: snapshot restored, ticket #{number}\n")
@@ -426,7 +482,7 @@ class Applications:
             if entry is None:
                 return False
             posting = entry.get("posting")
-            if posting and self.jobs.entry(posting) is not None:
+            if posting and not is_assigned(posting) and self.jobs.entry(posting) is not None:
                 self.jobs.mark(posting, application=None)
             folder = entry.get("folder")
             archived = self.archive(folder, f"ticket #{number} {reason}") if folder else None
@@ -495,9 +551,11 @@ class Applications:
 
     # -- sender address ---------------------------------------------------------------------
 
-    def _address_for(self, posting_key: str | None, posting: Posting) -> Address | None:
+    def _address_for(self, posting_key: str | None, posting: Posting,
+                     scenario_key: str | None = None) -> Address | None:  # fmt: skip
         """The sender address a new application starts with: the one of the posting's living
-        scenario (``address`` / ``address_in`` in the scenarios), else the default one."""
+        scenario (``address`` / ``address_in`` in the scenarios), else the default one.
+        ``scenario_key``: the scenario of a posting that is not in the pool."""
         from lifeos.modules.career.scenarios import address_of, load_scenarios
 
         try:
@@ -505,9 +563,11 @@ class Applications:
         except ProfileError:
             return None
         key = ""
-        if posting_key is not None:
-            stored = self.jobs.fits([posting_key]).get(posting_key)
-            wanted = stored[0].get("scenario") if stored else None
+        if posting_key is not None or scenario_key is not None:
+            wanted = scenario_key
+            if posting_key is not None:
+                stored = self.jobs.fits([posting_key]).get(posting_key)
+                wanted = stored[0].get("scenario") if stored else None
             scenario = next((s for s in load_scenarios(self.vault) if s.key == wanted), None)
             key = address_of(scenario, [loc.region for loc in posting.locations])
         return personal.address(key)
@@ -622,10 +682,10 @@ class Applications:
     def _to_sent(self, number: int, folder: str) -> list[str]:
         """Move the application of ticket ``number`` into ``Sent/`` (no-op when it is there);
         returns the vault paths that changed."""
-        if folder.startswith(f"{SENT_DIR}/"):
+        if is_sent_folder(folder):
             return []
         name = folder.rsplit("/", 1)[-1]
-        target = _free(self.vault, f"{SENT_DIR}/{name}")
+        target = _free(self.vault, f"{stage_dirs(folder)[1]}/{name}")
         paths = move_application(self.vault, folder, target)
         index = self.index()
         if str(number) in index:
@@ -689,7 +749,7 @@ class Applications:
         source = self.vault.resolve(folder)
         if not source.is_dir():
             return None
-        target_rel = _free(self.vault, f"{ARCHIVE_DIR}/{source.name}")
+        target_rel = _free(self.vault, f"{stage_dirs(folder)[2]}/{source.name}")
         move_application(self.vault, folder, target_rel)
         target = self.vault.resolve(target_rel)
         summary = target / "Application.md"
@@ -708,7 +768,8 @@ class Applications:
             write_atomic(summary, dump_front(front) + "\n" + body)
         return target_rel
 
-    def _create_ticket(self, posting: Posting, folder: str, address: str = "") -> dict[str, Any]:
+    def _create_ticket(self, posting: Posting, folder: str, address: str = "",
+                       assigned: bool = False) -> dict[str, Any]:  # fmt: skip
         assert self.github is not None and self.repo and self.project_ref
         gh = self.github()
         meta = gh.repo(self.repo)
@@ -723,7 +784,7 @@ class Applications:
             meta.id,
             {
                 "title": f"{posting.company} – {posting.title}"[:250],
-                "body": issue_body(posting, folder, address),
+                "body": issue_body(posting, folder, address, assigned),
                 "labelIds": [meta.labels[LABEL]],
             },
         )

@@ -31,6 +31,8 @@ from lifeos.core.git_sync import background_committer, git_sync_for
 from lifeos.core.vault import RevisionConflict, Vault, VaultPathError
 from lifeos.mcp_server.http import mount_mcp
 from lifeos.mcp_server.server import build_mcp
+from lifeos.modules.ams.router import build_router as ams_router
+from lifeos.modules.ams.service import AmsError, AmsService
 from lifeos.modules.applications.router import build_router as applications_router
 from lifeos.modules.applications.service import ApplicationError, Applications
 from lifeos.modules.calendar.router import build_router as calendar_router
@@ -145,6 +147,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def _sent(_: Request, exc: SentError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
+    @app.exception_handler(AmsError)
+    async def _ams(_: Request, exc: AmsError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
     @app.exception_handler(ApplicationError)
     async def _application(_: Request, exc: ApplicationError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
@@ -213,6 +219,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sheets=sheets,
     )
     app.include_router(applications_router(applications))
+    app.include_router(ams_router(AmsService(
+        vault, files, applications, committer=background_committer(git),
+        timezone=settings.timezone,
+    )))  # fmt: skip
     room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
                 definitions=Definitions(vault))  # fmt: skip
     room_holder.append(ApplicationRoom(room, vault, files, applications))

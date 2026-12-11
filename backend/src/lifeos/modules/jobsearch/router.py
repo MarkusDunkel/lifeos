@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from lifeos.core.vault import write_atomic
 from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, stage_of
-from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting
+from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting, is_assigned
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import ENTRY_COLUMNS, JobStore, _entry, priority, split_key
 
@@ -84,7 +84,7 @@ def build_router(
     decisions = decisions or Decisions(store.vault)
 
     def _source(value: str) -> str:
-        if not SOURCE_PATTERN.match(value):
+        if not SOURCE_PATTERN.match(value) or is_assigned(value):
             raise HTTPException(400, "invalid source")
         return value
 

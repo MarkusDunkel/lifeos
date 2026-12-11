@@ -29,7 +29,12 @@ from lifeos.agents.config import AgentDef
 from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
 from lifeos.agents.team import AgentBlocked, Proposal, RunContext, RunResult
 from lifeos.core.vault import write_atomic
-from lifeos.modules.applications.profile import APPLICATIONS_DIR, GUIDE_FILE, MASTER_FILE
+from lifeos.modules.applications.profile import (
+    APPLICATIONS_DIR,
+    GUIDE_FILE,
+    MASTER_FILE,
+    is_assigned_folder,
+)
 from lifeos.modules.applications.writer import (
     FeedbackItem,
     ProposalItem,
@@ -157,7 +162,9 @@ def past_applications(ctx: RunContext) -> str:
         return "(none)"
     names = []
     for folder in sorted(root.rglob("*")):
-        if folder.is_dir() and (folder / "Posting.md").is_file():
+        if not folder.is_dir() or not (folder / "Posting.md").is_file():
+            continue
+        if not is_assigned_folder(ctx.vault.relative(folder)):  # those he did not choose
             names.append(f"- {ctx.vault.relative(folder).removeprefix(APPLICATIONS_DIR + '/')}")
     return "\n".join(names) or "(none)"
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, formatEmployment, formatSalary } from "./format";
+import { ago, deadline, formatEmployment, formatSalary } from "./format";
 
 describe("formatSalary", () => {
   it("shows the minimum with its unit", () => {
@@ -29,5 +29,24 @@ describe("ago", () => {
 describe("formatEmployment", () => {
   it("translates schema.org values", () => {
     expect(formatEmployment(["FULL_TIME", "PART_TIME"])).toBe("full-time, part-time");
+  });
+});
+
+describe("deadline", () => {
+  const now = new Date(2026, 2, 9, 15, 0);
+
+  it("counts the days that are left", () => {
+    expect(deadline("2026-03-14", now)).toEqual({ text: "5 days left", tone: "neutral" });
+    expect(deadline("2026-03-10", now)).toEqual({ text: "1 day left", tone: "warn" });
+  });
+
+  it("warns on the day and after it", () => {
+    expect(deadline("2026-03-09", now)).toEqual({ text: "due today", tone: "error" });
+    expect(deadline("2026-03-08", now)).toEqual({ text: "1 day overdue", tone: "error" });
+    expect(deadline("2026-03-01", now)).toEqual({ text: "8 days overdue", tone: "error" });
+  });
+
+  it("is nothing without a day", () => {
+    expect(deadline("", now)).toBeNull();
   });
 });

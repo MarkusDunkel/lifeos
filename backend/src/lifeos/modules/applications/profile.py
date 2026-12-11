@@ -27,6 +27,11 @@ DRAFTS_DIR = f"{APPLICATIONS_DIR}/Drafts"  # applications in work
 SENT_DIR = f"{APPLICATIONS_DIR}/Sent"  # sent applications, frozen: the models for new ones
 ARCHIVE_DIR = f"{APPLICATIONS_DIR}/Archive"  # abandoned, never a model
 STAGES = (DRAFTS_DIR, SENT_DIR, ARCHIVE_DIR)
+# Applications to postings the employment service assigned (the owner has to apply, whether
+# the job suits him or not) lie in a tree of their own, outside of what the writer and the
+# learning agent read: nothing is learned from them, and they are never a model.
+ASSIGNED_DIR = f"{APPLICATIONS_DIR}/AMS"
+ASSIGNED_STAGES = (f"{ASSIGNED_DIR}/Drafts", f"{ASSIGNED_DIR}/Sent", f"{ASSIGNED_DIR}/Archive")
 # the layout until 2026-12-10, for the migrations: copies of sent letters and CVs, the guide,
 # the master CV next to the applications
 OLD_EXAMPLES_DIR = f"{APPLICATIONS_DIR}/Examples"
@@ -44,11 +49,28 @@ LEARNED_FILE = "Learned.md"  # in a sent application: what the learning agent to
 
 
 def is_application_folder(folder: str) -> bool:
-    """``folder`` names an application: one level below Drafts, Sent or Archive."""
+    """``folder`` names an application: one level below Drafts, Sent or Archive (of the
+    ordinary applications or of the assigned ones)."""
     folder = folder.strip("/")
     return any(
-        folder.startswith(f"{stage}/") and "/" not in folder[len(stage) + 1 :] for stage in STAGES
+        folder.startswith(f"{stage}/") and "/" not in folder[len(stage) + 1 :]
+        for stage in (*STAGES, *ASSIGNED_STAGES)
     )
+
+
+def is_assigned_folder(folder: str) -> bool:
+    """``folder`` lies in the tree of the assigned applications."""
+    return folder.strip("/").startswith(f"{ASSIGNED_DIR}/")
+
+
+def stage_dirs(folder: str) -> tuple[str, str, str]:
+    """Drafts, Sent and Archive of the tree ``folder`` belongs to."""
+    return ASSIGNED_STAGES if is_assigned_folder(folder) else STAGES
+
+
+def is_sent_folder(folder: str) -> bool:
+    """``folder`` is a sent application (of either tree)."""
+    return folder.strip("/").startswith(f"{stage_dirs(folder)[1]}/")
 
 
 class ProfileError(Exception):

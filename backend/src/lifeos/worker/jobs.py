@@ -385,6 +385,48 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
     return run
 
 
+def ams_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """Referral letters of the employment service the owner uploaded: read them
+    (``agents/ams-reader.md``) and assess their postings like recommended ones. Nothing of it
+    enters the job pool (see :mod:`lifeos.modules.ams.service`)."""
+    from lifeos.agents.config import load_config
+    from lifeos.agents.workflows import llm_settings
+    from lifeos.core.files import FileStore
+    from lifeos.modules.ams.service import AGENT, SOURCE, AmsReader
+    from lifeos.modules.career.matcher import Matcher, default_llm_for
+    from lifeos.modules.career.prefilter import FitIndex
+    from lifeos.modules.jobsearch.geo import Geocoder
+    from lifeos.modules.jobsearch.source import PushedSource
+    from lifeos.modules.jobsearch.store import JobStore
+
+    vault = Vault.open(settings.vault_root)
+    store = JobStore(vault)
+    # a fit index of its own: it knows the source and looks places up, but writes no posting.
+    # Driving minutes are estimated (the commute job only fetches those of the pool).
+    source = PushedSource(SOURCE, "AMS", steps=("geocode", "skills_from_text"))
+    fit = FitIndex(vault, store, [source], Geocoder(store), drive_times=False)
+    model = llm_settings(settings)
+
+    def commit(paths: list[str], message: str) -> None:
+        if git.commit_paths(paths, message):
+            git.run()
+
+    reader = AmsReader(vault, FileStore.open(settings.files_dir),
+                       Matcher(vault, store, fit, settings.timezone), fit, commit=commit,
+                       timezone=settings.timezone)  # fmt: skip
+
+    def run() -> JobResult:
+        if not reader.due():
+            return JobResult("skipped", "no referral waits")
+        if AGENT not in load_config(vault).agents:
+            return JobResult("skipped", f"no agents/{AGENT}.md in the vault")
+        events = reader.run(default_llm_for(model), model)
+        failed = any(" failed" in e for e in events)
+        return JobResult("error" if failed else "ok", "; ".join(events) or "nothing to do")
+
+    return run
+
+
 def commute_job(settings: Settings) -> Callable[[], JobResult]:
     """Fetch the driving times the prefilter is waiting for (homes → posting locations)."""
     from lifeos.modules.career.commute import Commutes, OrsClient, waiting
@@ -691,6 +733,7 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
     if settings.agents_interval > 0:
         jobs.append(Job("agents", Every(settings.agents_interval), agents_job(settings, git)))
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))
+        jobs.append(Job("ams-referrals", Every(60), ams_job(settings, git)))
     if settings.ors_api_key:
         jobs.append(Job("commute", Every(600), commute_job(settings)))
     if settings.jobs_collect_interval > 0:
