@@ -8,11 +8,16 @@ has not worked in yet and
   stayed open, ties the topic to the skills of the job profiles and names its neighbours;
 - parks topics of low relevance (``Learning/Parking.md``);
 - keeps ``Learning/How I learn.md`` up to date;
-- reports, per profile and skill, what the talks show: an estimate 0–3 with its evidence.
+- reports, per skill of the profiles, what the talks show: a level 0–3 with its evidence.
 
-The code writes that report into ``Career/Profiles/<profile>/Progress.md``. The owner's own
-level in the overview and the profile itself are never changed: the estimate stands beside
-the own level, and a gap becomes a proposal.
+The code writes that report into ``Career/Profiles/<profile>/Progress.md`` and the level
+into the overview (``Career/Profiles/Overview.md``, column level, with a short note), up and
+down. A level the owner set by hand since the gardener last wrote it is his and stays; the
+report then carries a proposal instead. When the owner said in a talk which role he prepares
+for, the agent also reports new weights of the profiles, which the code writes into the
+overview. Then the curriculum is recalculated, so that the next talks start from where he
+stands and what he wants now. The profiles themselves are never changed: they are the
+owner's way to steer.
 
 What the agent may change is what its block states under ``access.write``; a change it made
 elsewhere is taken back. The run ends with one commit and an entry in the gardener's log,
@@ -40,9 +45,16 @@ from lifeos.agents.claude_code import (
     ClaudeCodeError,
     SubscriptionLimit,
 )
+from lifeos.agents.comments import Texts
 from lifeos.core.vault import Vault, write_atomic
 from lifeos.modules.career import curriculum, tables
-from lifeos.modules.career.profiles import PROFILES_DIR, CareerFiles, Profile, skill_key
+from lifeos.modules.career.profiles import (
+    OVERVIEW_FILE,
+    PROFILES_DIR,
+    CareerFiles,
+    Profile,
+    skill_key,
+)
 from lifeos.modules.room.access import knowledge_text, may_write, places_text
 from lifeos.modules.room.definitions import BlockDef, Definitions
 from lifeos.modules.talk.store import Note, TalkLine, TalkStore
@@ -57,6 +69,7 @@ TIMEOUT_MINUTES = 45
 MAX_TURNS = 150
 PROGRESS_FILE = "Progress.md"
 PROGRESS_HEADER = ["Skill", "AI estimate", "Own level", "Evidence", "Topics", "Proposal", "Updated"]
+NOTE_MARK = "Talks"  # how a level the gardener wrote starts its note in the overview
 
 Claude = Callable[[int], ClaudeCode]  # a client with this timeout in seconds
 Commit = Callable[[list[str], str], Any]
@@ -75,17 +88,24 @@ class TopicChange(BaseModel):
 class SkillProgress(BaseModel):
     profile: str = Field(description="the folder name of the profile, as <profiles> gives it")
     skill: str = Field(description="the skill exactly as the profile's table names it")
-    estimate: int = Field(ge=0, le=3, description="0 none, 1 basics, 2 can use it, 3 strong")
+    estimate: int = Field(
+        ge=0, le=3, description="his level now: 0 none, 1 basics, 2 can use it, 3 strong"
+    )
     evidence: str = Field(
         description="what in the talks shows it, with dates; what is still missing for the "
         "next level"
     )
-    topics: list[str] = Field(default_factory=list[str], description="hub topics it rests on")
-    proposal: str = Field(
+    note: str = Field(
         default="",
-        description="only when the estimate differs from the owner's own level: what you "
-        "propose he sets, in one sentence",
+        description="the gist in a few words for the overview, e.g. 'explained RBAC scopes, "
+        "unsure on Entra vs Azure roles'",
     )
+    topics: list[str] = Field(default_factory=list[str], description="hub topics it rests on")
+
+
+class Weight(BaseModel):
+    profile: str = Field(description="the folder name of the profile")
+    weight: float = Field(ge=0, le=100, description="percent; the active profiles add up to 100")
 
 
 class Gardened(BaseModel):
@@ -100,8 +120,18 @@ class Gardened(BaseModel):
     )
     suggestions: list[str] = Field(
         default_factory=list[str],
-        description="skills a profile lacks although the talks and the market point to "
-        "them; you do not change the profiles yourself",
+        description="for the owner, who steers the profiles: skills a profile lacks although "
+        "the talks point to them, and skills that turn out to matter little",
+    )
+    weights: list[Weight] = Field(
+        default_factory=list[Weight],
+        description="only when the owner said in a talk how he weighs his profiles now: the "
+        "new weight of every active profile, adding up to 100; else empty",
+    )
+    weights_said: str = Field(
+        default="",
+        description="the talk note (with its date) in which he said it, quoted; required "
+        "with `weights`",
     )
     open: list[str] = Field(default_factory=list[str], description="what only the owner can decide")
 
@@ -160,13 +190,22 @@ def hub_text(notes: list[Note]) -> str:
     return "\n".join(rows)
 
 
-def log_entry(result: Gardened, changed: list[str], refused: list[str],
-              dropped: list[str]) -> str:  # fmt: skip
+def log_entry(
+    result: Gardened,
+    changed: list[str],
+    refused: list[str],
+    dropped: list[str],
+    weights: str = "",
+    levels: list[str] | None = None,
+) -> str:
     lines = [result.summary.strip(), ""]
+    if weights:
+        lines += [f"**Profile weights:** {weights}", ""]
     for t in result.topics:
         stage = f", {t.stage}" if t.stage else ""
         lines.append(f"- **{t.topic}** – {t.action}{stage}, relevance {t.relevance}: {t.why}")
     for title, items in (
+        ("Levels changed in the overview", levels or []),
         ("Progress reported", [f"{p.profile} · {p.skill}: {p.estimate}" for p in result.progress]),
         ("Skills a profile may lack", result.suggestions),
         ("For the owner to decide", result.open),
@@ -225,9 +264,9 @@ class Gardener:
                 rows.append([
                     need.name, curriculum.SHARE_NAMES[need.share],
                     "–" if own is None or own.level is None else str(own.level),
-                    old[1] if old else "–", old[3] if old else "",
+                    own.note if own else "", old[3] if old else "",
                 ])  # fmt: skip
-            head = ["Skill", "Share", "Own level", "AI estimate so far", "Evidence so far"]
+            head = ["Skill", "Share", "Level now", "Where the level comes from", "Evidence so far"]
             parts.append(
                 f"### {profile.title}\n\nfolder: `{profile.slug}` · weight {w.weight:g} %\n\n"
                 + tables.render(head, rows)
@@ -236,9 +275,10 @@ class Gardener:
 
     def write_progress(
         self, progress: list[SkillProgress], day: str
-    ) -> tuple[list[str], list[str]]:
-        """Merge the reported progress into the profiles' files. Returns the files written
-        and what could not be placed."""
+    ) -> tuple[list[str], list[str], dict[str, tuple[str, int, str]]]:
+        """Merge the reported progress into the profiles' files and work out the levels for
+        the overview. Returns the files written, what could not be placed, and the levels to
+        set (canonical skill key -> name, level, note)."""
         profiles = {p.slug: p for p in self.career.profiles()}
         overview = self.career.overview()
         aliases, levels = overview.aliases(), overview.level_of()
@@ -252,6 +292,14 @@ class Gardener:
                 dropped.append(f"{item.profile} · {item.skill}: not a skill of this profile")
             else:
                 by_profile.setdefault(profile.slug, []).append(item)
+        # The gardener's last level of a skill, from any progress file: when the overview says
+        # otherwise now, the owner set it by hand and it stays his.
+        last: dict[str, str] = {}
+        for slug in profiles:
+            for key, row in self._progress_rows(slug).items():
+                if row[1].isdigit():
+                    last[aliases.get(key, key)] = row[1]
+        to_set: dict[str, tuple[str, int, str]] = {}
         written: list[str] = []
         for slug, items in by_profile.items():
             profile = profiles[slug]
@@ -259,18 +307,125 @@ class Gardener:
             for item in items:
                 k = aliases.get(skill_key(item.skill), skill_key(item.skill))
                 own = levels.get(k)
+                current = None if own is None else own.level
                 name = next(
                     s.name for s in profile.skills if skill_key(s.name) == skill_key(item.skill)
                 )
+                by_hand = k in last and current is not None and str(current) != last[k]
+                proposal = ""
+                if by_hand and current != item.estimate:
+                    proposal = f"You set {current} by hand; the talks show {item.estimate}."
+                elif not by_hand:
+                    note = item.note.strip() or item.evidence.strip()
+                    to_set[k] = (own.name if own else name, item.estimate,
+                                 f"{NOTE_MARK} {day}: {note}")  # fmt: skip
+                    current = item.estimate
                 rows[skill_key(name)] = [
-                    name, str(item.estimate),
-                    "–" if own is None or own.level is None else str(own.level),
-                    item.evidence.strip(), ", ".join(item.topics), item.proposal.strip(), day,
+                    name, str(item.estimate), "–" if current is None else str(current),
+                    item.evidence.strip(), ", ".join(item.topics), proposal, day,
                 ]  # fmt: skip
             write_atomic(self.vault.resolve(self._progress_path(slug)),
                          self._progress_markdown(profile, rows))  # fmt: skip
             written.append(self._progress_path(slug))
-        return written, dropped
+        return written, dropped, to_set
+
+    @staticmethod
+    def _set_levels(text: str, to_set: dict[str, tuple[str, int, str]],
+                    aliases: dict[str, str]) -> tuple[str, list[str]]:  # fmt: skip
+        """``text`` of the overview with the levels set; new skills get a row of their own."""
+        table = tables.find(text, "skill", "skills", "kompetenz")
+        if table is None or not to_set:
+            return text, []
+        level_col = table.column("level", "stand", "stufe")
+        level_col = 1 if level_col is None else level_col
+        note_col = table.column("note", "notiz", "notes", "anmerkung")
+        width = len(table.header)
+        lines = text.splitlines()
+        done: list[str] = []
+        left = dict(to_set)
+        for offset, row in enumerate(table.rows):
+            name = tables.wiki_label(tables.cell(row, 0))
+            k = aliases.get(skill_key(name), skill_key(name))
+            if k not in left or any("|" in c for c in row):
+                continue
+            _, level, note = left.pop(k)
+            cells = [*row, *([""] * (width - len(row)))]
+            before = cells[level_col].strip() or "–"
+            cells[level_col] = str(level)
+            if note_col is not None:
+                cells[note_col] = tables.escape(note)
+            lines[table.start + 2 + offset] = "| " + " | ".join(cells) + " |"
+            if before != str(level):
+                done.append(f"{name} {before} → {level}")
+        new_rows: list[list[str]] = []
+        for name, level, note in left.values():
+            cells = [""] * width
+            cells[0], cells[level_col] = name, str(level)
+            if note_col is not None:
+                cells[note_col] = note
+            new_rows.append(cells)
+            done.append(f"{name} – → {level}")
+        new = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+        if new_rows:
+            table = tables.find(new, "skill", "skills", "kompetenz")
+            assert table is not None
+            new = tables.append_rows(new, table, new_rows)
+        return new, done
+
+    @staticmethod
+    def _set_weights(text: str, result: Gardened, active: set[str]) -> tuple[str, str]:
+        """``text`` of the overview with the weights the owner stated in a talk."""
+        if not result.weights:
+            return text, ""
+        if not result.weights_said.strip():
+            return text, "not changed: no talk note was quoted for the new weights"
+        table = tables.find(text, "profile", "profil", "profiles", "profile (ordner)")
+        if table is None:
+            return text, "not changed: the overview has no profile table"
+        column = table.column("weight", "gewicht", "%")
+        column = 1 if column is None else column
+        wanted = {w.profile.strip().strip("`/"): w.weight for w in result.weights}
+        if set(wanted) != active:
+            return text, "not changed: the weights must name exactly the active profiles"
+        if abs(sum(wanted.values()) - 100) > 0.5:
+            return text, f"not changed: the weights add up to {sum(wanted.values()):g}, not 100"
+        lines = text.splitlines()
+        before: list[str] = []
+        for offset, row in enumerate(table.rows):
+            slug = tables.wiki_target(tables.cell(row, 0)).rstrip("/").split("/")[-1]
+            if slug not in wanted or column >= len(row):
+                continue
+            if any("|" in c for c in row):  # a cell with a pipe cannot be written back safely
+                return text, "not changed: the profile table has a cell with a pipe"
+            before.append(f"{slug} {row[column]}")
+            cells = [*row]
+            cells[column] = f"{wanted[slug]:g}"
+            lines[table.start + 2 + offset] = "| " + " | ".join(cells) + " |"
+        new = "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+        if new == text:
+            return text, ""
+        after = ", ".join(f"{slug} {weight:g}" for slug, weight in wanted.items())
+        said = result.weights_said.strip()
+        return new, f"{after} (before: {', '.join(before)}). He said: {said}"
+
+    def write_overview(self, result: Gardened, to_set: dict[str, tuple[str, int, str]],
+                       day: str) -> tuple[list[str], list[str], str]:  # fmt: skip
+        """Levels and weights into the overview, then the curriculum recalculated. Returns
+        the files written, the levels changed and what happened to the weights."""
+        text = self.career.overview_text()
+        if not text:
+            return [], [], "not changed: there is no overview" if result.weights else ""
+        overview = self.career.overview()
+        active = {e.slug for e in overview.entries if e.status == "active"}
+        new, levels = self._set_levels(text, to_set, overview.aliases())
+        new, weights = self._set_weights(new, result, active)
+        if new == text:
+            return [], levels, weights
+        write_atomic(self.vault.resolve(OVERVIEW_FILE), new)
+        plan = curriculum.compute(self.career.profiles(), self.career.overview())
+        block = curriculum.block(plan, Texts.load(self.vault), day)
+        write_atomic(self.vault.resolve(OVERVIEW_FILE), curriculum.with_block(new, block))
+        return [OVERVIEW_FILE], levels, weights
 
     @staticmethod
     def _progress_markdown(profile: Profile, rows: dict[str, list[str]]) -> str:
@@ -282,9 +437,9 @@ class Gardener:
             f"# Progress: {profile.title}\n\n"
             "Written by the talk gardener from the talks in `Learning/Talks/`; do not edit, "
             "a row is replaced when new talks touch its skill. The AI estimate is what the "
-            "talks show (0 none, 1 basics, 2 can use it, 3 strong). The own level is the "
-            "one set in the overview: only the owner changes it, a proposal says when the "
-            "two drift apart.\n\n" + tables.render(PROGRESS_HEADER, ordered) + "\n"
+            "talks show (0 none, 1 basics, 2 can use it, 3 strong); it is also written as the "
+            "level into the overview. A level you set there by hand stays yours: the row "
+            "then carries a proposal.\n\n" + tables.render(PROGRESS_HEADER, ordered) + "\n"
         )
 
     # -- one run --------------------------------------------------------------------------------
@@ -338,14 +493,16 @@ class Gardener:
                 _undo(root, rel)
             raise RuntimeError(f"the answer did not match the expected format: {exc}") from exc
 
-        progress, dropped = self.write_progress(
-            result.progress, self.store.now().strftime("%Y-%m-%d")
-        )
-        log_rel = self.store.log(until, log_entry(result, changed, refused, dropped))
+        day = self.store.now().strftime("%Y-%m-%d")
+        progress, dropped, to_set = self.write_progress(result.progress, day)
+        overview, levels, weights = self.write_overview(result, to_set, day)
+        entry = log_entry(result, changed, refused, dropped, weights, levels)
+        log_rel = self.store.log(until, entry)
         if self.commit:
             message = (f"agent({AGENT}): {len(lines)} talk note(s) worked in\n\n"
                        f"{result.summary.strip()}\n")  # fmt: skip
-            self.commit([*changed, *progress, log_rel, *self.store.talk_files(lines)], message)
+            paths = [*changed, *progress, *overview, log_rel, *self.store.talk_files(lines)]
+            self.commit(paths, message)
         return (
             f"{len(lines)} note(s): {len(result.topics)} topic(s), "
             f"{len(changed)} hub file(s) changed, {len(progress)} progress file(s)"

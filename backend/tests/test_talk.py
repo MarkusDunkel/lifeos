@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -308,13 +308,16 @@ ANSWER: dict[str, Any] = {
     "progress": [
         {"profile": "ai-solutions", "skill": "software architecture", "estimate": 1,
          "evidence": "2026-12-13: explained the event store unaided.",
-         "topics": ["Event Sourcing"], "proposal": "Own level 2 looks right; keep it."},
+         "note": "event store yes, snapshots no", "topics": ["Event Sourcing"]},
+        {"profile": "ai-solutions", "skill": "Kubernetes", "estimate": 1,
+         "evidence": "2026-12-13: knows what a pod is.", "topics": []},
         {"profile": "ai-solutions", "skill": "Quantum computing", "estimate": 3,
          "evidence": "none", "topics": []},
     ],
     "suggestions": ["ai-solutions: add Messaging / Kafka"],
     "open": [],
 }  # fmt: skip
+QUIET: dict[str, Any] = ANSWER | {"progress": []}
 
 
 def git(root: Path, *args: str) -> str:
@@ -355,10 +358,13 @@ class Garden:
         for k, v in (("user.name", "Test"), ("user.email", "test@example.test"),
                      ("core.autocrlf", "false"), ("commit.gpgsign", "false")):  # fmt: skip
             git(self.root, "config", k, v)
-        git(self.root, "add", "-A")
-        git(self.root, "commit", "--quiet", "-m", "start")
+        self.commit("start")
         self.clock.now = datetime(2026, 12, 14, 3, 30, tzinfo=VIENNA)
         self.commits: list[tuple[list[str], str]] = []
+
+    def commit(self, message: str) -> None:
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "--quiet", "-m", message)
 
     def run(self, claude: FakeClaude) -> str:
         vault = Vault.open(self.root)
@@ -368,6 +374,18 @@ class Garden:
         )  # fmt: skip
         return gardener.run()
 
+    def next_night(self, note: str = "more") -> None:
+        """Commit what the last run wrote, add a talk note, and move on to the next night."""
+        self.commit("night")
+        self.talk.note("RAG", note)
+        self.clock.now += timedelta(days=1)
+
+    def overview(self) -> str:
+        return (self.root / KB / "Career/Profiles/Overview.md").read_text(encoding="utf-8")
+
+    def log(self) -> str:
+        return (self.root / KB / "Learning/Gardener log.md").read_text(encoding="utf-8")
+
     def changes(self) -> list[str]:
         lines = git(self.root, "-c", "core.quotepath=false", "status", "--porcelain",
                     "--untracked-files=all").splitlines()  # fmt: skip
@@ -375,13 +393,10 @@ class Garden:
 
 
 def tend(root: Path) -> None:
-    write(
-        root,
-        f"{KB}/Learning/Knowledge/Event Sourcing.md",
-        ES_NOTE + "\n## In short\nAn append-only log.\n",
-    )
+    write(root, f"{KB}/Learning/Knowledge/Event Sourcing.md",
+          ES_NOTE + "\n## In short\nAn append-only log.\n")  # fmt: skip
     write(root, f"{KB}/Learning/Knowledge/CQRS.md", "---\ntopic: CQRS\nstage: heard\n---\n# CQRS\n")
-    write(root, f"{KB}/Career/Profiles/Overview.md", OVERVIEW + "\nchanged by the agent\n")
+    write(root, f"{KB}/Career/Profiles/ai-solutions/Profile.md", AI_PROFILE + "\nchanged\n")
 
 
 def test_the_starter_block_has_the_prompt_the_code_fills() -> None:
@@ -395,7 +410,7 @@ def test_the_starter_block_has_the_prompt_the_code_fills() -> None:
     assert "<profiles>\npr\n</profiles>" in text
 
 
-def test_the_gardener_works_the_notes_in_and_reports_progress(tmp_path: Path) -> None:
+def test_the_gardener_grows_the_hub_and_sets_the_levels(tmp_path: Path) -> None:
     garden = Garden(tmp_path)
     claude = FakeClaude(tend, ANSWER)
     message = garden.run(claude)
@@ -404,66 +419,94 @@ def test_the_gardener_works_the_notes_in_and_reports_progress(tmp_path: Path) ->
     call = claude.calls[0]
     assert "WebSearch" in call["tools"] and "Bash" not in call["tools"]
     assert "- 14:32 · Event Sourcing · explained the event store unaided" in call["prompt"]
-    assert (
-        "### AI Solutions Engineer" in call["system"] and "folder: `ai-solutions`" in call["system"]
-    )
+    assert "### AI Solutions Engineer" in call["system"]
+    assert "folder: `ai-solutions`" in call["system"]
     assert "- RAG architecture (also: Retrieval-Augmented Generation)" in call["system"]
     assert "plant engineering" in call["system"]  # what it always reads
 
-    # the change outside its places is taken back; the profile's own level stays the owner's
-    overview = (garden.root / KB / "Career/Profiles/Overview.md").read_text(encoding="utf-8")
-    assert "changed by the agent" not in overview
-    progress = (garden.root / KB / "Career/Profiles/ai-solutions/Progress.md").read_text("utf-8")
+    # the profile is never changed: its change is taken back and named
+    profile = (garden.root / KB / "Career/Profiles/ai-solutions/Profile.md").read_text("utf-8")
+    assert profile == AI_PROFILE
+    assert f"`{KB}/Career/Profiles/ai-solutions/Profile.md`" in garden.log()
+
+    # the level moves in the overview, down too; a skill without a row gets one
+    overview = garden.overview()
     assert (
-        "| Software architecture | 1 | 2 | 2026-12-13: explained the event store unaided. "
-        "| Event Sourcing | Own level 2 looks right; keep it. | 2026-12-14 |" in progress
+        "| Software architecture | 1 |  | Talks 2026-12-14: event store yes, snapshots no |"
+        in overview
     )
-    assert "Quantum" not in progress
+    assert "| Kubernetes | 1 |  | Talks 2026-12-14: 2026-12-13: knows what a pod is. |" in overview
+    assert "<!-- lifeos:curriculum:start -->" in overview  # recalculated
+    assert "Software architecture 2 → 1" in garden.log()
+    progress = (garden.root / KB / "Career/Profiles/ai-solutions/Progress.md").read_text("utf-8")
+    assert ("| Software architecture | 1 | 1 | 2026-12-13: explained the event store unaided. "
+            "| Event Sourcing |  | 2026-12-14 |") in progress  # fmt: skip
+    assert (
+        "Quantum" not in progress
+        and "Quantum computing: not a skill of this profile" in garden.log()
+    )
 
-    log = (garden.root / KB / "Learning/Gardener log.md").read_text(encoding="utf-8")
+    log = garden.log()
     assert "## 2026-12-14 03:30 · talks until 2026-12-14T03:29" in log
-    assert "Quantum computing: not a skill of this profile" in log
-    assert f"`{KB}/Career/Profiles/Overview.md`" in log  # named as taken back
-
+    assert "ai-solutions: add Messaging / Kafka" in log
     paths, text = garden.commits[0]
     assert text.startswith("agent(talk-gardener): 2 talk note(s) worked in")
     assert set(paths) == {
         f"{KB}/Learning/Knowledge/CQRS.md", f"{KB}/Learning/Knowledge/Event Sourcing.md",
-        f"{KB}/Career/Profiles/ai-solutions/Progress.md", f"{KB}/Learning/Gardener log.md",
-        f"{KB}/Learning/Talks/2026-12-13.md",
+        f"{KB}/Career/Profiles/ai-solutions/Progress.md", f"{KB}/Career/Profiles/Overview.md",
+        f"{KB}/Learning/Gardener log.md", f"{KB}/Learning/Talks/2026-12-13.md",
     }  # fmt: skip
 
     # the next night has nothing to do; a new note is taken then
     assert garden.run(FakeClaude(tend, ANSWER)) == "no new talk notes"
-    garden.talk.note("CQRS", "explained read models")
-    garden.clock.now = datetime(2026, 12, 15, 3, 30, tzinfo=VIENNA)
-    again = FakeClaude(lambda root: None, ANSWER | {"progress": []})
+    garden.next_night("explained read models")
+    again = FakeClaude(lambda root: None, QUIET)
     assert garden.run(again).startswith("1 note(s)")
     assert "Event Sourcing ·" not in again.calls[0]["prompt"]
+    assert (
+        "Talks 2026-12-14: event store yes" in again.calls[0]["system"]
+    )  # where a level comes from
+
+
+def test_a_level_set_by_hand_stays_and_gets_a_proposal(tmp_path: Path) -> None:
+    garden = Garden(tmp_path)
+    garden.run(FakeClaude(lambda root: None, ANSWER))
+    path = garden.root / KB / "Career/Profiles/Overview.md"
+    by_hand = garden.overview().replace(
+        "| Software architecture | 1 |", "| Software architecture | 3 |"
+    )
+    path.write_text(by_hand, encoding="utf-8")
+    garden.next_night()
+    progress = [{"profile": "ai-solutions", "skill": "Software architecture", "estimate": 2,
+                 "evidence": "defended CQRS", "topics": ["CQRS"]}]  # fmt: skip
+    garden.run(FakeClaude(lambda root: None, ANSWER | {"progress": progress}))
+    assert "| Software architecture | 3 |" in garden.overview()
+    text = (garden.root / KB / "Career/Profiles/ai-solutions/Progress.md").read_text("utf-8")
+    proposal = "You set 3 by hand; the talks show 2."
+    assert f"| Software architecture | 2 | 3 | defended CQRS | CQRS | {proposal} |" in text
 
 
 def test_a_second_report_replaces_the_row_of_its_skill(tmp_path: Path) -> None:
     garden = Garden(tmp_path)
     garden.run(FakeClaude(tend, ANSWER))
-    garden.talk.note("RAG", "defended chunking choices")
-    garden.clock.now = datetime(2026, 12, 15, 3, 30, tzinfo=VIENNA)
+    garden.next_night("defended chunking choices")
     progress = [
         {"profile": "ai-solutions", "skill": "Software architecture", "estimate": 2,
          "evidence": "now defended", "topics": ["Event Sourcing", "CQRS"]},
         {"profile": "ai-solutions", "skill": "LLM APIs / RAG / Tool Use", "estimate": 2,
-         "evidence": "defended chunking", "topics": ["RAG architecture"], "proposal": "Set 2."},
+         "evidence": "defended chunking", "topics": ["RAG architecture"]},
     ]  # fmt: skip
     garden.run(FakeClaude(lambda root: None, ANSWER | {"progress": progress}))
     text = (garden.root / KB / "Career/Profiles/ai-solutions/Progress.md").read_text("utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| ") and "---" not in line][1:]
     assert [r.split(" | ")[0] for r in rows] == [
-        "| LLM APIs / RAG / Tool Use",
-        "| Software architecture",
-    ]
+        "| LLM APIs / RAG / Tool Use", "| Software architecture", "| Kubernetes",
+    ]  # fmt: skip
     assert (
         "| Software architecture | 2 | 2 | now defended | Event Sourcing, CQRS |  | 2026-12-15 |"
         in text
     )
+    assert "| LLM APIs / RAG / Tool Use | 2 |" in garden.overview()
 
 
 def test_a_run_that_breaks_leaves_nothing_behind(tmp_path: Path) -> None:
@@ -475,7 +518,7 @@ def test_a_run_that_breaks_leaves_nothing_behind(tmp_path: Path) -> None:
     else:
         raise AssertionError("the error must reach the job")
     # its places are clean again; what it wrote elsewhere stays for git to show
-    assert garden.changes() == [f"{KB}/Career/Profiles/Overview.md"]
+    assert garden.changes() == [f"{KB}/Career/Profiles/ai-solutions/Profile.md"]
     assert garden.store.worked_until() is None and garden.commits == []
 
 
@@ -503,3 +546,35 @@ def test_the_job_is_daily_and_quiet_without_notes(tmp_path: Path) -> None:
     assert (result.status, result.message) == ("skipped", "no new talk notes")
     off = Settings(vault_root=root, session_secret="x" * 40)
     assert "talk-gardener" not in {j.name for j in build_jobs(off, GitSync(root, None))}
+
+
+def test_weights_the_owner_stated_in_a_talk_reach_the_overview(tmp_path: Path) -> None:
+    garden = Garden(tmp_path)
+    said = "2026-12-13 14:32: AI engineering is his main target"
+    weights = [
+        {"profile": "ai-solutions", "weight": 85},
+        {"profile": "data-platform", "weight": 15},
+    ]
+    garden.run(FakeClaude(lambda root: None, QUIET | {"weights": weights, "weights_said": said}))
+    overview = garden.overview()
+    assert "| `ai-solutions` | AI Solutions Engineer | 85 | active |" in overview
+    assert "| `data-platform` | Data Platform Engineer | 15 | active |" in overview
+    assert "<!-- lifeos:curriculum:start -->" in overview  # recalculated with the new weights
+    assert ("**Profile weights:** ai-solutions 85, data-platform 15 (before: ai-solutions 70, "
+            "data-platform 30). He said: " + said) in garden.log()  # fmt: skip
+    assert f"{KB}/Career/Profiles/Overview.md" in garden.commits[0][0]
+
+
+def test_weights_without_his_words_or_not_adding_up_change_nothing(tmp_path: Path) -> None:
+    garden = Garden(tmp_path)
+    weights = [
+        {"profile": "ai-solutions", "weight": 85},
+        {"profile": "data-platform", "weight": 15},
+    ]
+    garden.run(FakeClaude(lambda root: None, QUIET | {"weights": weights}))
+    assert "no talk note was quoted" in garden.log()
+    garden.next_night()
+    wrong = [{"profile": "ai-solutions", "weight": 85}, {"profile": "data-platform", "weight": 40}]
+    garden.run(FakeClaude(lambda root: None, QUIET | {"weights": wrong, "weights_said": "said"}))
+    assert "add up to 125, not 100" in garden.log()
+    assert garden.overview() == OVERVIEW
