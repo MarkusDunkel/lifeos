@@ -26,8 +26,8 @@ class MaskPath(logging.Filter):
         return True
 
 
-def mount_mcp(app: FastAPI, server: MCPServer, token: str) -> None:
-    """Serve ``server`` at ``/mcp/<token>/`` (stateless Streamable HTTP, JSON responses).
+def mount_mcp(app: FastAPI, server: MCPServer, token: str, prefix: str = "mcp") -> None:
+    """Serve ``server`` at ``/<prefix>/<token>/`` (stateless Streamable HTTP, JSON responses).
 
     The unguessable path is the only protection until OAuth is added; DNS rebinding
     protection is meant for servers on localhost and is off here (Caddy sets the host).
@@ -38,7 +38,7 @@ def mount_mcp(app: FastAPI, server: MCPServer, token: str) -> None:
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    app.mount(f"/mcp/{token}", asgi, name="mcp")
+    app.mount(f"/{prefix}/{token}", asgi, name=prefix)
     mask = MaskPath(token)
     for name in ("uvicorn.access", "uvicorn.error", "uvicorn"):
         logger = logging.getLogger(name)

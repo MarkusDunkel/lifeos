@@ -31,6 +31,7 @@ from lifeos.core.git_sync import background_committer, git_sync_for
 from lifeos.core.vault import RevisionConflict, Vault, VaultPathError
 from lifeos.mcp_server.http import mount_mcp
 from lifeos.mcp_server.server import build_mcp
+from lifeos.mcp_server.talk import build_talk_mcp
 from lifeos.modules.ams.router import build_router as ams_router
 from lifeos.modules.ams.service import AmsError, AmsService
 from lifeos.modules.applications.router import build_router as applications_router
@@ -70,6 +71,8 @@ from lifeos.modules.sheets.router import build_router as sheets_router
 from lifeos.modules.sheets.service import SheetError, Sheets
 from lifeos.modules.study.router import build_router as study_router
 from lifeos.modules.study.service import StudyService
+from lifeos.modules.talk.lookup import TalkService
+from lifeos.modules.talk.store import TalkStore
 from lifeos.modules.vault_sync.router import build_router as vault_sync_router
 from lifeos.modules.workspaces.router import build_router as workspaces_router
 from lifeos.modules.workspaces.service import FeedbackError, WorkspaceService
@@ -89,6 +92,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return factory() if factory else None
 
         mcp = build_mcp(study, mail)
+    talk_mcp = None
+    if settings.talk_path_token:
+        talks = TalkStore(vault, settings.timezone, committer=background_committer(git))
+        talk_mcp = build_talk_mcp(TalkService(vault, talks))
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -98,11 +105,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # run blocks the worker for many minutes, and a missed deadline must turn red anyway.
         sweeper = asyncio.create_task(_sweep_room(room_holder))
         try:
-            if mcp is None:
+            async with contextlib.AsyncExitStack() as stack:
+                for server in (mcp, talk_mcp):
+                    if server is not None:
+                        await stack.enter_async_context(server.session_manager.run())
                 yield
-            else:
-                async with mcp.session_manager.run():
-                    yield
         finally:
             closer.cancel()
             sweeper.cancel()
@@ -245,6 +252,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     if mcp is not None and settings.mcp_path_token:
         mount_mcp(app, mcp, settings.mcp_path_token)
+    if talk_mcp is not None and settings.talk_path_token:
+        mount_mcp(app, talk_mcp, settings.talk_path_token, prefix="talk")
 
     if settings.static_dir:
         _mount_spa(app, settings.static_dir)

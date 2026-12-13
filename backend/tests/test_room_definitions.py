@@ -68,7 +68,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     assert set(prompts) == {
         ("applications-circle", "rules"), ("research", "main"), ("research", "update"),
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
-        ("learning", "main"),
+        ("learning", "main"), ("talk-gardener", "main"),
     }  # fmt: skip
     for name in ("cv", "letter"):
         assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",

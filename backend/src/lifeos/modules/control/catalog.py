@@ -55,7 +55,7 @@ VAULT = "vault"
 # targets that live in the vault: one box in the diagram, one arrow to the vault sync
 VAULT_TARGETS = (
     "kb-moodle", "kb-teams-chats", "kb-teams-files", "kb-presentations", "kb-planning",
-    "applications", "kb-whatsapp",
+    "applications", "kb-whatsapp", "kb-learning",
 )  # fmt: skip
 
 # The global id of every building block: a letter for its kind and a number. The numbers
@@ -95,6 +95,8 @@ REFS: dict[str, int] = {
     "whatsapp-listener": 61, "whatsapp-import": 62,
     # referral letters of the employment service: uploaded, read, assessed (never in the pool)
     "ams": 64, "ams-referrals-data": 65, "ams-referrals": 66,
+    # talks about technology: the notes and the hub grown from them, and the nightly gardener
+    "kb-learning": 67, "talk-gardener": 68,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
@@ -255,6 +257,7 @@ def build_catalog(s: Settings) -> Catalog:
         Node("job-postings", "Job postings", "dataset", "the pool: every posting of every source"),
         Node("postings-commute", "Postings with commute", "dataset", "car and bike times added"),
         Node("ams-referrals-data", "AMS referrals", "dataset", "assigned postings, kept apart"),
+        Node("kb-learning", "Talks and knowledge hub", "dataset", f"{kb}/Learning"),
         # actionables: what makes the owner act
         Node(
             "act-university",
@@ -565,6 +568,18 @@ def build_catalog(s: Settings) -> Catalog:
             description="After an application was sent: an agent compares first draft, the "
             "owner's comments and the sent documents and reworks the knowledge folder of the "
             "applications. One application per round.",
+        ),  # fmt: skip
+        _daily(
+            "talk-gardener",
+            "Grow the knowledge hub from talks",
+            s.talk_gardener_at,
+            inputs=("kb-learning",),
+            outputs=("kb-learning",),
+            quiet_skips=("no new talk notes",),
+            description="Works the notes of the day's talks (connector LifeOS Talk) into the "
+            "knowledge hub: one note per topic, tied to the skills of the job profiles, with "
+            "neighbouring topics to go on with. Reports per profile what the talks show "
+            "(Progress.md); your own levels and the profiles stay untouched.",
         ),  # fmt: skip
         _job(
             "agents",

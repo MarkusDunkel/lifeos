@@ -293,6 +293,33 @@ def applications_learning_job(settings: Settings, git: GitSync) -> Callable[[], 
     return run
 
 
+def talk_gardener_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """The talk gardener: works the notes of the day's talks into the knowledge hub and
+    reports the progress on the job profiles (block ``talk-gardener`` of the control room)."""
+    from lifeos.agents.assistant_work import default_claude
+    from lifeos.agents.workflows import llm_settings
+    from lifeos.modules.room.definitions import Definitions
+    from lifeos.modules.talk.gardener import Gardener
+    from lifeos.modules.talk.store import TalkStore
+
+    vault = Vault.open(settings.vault_root)
+    model = llm_settings(settings)
+
+    def commit(paths: list[str], message: str) -> None:
+        if git.commit_paths(paths, message):
+            git.run()
+
+    gardener = Gardener(vault, TalkStore(vault, settings.timezone), Definitions(vault),
+                        lambda seconds: default_claude(model, seconds), commit=commit)  # fmt: skip
+
+    def run() -> JobResult:
+        message = gardener.run()
+        quiet = message.startswith(("no new talk notes", "waiting:", "off:"))
+        return JobResult("skipped" if quiet else "ok", message)
+
+    return run
+
+
 def _room_manager(settings: Settings, vault: Vault, room: Any, gh: Any) -> Any:
     """The room manager with its way to the inbox board: one ticket per red contract."""
     from lifeos.agents.config import load_config
@@ -730,6 +757,14 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
             Job("applications-learning", Every(LEARNING_INTERVAL),
                 applications_learning_job(settings, git))
         )  # fmt: skip
+    if settings.talk_gardener_at:
+        jobs.append(
+            Job(
+                "talk-gardener",
+                Daily(parse_time(settings.talk_gardener_at), ZoneInfo(settings.timezone)),
+                talk_gardener_job(settings, git),
+            )
+        )
     if settings.agents_interval > 0:
         jobs.append(Job("agents", Every(settings.agents_interval), agents_job(settings, git)))
         jobs.append(Job("job-matcher", Every(600), job_matcher_job(settings, git)))

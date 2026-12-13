@@ -105,6 +105,25 @@ class Settings(BaseSettings):
         ),
     )
 
+    talk_path_token: str | None = Field(
+        default=None,
+        min_length=32,
+        description=(
+            "Enables the talk MCP server at /talk/<token>/ (free talks about technology: "
+            "look up the knowledge hub, keep notes). A connector of its own beside the study "
+            "server. Random, at least 32 characters (`lifeos secret`). Unset = off."
+        ),
+    )
+    talk_gardener_at: str | None = Field(
+        default=None,
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        description=(
+            "Daily time (HH:MM, in LIFEOS_TIMEZONE) at which `lifeos worker` lets the talk "
+            "gardener work the day's talk notes into the knowledge hub and the progress of "
+            "the job profiles. Unset disables the job."
+        ),
+    )
+
     git_sync_interval: int = Field(
         default=0,
         ge=0,
