@@ -546,7 +546,8 @@ class AmsReader(AmsStore):
         record = self.records()[rid]
         posting = posting_of(record)
         fit, _ = self.fit.judge(posting, {}, *self.fit.scorer())
-        judged = self.matcher.judge(posting, fit, agent, llm, settings, kind="assigned",
+        judged = self.matcher.judge(posting, fit, self.matcher.configured(agent), llm,
+                                    settings, kind="assigned",
                                     note=ASSESS_NOTE)  # fmt: skip
         state = self.state(rid)
         state.pop("error", None)

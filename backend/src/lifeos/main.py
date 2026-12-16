@@ -233,6 +233,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
                 definitions=Definitions(vault))  # fmt: skip
     room_holder.append(ApplicationRoom(room, vault, files, applications))
+    room.waiting["suggestions"] = jobs.open_suggestions  # what waits on the Jobs page
     app.include_router(room_router(room))
     app.include_router(sheets_router(sheets, lambda: used_sheets(vault)))
     app.include_router(sent_router(SentService(vault, files, committer=background_committer(git))))

@@ -306,10 +306,10 @@ source only differs in how it is collected and in the preparation its postings n
 
 **Sources are never compared with each other.** They publish postings of different
 maturity, so their scores are not calibrated against each other: the source label stays on
-a posting to the very end (catalogue, assessment, decision, dashboard), postings are ranked
-within their source only, and each source has its own daily quota for the AI stages
-(`agents/job-matcher.md`). An unused quota lapses; it is not handed to another source. The
-only logic across sources is duplicate detection (the preferred board leads).
+a posting to the very end (catalogue, assessment, suggestion, dashboard). They are not
+rationed either: the places of the AI stages are split by living scenario, and a criterion of
+the control room watches that no board falls far behind (contract J6). The only logic across
+sources is duplicate detection (the preferred board leads).
 
 **The pool** (`modules/jobsearch/store.py`, tables `job_…` in `lifeos.db`): one row per
 posting with its life (`first_seen`, `gone_at`; kept for a year after going offline), the
@@ -339,6 +339,21 @@ Every stage splits its places of the day by the `share` of the living scenarios
 (`modules/career/selection.py`): the postings of a scenario only compete with each other, and
 places a scenario cannot fill go to the others by share. Sources are not rationed, only
 watched.
+
+**In control room v2** the job search is a chain of its own (`modules/room/defaults/Job
+search/`, the vault's `Projects/LifeOS/Control Room/Job search/`): job boards → prefilter →
+prescreen → selection → assessment → suggestions, handing over to "Start an application" of
+the application chain. Its blocks hold the numbers of the day (`screen_per_day` in Prescreen;
+`assessments_per_day`, `suggestions_per_day`, `sample_slots`, `pass_fit`, `manual_limit` in
+Selection; model, effort and `max_searches` in Assessment) and the prompts of prescreen and
+assessment; `agents/job-matcher.md` only fills in what a block leaves empty
+(`career/matcher.py: configured`). The contracts J1 to J6 are about **days**
+(`subject: day`; the room stores the day as the ticket, `yyyymmdd`): after every round of
+`job-collect` and `job-matcher` `career/jobroom.py` checks them – every board brought new
+postings, the prefilter keeps up, every scenario got screened and assessed, assessments do not
+fail, today's suggestions are filled and over seven days every scenario gets its share. J7 is
+per application: started from a posting of the pool, and whether it had been suggested. The
+old `/control` shows these processes as moved.
 
 The **Jobs** page has the tabs Suggestions, AMS, Catalogue (every posting of every source),
 Map and Dashboard.
@@ -707,23 +722,21 @@ homes and scenarios; the worker rescores everything, a request only the postings
 
 **AI stages** (`modules/career/matcher.py`, agent file `agents/job-matcher.md` with
 `runner: job`): worker job `job-matcher` every 10 minutes, at most three assessments per
-round. Requests of the owner ("Assess", "Would have fitted"; `manual_limit` per day) come
-first, then per source the prescreen and the best candidates up to the source's quota. Per
+round. Requests of the owner ("Assess with AI"; `manual_limit` per day) come first, then
+per living scenario the prescreen and the best candidates up to its places of the day. Per
 posting: research with web search, then a structured `Assessment` (apply / maybe / no, fit
 per profile, strengths, gaps, red flags, questions, what the posting says about home office,
 and the `requirements` – what the role asks for, with importance). The location note names the
 living scenario; home office does not influence the recommendation unless the posting rules
 it out and the scenario needs it, and what the scenario needs is added to the questions. The prompts carry the owner's
-wishes (`Career/Wishes.md`) and the most similar earlier decisions as examples. Changed
-profiles mark an assessment outdated (not redone automatically).
+wishes (`Career/Wishes.md`, whose section "Anspruch" only the owner writes) and the
+applications the owner started in the same living scenario as examples. Changed profiles mark
+an assessment outdated (not redone automatically).
 
-**The job loop** (`modules/jobsearch/decisions.py`): the owner answers a recommendation with
-yes (it stays on the watch list until an application is started or the posting goes offline)
-or no, with a reason; from the catalogue the owner can pick any posting ("would have
-fitted"), which is assessed at once and diagnosed – at which stage it got stuck (reach,
-prefilter, quota, prescreen, assessment). Decisions are content and live in the vault
-(`Career/Jobs/decisions.jsonl`). Reasons that keep coming back without being covered by the
-wishes become proposals to accept or dismiss; accepted ones are written into `Wishes.md`.
+**The job loop**: the owner answers a suggestion only by starting an application. An
+application to a posting that was never suggested gets a diagnosis – at which stage it got
+stuck (reach, prefilter, quota, prescreen, assessment). The former yes/no review
+(`Career/Jobs/decisions.jsonl`) is kept as history and no longer written.
 
 **The profile loop** (`modules/career/reality.py`, page `/career/<slug>`): each profile – the
 skills with the owner's share – against what postings of that profile ask for, on three

@@ -52,7 +52,7 @@ kinds:
   actionable:
     label: Actionable
     meaning: Something waiting for the owner. The chain goes on when he acts.
-counters: A counter says how many applications have this contract in that colour. Counted are applications that are open, or were closed in the last seven days. An application without a stored state of the contract counts as grey.
+counters: A counter says how many applications have this contract in that colour. Counted are applications that are open, or were closed in the last seven days. An application without a stored state of the contract counts as grey. A contract about days has no counter, it shows the colour of the newest day.
 ---
 # Vocabulary
 

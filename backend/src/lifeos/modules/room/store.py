@@ -281,6 +281,16 @@ class RoomStore:
         )
         return [_state(r) for r in rows]
 
+    def days(self, contract: str, limit: int = 1) -> list[State]:
+        """The newest version of a contract about days, for its newest ``limit`` days (the
+        ticket of such a contract is the day as ``yyyymmdd``)."""
+        rows = self._conn().execute(
+            "SELECT * FROM room_contracts WHERE seq IN (SELECT MAX(seq) FROM room_contracts "
+            "WHERE contract = ? GROUP BY ticket) ORDER BY ticket DESC LIMIT ?",
+            (contract, limit),
+        )
+        return [_state(r) for r in rows]
+
     def of_run(self, run: int, step: int | None = None) -> list[State]:
         """The newest version of every contract of ``run`` (as it was after ``step``)."""
         inner = "SELECT MAX(seq) FROM room_contracts WHERE run = ?"

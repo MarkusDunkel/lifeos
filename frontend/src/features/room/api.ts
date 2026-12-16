@@ -15,8 +15,18 @@ export type PipelineNode = {
   /** The block has an inside made of blocks and contracts. */
   inside?: boolean;
   enabled?: boolean;
-  /** At an actionable: how many applications wait for the owner here. */
-  waiting?: number;
+  /** At an actionable: how many applications (or suggestions) wait for the owner here. */
+  waiting?: number | null;
+  /** The block belongs to the next row: the chain hands over to it. */
+  elsewhere?: boolean;
+};
+
+/** One chain of the page: the job search, the applications. */
+export type PipelineRow = {
+  process: string;
+  label: string;
+  nodes: PipelineNode[];
+  links: { from: string; to: string; contracts: string[] }[];
 };
 
 export type PipelineContract = {
@@ -29,6 +39,11 @@ export type PipelineContract = {
   deadlineMinutes: number | null;
   status: Status;
   counts: Partial<Record<Status, number>>;
+  /** What one state is about: an application, or a day of the process (the job search). */
+  subject: "ticket" | "day";
+  /** A contract about days: the newest day checked, and what it found in a few words. */
+  day?: string | null;
+  note?: string;
 };
 
 export type Pipeline = {
@@ -38,6 +53,8 @@ export type Pipeline = {
   applications: number;
   nodes: PipelineNode[];
   links: { from: string; to: string; contracts: string[] }[];
+  /** Every chain, in the order of the page. */
+  rows: PipelineRow[];
   contracts: PipelineContract[];
   /** The fixed entry points for a repair: action → what it does. */
   repairs: Record<string, string>;
@@ -51,6 +68,8 @@ export type Subject = {
   folder: string;
   boardStatus: string;
   closed: string | null;
+  /** Set when the state is about a day of a process, not an application. */
+  day?: string | null;
 };
 
 export type ListRow = Subject & {

@@ -126,15 +126,16 @@ export function ContractList({ contract, onOpen }: { contract: string; onOpen: (
   const query = useQuery(listingQuery(contract));
   const def = contractDef(defs.data, contract);
   const rows = query.data?.items;
+  const daily = def?.subject === "day";
   return (
     <div className="space-y-4">
       {def ? <ContractHead def={def} /> : <QueryState query={defs} what="the definition" />}
       <section className="space-y-2">
-        <SectionTitle>Applications</SectionTitle>
+        <SectionTitle hint={daily ? "One state per day: the newest days, newest first." : undefined}>{daily ? "Days" : "Applications"}</SectionTitle>
         {!rows ? (
-          <QueryState query={query} what="the applications" />
+          <QueryState query={query} what={daily ? "the days" : "the applications"} />
         ) : !rows.length ? (
-          <p className="text-sm text-slate-500">No application is under way.</p>
+          <p className="text-sm text-slate-500">{daily ? "No day was checked yet." : "No application is under way."}</p>
         ) : (
           <ul className="space-y-2">
             {rows.map((row) => (
@@ -164,13 +165,15 @@ function Row({ row, vocabulary, onOpen }: { row: ListRow; vocabulary: Vocabulary
     <button type="button" onClick={onOpen} className={`w-full rounded-lg border p-3 text-left text-sm transition hover:shadow-sm ${style.box}`}>
       <div className="flex items-center gap-2">
         <span className={`size-2.5 shrink-0 rounded-full ${style.dot}`} title={statusLabel(vocabulary, row.status)} />
-        <span className="min-w-0 flex-1 truncate font-medium">{row.company || `Ticket #${row.ticket}`}</span>
-        <span className="shrink-0 text-xs text-slate-500">#{row.ticket}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{row.day ? dayLabel(row.day) : row.company || `Ticket #${row.ticket}`}</span>
+        {!row.day && <span className="shrink-0 text-xs text-slate-500">#{row.ticket}</span>}
       </div>
-      <div className="mt-0.5 truncate text-xs text-slate-500">
-        {row.position}
-        {row.boardStatus && ` · ${row.boardStatus}`}
-      </div>
+      {!row.day && (
+        <div className="mt-0.5 truncate text-xs text-slate-500">
+          {row.position}
+          {row.boardStatus && ` · ${row.boardStatus}`}
+        </div>
+      )}
       {row.run != null && <div className="mt-0.5 text-xs text-slate-400">newest run of the circle: {row.run}</div>}
       {(row.reason || row.note || row.deadline) && (
         <div className={`mt-1 text-xs ${style.text}`}>
@@ -256,7 +259,7 @@ function Details({
     <div className="space-y-4">
       {onBack && (
         <Button icon={ArrowLeft} variant="ghost" size="sm" onClick={onBack}>
-          {backLabel}
+          {subject.day && backLabel === "All applications" ? "All days" : backLabel}
         </Button>
       )}
       <div>
@@ -264,9 +267,9 @@ function Details({
           Contract {type.code !== type.label ? `${type.code} · ` : ""}
           {type.label}
         </div>
-        <h2 className="text-lg font-semibold">{subject.company || `Ticket #${subject.ticket}`}</h2>
-        <div className="text-sm text-slate-500">{subject.position}</div>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <h2 className="text-lg font-semibold">{subject.day ? dayLabel(subject.day) : subject.company || `Ticket #${subject.ticket}`}</h2>
+        <div className="text-sm text-slate-500">{subject.day ? "One day of the job search" : subject.position}</div>
+        <div className={`mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 ${subject.day ? "hidden" : ""}`}>
           {subject.url ? (
             <a href={subject.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
               Ticket #{subject.ticket} <ExternalLink className="size-3" />
@@ -680,7 +683,7 @@ export function BlockPanel({
   backLabel = "Back",
 }: {
   block: string;
-  /** At an actionable: how many applications wait here. */
+  /** At an actionable: how many applications (or suggestions) wait here. */
   waiting?: number;
   /** The colour of each contract where one application or run is shown. */
   states?: Partial<Record<string, { status: Status }>>;
@@ -728,7 +731,9 @@ export function BlockPanel({
       </div>
       {waiting !== undefined && (
         <Notice tone={waiting ? "accent" : "ok"}>
-          {waiting ? `${waiting} application${waiting === 1 ? " waits" : "s wait"} for you here.` : "Nothing waits for you here."}
+          {waiting
+            ? `${waiting} ${def.process === "jobs" ? "suggestion" : "application"}${waiting === 1 ? " waits" : "s wait"} for you here.`
+            : "Nothing waits for you here."}
         </Notice>
       )}
       {def.inside && onInside && (
@@ -782,4 +787,11 @@ export function BlockPanel({
       />
     </div>
   );
+}
+
+/** A day as the room shows it: "Wed 16 Dec 2026". */
+export function dayLabel(day: string): string {
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return day;
+  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 }

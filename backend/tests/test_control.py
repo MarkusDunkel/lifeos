@@ -129,13 +129,16 @@ def test_pc_processes(tmp_path):
              "status": "ok"}  # fmt: skip
     stale = {"lastRun": iso(timedelta(days=4)), "lastSuccess": iso(timedelta(days=4)),
              "status": "ok"}  # fmt: skip
-    result = run(tmp_path, {}, pc={"teams-files": fresh, "job-import": stale})
-    assert light(result, "teams-files")[0] == OK
-    assert light(result, "job-import")[0] == FAIL
+    result = run(tmp_path, {}, pc={"teams-files": stale, "job-import": stale})
+    assert light(result, "teams-files")[0] == FAIL
+    # the devjobs import moved to the job search of control room v2: no light here
+    moved = next(p for p in result["processes"] if p["id"] == "job-import")
+    assert moved["movedTo"] == "jobs"
+    assert light(run(tmp_path, {}, pc={"teams-files": fresh}), "teams-files")[0] == OK
     # a night with the PC off is no warning
     night = {"lastRun": iso(timedelta(hours=10)), "lastSuccess": iso(timedelta(hours=10)),
              "status": "ok"}  # fmt: skip
-    assert light(run(tmp_path, {}, pc={"job-import": night}), "job-import")[0] == OK
+    assert light(run(tmp_path, {}, pc={"teams-files": night}), "teams-files")[0] == OK
     # without a report token the PC processes are not set up
     result = run(tmp_path, {}, control_report_token=None)
     assert light(result, "teams-files")[0] == OFF

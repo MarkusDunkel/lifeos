@@ -145,6 +145,7 @@ class Process:
 
 
 ROOM_APPLICATIONS = "applications"  # the pipeline of control room v2 (``lifeos.modules.room``)
+ROOM_JOBS = "jobs"  # the job search's chain in control room v2
 MOVED = "moved to Control Room v2"
 
 
@@ -461,6 +462,7 @@ def build_catalog(s: Settings) -> Catalog:
             fail_after=2 * DAY,
             hint="On the PC: the task 'Job search import' runs hourly; "
             "`lifeos jobsearch import` starts it by hand. The PC must be on.",
+            moved_to=ROOM_JOBS,
             description="Fetches devjobs.at from home (blocked for servers) and sends the "
             "postings to the server.",
         ),  # fmt: skip
@@ -472,6 +474,7 @@ def build_catalog(s: Settings) -> Catalog:
             outputs=("job-postings",),
             via="OpenStreetMap Nominatim",
             quiet_skips=("nothing new",),
+            moved_to=ROOM_JOBS,
             description="Fetches the postings of the boards the server collects itself (a time "
             "budget per round), prepares the postings of all sources as each source needs and "
             "scores them against the job profiles.",
@@ -484,6 +487,7 @@ def build_catalog(s: Settings) -> Catalog:
             outputs=("postings-commute",),
             via="OpenRouteService",
             quiet_skips=("nothing to fetch",),
+            moved_to=ROOM_JOBS,
             description="Fetches the minutes by car from the homes to the postings; the "
             "living scenarios are decided by them.",
         ),  # fmt: skip
@@ -495,9 +499,10 @@ def build_catalog(s: Settings) -> Catalog:
             outputs=("act-job-assessments",),
             quiet_skips=("nothing to assess",),
             ai=("job-matcher",),
-            description="The AI stages, with a quota per source: a prescreen of the best "
-            "prefiltered postings, then the assessment. 'apply' is a recommendation you "
-            "review on the Jobs page.",
+            moved_to=ROOM_JOBS,
+            description="The AI stages, places split by the living scenarios: a prescreen of "
+            "the best prefiltered postings, the assessment and the daily suggestions on the Jobs "
+            "page.",
         ),  # fmt: skip
         _job(
             "ams-referrals",

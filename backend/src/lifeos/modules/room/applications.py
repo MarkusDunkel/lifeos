@@ -1,7 +1,9 @@
 """The application process in the room: who writes which pipeline contract, and when.
 
-Pipeline: postings → (C1) start an application → (C2) application circle → (C3) send /
-archive → (C4) sent applications → (C5) learning. "Start an application" and "send / archive"
+Pipeline: suggestions of the job search → (J7) start an application → (C1) start writing →
+(C2) application circle → (C3) send / archive → (C4) sent applications → (C5) learning. J7 is
+written here because it is about an application; the job search's contracts about days are
+checked in :mod:`lifeos.modules.career.jobroom`. "Start an application" and "send / archive"
 work as before and additionally leave their contract here; the repairs of C1, C4 and C5 live
 here too. The learning itself is run by its own worker job (:mod:`lifeos.modules.applications.
 learning`): it takes long, and the board must not wait for it.
@@ -35,15 +37,18 @@ from lifeos.modules.room.contracts import (
     REPAIR_RESTART,
     REPAIR_RESUME,
     REPAIR_SNAPSHOT,
+    Check,
     State,
+    check_written,
     ref,
 )
-from lifeos.modules.room.service import APPLICATIONS, Room
+from lifeos.modules.room.service import APPLICATIONS, DAY, Room
 from lifeos.modules.room.store import Repair, Subject
 
 log = logging.getLogger("lifeos.room")
 
 NOTHING_TO_FREEZE = "no review package, nothing frozen"  # what Applications.sent answers
+J7 = "J7"  # an application started from a posting of the pool (the job search hands over)
 Comments = Callable[[BoardItem], list[dict[str, Any]]]
 
 
@@ -88,7 +93,38 @@ class ApplicationRoom:
             "folder": folder if there else "",
             "ticket": {"number": number, "url": entry.get("issue_url") or "", "status": status},
         }
-        return self.room.started(number, fields)
+        state = self.room.started(number, fields)
+        try:
+            self.applied(number, entry, status)
+        except Exception:  # the job search's contract must not stop the application's
+            log.exception("control room: J7 for #%s not written", number)
+        return state
+
+    def applied(self, number: int, entry: dict[str, Any], status: str = NEW) -> State | None:
+        """J7: the application was started from a posting of the pool, and whether that
+        posting had been suggested. Nothing for a posting pasted by hand or assigned by the
+        employment service: they never were in the pool."""
+        kind = self.room.definitions.contract(J7)
+        key = str(entry.get("posting") or "")
+        source = key.partition(":")[0]
+        if kind is None or kind.subject == DAY or not key or entry.get("assigned"):
+            return None
+        if source == "manual":
+            return None
+        found = self.applications.jobs.suggestion(key)
+        suggestion = ({"day": found["day"], "scenario": found["scenario"], "kind": found["kind"]}
+                      if found else None)  # fmt: skip
+        fields: dict[str, Any] = {
+            "posting": key,
+            "ticket": {"number": number, "url": entry.get("issue_url") or "", "status": status},
+            "suggestion": suggestion,
+        }
+        note = (f"suggested on {found['day']} ({found['scenario']})" if found
+                else "not suggested: started from the catalogue or the map")  # fmt: skip
+        written = check_written(kind, fields)
+        state = State(J7, number, written=written, fields=fields, note=note,
+                      read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
+        return self.room.put(state, fulfilled=written.status == GREEN)
 
     def moved(self, number: int, folder: str) -> None:
         """The application's folder lies somewhere else now (it was sent or archived)."""
@@ -101,8 +137,13 @@ class ApplicationRoom:
         could not be written): register them from the index. Returns how many."""
         known = {s.ticket for s in self.room.store.subjects(APPLICATIONS)}
         added = 0
+        has_j7 = self.room.definitions.contract(J7) is not None
         for number, entry in self.applications.index().items():
             if int(number) in known:
+                # started before the job search had its contract: J7 once, from the index
+                if has_j7 and self.room.store.current(J7, int(number)) is None:
+                    subject = self.room.store.subject(int(number))
+                    self.applied(int(number), entry, subject.status if subject else NEW)
                 continue
             self.started(int(number), entry)
             sent = self._sent_record(str(entry.get("folder") or ""))

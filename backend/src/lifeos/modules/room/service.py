@@ -11,8 +11,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Collection
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import urlencode
 
 from lifeos.modules.room.checks import evaluate, failed, faulty_repair
@@ -40,10 +40,14 @@ from lifeos.modules.room.contracts import (
     check_written,
     settle,
 )
-from lifeos.modules.room.definitions import ContractDef, Definitions
+from lifeos.modules.room.definitions import BlockDef, ContractDef, Definitions
 from lifeos.modules.room.store import Event, Repair, RoomStore, Run, Subject, now_iso
 
 APPLICATIONS = "applications"  # the process of the pilot
+JOBS = "jobs"  # the job search: its contracts are about days, not applications
+CHAINS = ((JOBS, "Job search"), (APPLICATIONS, "Applications"))  # the rows of the page
+DAY = "day"  # a contract whose subject is one day of its process
+DAYS_LISTED = 14
 CIRCLE = "applications-circle"  # its agent process (the id in deep links)
 KEEP_DAYS = 7  # a closed application stays in the pipeline this long
 CIRCLE_OFF = "the circle is switched off: the application writer handles this ticket"
@@ -68,6 +72,8 @@ class Room:
         self.circle_enabled = circle_enabled
         self.clock: Clock = clock or (lambda: datetime.now(UTC))
         self.actions: dict[str, RepairAction] = {}  # repairs this process can run itself
+        # what waits for the owner at an actionable that is not about applications
+        self.waiting: dict[str, Callable[[], int]] = {}
         self._lock = threading.Lock()
 
     def now(self) -> str:
@@ -86,8 +92,13 @@ class Room:
         return found
 
     def pipeline_ids(self) -> tuple[str, ...]:
-        """The contracts of the chain (one state per application), in the chain's order."""
-        return tuple(c.id for c in self.definitions.between(""))
+        """The contracts of the chain about applications (one state per application), in
+        the chain's order."""
+        return tuple(c.id for c in self.definitions.between("") if c.subject != DAY)
+
+    def day_ids(self) -> tuple[str, ...]:
+        """The contracts of the chain about days (one state per day of their process)."""
+        return tuple(c.id for c in self.definitions.between("") if c.subject == DAY)
 
     def inner_ids(self) -> set[str]:
         """The contracts inside the circle (one state per run and step), of every circle
@@ -117,6 +128,29 @@ class Room:
 
     def subject(self, subject: Subject) -> None:
         self.store.upsert_subject(replace(subject, created=subject.created or self.now()))
+
+    def put_day(self, contract: str, day: date | str, *, fields: dict[str, Any],
+                facts: dict[str, Any], note: str = "",
+                error: str = "") -> State | None:  # fmt: skip
+        """A contract about one day: green when the code of the process found nothing wrong
+        (``facts``: what failed, by the id of its criterion), red otherwise. A new version is
+        stored only when something changed. None when the contract is not defined."""
+        kind = self.definitions.contract(contract)
+        if kind is None or kind.subject != DAY:
+            return None
+        key = day_key(day)
+        failed = {k: v for k, v in facts.items() if v}
+        reason = "; ".join(_said(v) for v in failed.values())
+        written = Check(RED, reason) if failed else Check(GREEN)
+        read = Check() if failed or error else Check(GREEN)
+        was = self.store.current(contract, key)
+        if was is not None and (
+            was.written.status, was.written.reason, was.note, was.facts, was.fields, was.error
+        ) == (written.status, written.reason, note, failed, fields, error):  # fmt: skip
+            return was
+        state = State(contract, key, written=written, read=read, fields=fields, note=note,
+                      error=error, facts=failed)  # fmt: skip
+        return self.put(state, fulfilled=not failed and not error)
 
     def started(self, ticket: int, fields: dict[str, Any]) -> State:
         """C1: an application was started. Green when folder and snapshot are there."""
@@ -276,8 +310,10 @@ class Room:
         ]
 
     def pipeline(self) -> dict[str, Any]:
-        """The chain as the definitions draw it: its blocks in order, one contract between
-        two blocks, and per contract how many applications stand in which colour."""
+        """The chains as the definitions draw them: per process its blocks in order, one
+        contract between two blocks, and per contract how it stands: for a contract about
+        applications how many stand in which colour, for one about days the colour of the
+        newest day."""
         subjects = self.running()
         tickets = {s.ticket for s in subjects}
         ids = self.pipeline_ids()
@@ -291,15 +327,17 @@ class Room:
             for ticket in tickets:
                 state = latest.get((contract, ticket))
                 counts[state.status if state else GREY] += 1
-            contracts.append({
-                "id": contract,
-                "code": kind.code or contract,
-                "label": kind.label,
-                "sender": kind.sender,
-                "receiver": kind.receiver,
-                "deadlineMinutes": kind.deadline_minutes,
+            contracts.append(_chip(kind) | {
                 "status": _worst(counts),
                 "counts": {k: v for k, v in counts.items() if v},
+            })  # fmt: skip
+        for contract in self.day_ids():
+            state = self.newest_day(contract)
+            contracts.append(_chip(self.kind(contract)) | {
+                "status": state.status if state else GREY,
+                "counts": {},
+                "day": day_text(state.ticket) if state else None,
+                "note": state.note if state else "",
             })  # fmt: skip
         live = [r for r in self.store.runs(CIRCLE, limit=20) if r.ended is None]
         inside_red = any(
@@ -311,50 +349,91 @@ class Room:
             state = latest.get((contract, ticket)) if contract else None
             return state.status if state else GREY
 
-        blocks = self.definitions.inside("")
         between = self.definitions.between("")
-        nodes: list[dict[str, Any]] = []
-        for block in blocks:
-            node: dict[str, Any] = {"id": block.id, "label": block.label, "kind": block.kind,
-                                    "status": GREY,
-                                    "inside": bool(self.definitions.inside(block.id))}  # fmt: skip
+
+        def node(block: BlockDef, elsewhere: bool = False) -> dict[str, Any]:
+            out: dict[str, Any] = {"id": block.id, "label": block.label, "kind": block.kind,
+                                   "status": GREY,
+                                   "inside": bool(self.definitions.inside(block.id))}  # fmt: skip
+            if elsewhere:  # the block belongs to the next row; the chain hands over to it
+                out["elsewhere"] = True
             if block.id == CIRCLE:
-                node |= {"status": RED if inside_red else RUNNING if live else GREY,
-                         "enabled": self.circle_enabled}  # fmt: skip
+                out |= {"status": RED if inside_red else RUNNING if live else GREY,
+                        "enabled": self.circle_enabled}  # fmt: skip
             if block.kind == "actionable":
-                # what waits for the owner here: it arrived (green) and he has not acted yet
-                arrived = next((c.id for c in between if c.receiver == block.id), None)
-                left = next((c.id for c in between if c.sender == block.id), None)
-                node["waiting"] = sum(
-                    1 for s in subjects if s.closed is None
-                    and colour(s.ticket, arrived) == GREEN and colour(s.ticket, left) == GREY
-                )  # fmt: skip
-            nodes.append(node)
+                if block.id in self.waiting:
+                    try:
+                        out["waiting"] = self.waiting[block.id]()
+                    except Exception:  # the page must load even if a count fails
+                        out["waiting"] = None
+                else:
+                    # what waits for the owner: it arrived (green) and he has not acted yet
+                    arrived = next((c.id for c in between if c.receiver == block.id), None)
+                    left = next((c.id for c in between if c.sender == block.id), None)
+                    out["waiting"] = sum(
+                        1 for s in subjects if s.closed is None
+                        and colour(s.ticket, arrived) == GREEN and colour(s.ticket, left) == GREY
+                    )  # fmt: skip
+            return out
+
+        rows: list[dict[str, Any]] = []
+        for process, label in CHAINS:
+            blocks = self.definitions.chain(process)
+            if not blocks:
+                continue
+            ids_here = {b.id for b in blocks}
+            nodes = [node(b) for b in blocks]
+            # a contract that leaves the chain: the block it goes to closes the row
+            leaving = [c for c in between
+                       if c.sender == blocks[-1].id and c.receiver not in ids_here]  # fmt: skip
+            target = self.definitions.block(leaving[0].receiver) if leaving else None
+            shown = [*blocks, target] if target else blocks
+            if target:
+                nodes.append(node(target, elsewhere=True))
+            links = [
+                {"from": a.id, "to": b.id,
+                 "contracts": [c.id for c in between if c.sender == a.id and c.receiver == b.id]}
+                for a, b in zip(shown, shown[1:], strict=False)
+            ]  # fmt: skip
+            rows.append({"process": process, "label": label, "nodes": nodes, "links": links})
+        empty: dict[str, Any] = {"nodes": [], "links": []}
+        main = next((r for r in rows if r["process"] == APPLICATIONS), empty)
         return {
             "process": APPLICATIONS,
             "checkedAt": self.now(),
             "circleEnabled": self.circle_enabled,
             "applications": len(subjects),
-            "nodes": nodes,
-            # the chain as it is drawn: from, to, and the contract handed over between them
-            "links": [
-                {
-                    "from": a.id,
-                    "to": b.id,
-                    "contracts": [c.id for c in between if c.sender == a.id and c.receiver == b.id],
-                }
-                for a, b in zip(blocks, blocks[1:], strict=False)
-            ],  # fmt: skip
+            # the applications' chain, as before the rows
+            "nodes": main["nodes"],
+            "links": main["links"],
+            "rows": rows,
             "contracts": contracts,
             "repairs": {r: self.definitions.repair_label(r) for r in REPAIRS},
         }
+
+    def newest_day(self, contract: str) -> State | None:
+        """The newest day of a contract about days; a day older than yesterday counts as not
+        checked (grey), so a process that stopped is not shown green forever."""
+        found = next(iter(self.store.days(contract, 1)), None)
+        if found is None:
+            return None
+        if found.ticket < day_key(self.clock().date() - timedelta(days=1)):
+            return replace(found, status=GREY, reason="",
+                           note=f"not checked since {day_text(found.ticket)}")  # fmt: skip
+        return found
 
     def _newest_run(self, ticket: int) -> int | None:
         runs = self.store.runs(CIRCLE, ticket, limit=1)
         return runs[0].number if runs else None
 
     def listing(self, contract: str) -> list[dict[str, Any]]:
-        """Every running application with its state of ``contract``, red ones first."""
+        """Every running application with its state of ``contract``, red ones first; for a
+        contract about days the newest days, newest first."""
+        if contract in self.day_ids():
+            return [_day_json(s.ticket) | {
+                "status": s.status, "reason": s.reason, "note": s.note,
+                "deadline": s.deadline, "run": None,
+            } for s in self.store.days(contract, DAYS_LISTED)]  # fmt: skip
         if contract not in self.pipeline_ids():
             raise RoomError(f"no contract {contract!r}", 404)
         rows: list[dict[str, Any]] = []
@@ -383,6 +462,16 @@ class Room:
         """One contract with its definition, its criteria and what happened to it. A contract
         of the chain asked for with a run and a step is shown as it stood at that step."""
         kind = self.definitions.contract(contract)
+        if kind is not None and kind.subject == DAY:
+            state = self.store.current(contract, ticket)
+            if state is None:
+                raise RoomError("no such contract", 404)
+            history = [{"at": s.at, "status": s.status, "reason": s.reason, "note": s.note,
+                        "run": None, "step": None}
+                       for s in self.store.history(contract, ticket)]  # fmt: skip
+            return {"subject": _day_json(ticket), "type": self.definitions.contract_json(kind),
+                    "state": self.state_json(state, kind), "history": _transitions(history),
+                    "repairs": []}  # fmt: skip
         subject = self.store.subject(ticket)
         if kind is None or subject is None:
             raise RoomError("no such contract", 404)
@@ -516,7 +605,9 @@ class Room:
             # one fault, one report: a result that is missing because the run broke
             and not (s.contract == C3 and s.fault == MISSING and s.ticket in broken)
         ]  # fmt: skip
-        return chain + circle
+        days = [d for d in (self.newest_day(c) for c in self.day_ids())
+                if d is not None and d.status == RED]  # fmt: skip
+        return days + chain + circle
 
     def since(self, state: State) -> str:
         """When the contract turned red this time."""
@@ -529,7 +620,9 @@ class Room:
 
     def link(self, state: State, base: str = "") -> str:
         """The deep link to a contract: in the chain, or in its run of the circle."""
-        if state.contract in self.pipeline_ids():
+        if state.contract in self.day_ids():
+            query = {"process": JOBS, "contract": state.contract, "ticket": state.ticket}
+        elif state.contract in self.pipeline_ids():
             query = {"process": APPLICATIONS, "contract": state.contract, "ticket": state.ticket}
         else:
             query = {"process": CIRCLE, "run": state.run, "contract": state.contract}
@@ -540,13 +633,16 @@ class Room:
         what to do, and the repair that picks the work up. The page, the room manager's
         ticket and any agent get exactly this."""
         kind = self.kind(state.contract)
-        subject = self.store.subject(state.ticket) or Subject(state.ticket, "")
+        if kind.subject == DAY:
+            subject = _day_json(state.ticket)
+        else:
+            subject = _subject_json(self.store.subject(state.ticket) or Subject(state.ticket, ""))
         shown = self.state_json(state, kind)
         body: dict[str, Any] = {"action": state.repair, "ticket": state.ticket}
         if state.run is not None and state.contract not in self.pipeline_ids():
             body |= {"run": state.run, "agent": state.contract}
         return {
-            "subject": _subject_json(subject),
+            "subject": subject,
             "contract": {"id": kind.id, "code": kind.code or kind.id, "label": kind.label,
                          "sender": self.definitions.label(kind.sender),
                          "receiver": self.definitions.label(kind.receiver)},
@@ -690,6 +786,35 @@ def _ring(state: dict[str, Any], contracts: set[str]) -> tuple[list[str], list[s
     return list(AGENTS), list(CENTER)
 
 
+def day_key(day: date | str) -> int:
+    """The ticket of a contract about days: the day as ``yyyymmdd``."""
+    return int(str(day)[:10].replace("-", ""))
+
+
+def day_text(key: int) -> str:
+    text = str(key)
+    return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
+
+
+def _said(value: Any) -> str:
+    if isinstance(value, list):
+        return "; ".join(str(v) for v in cast("list[Any]", value))
+    return str(value)
+
+
+def _chip(kind: ContractDef) -> dict[str, Any]:
+    """What the chain shows of a contract, before its colour."""
+    return {"id": kind.id, "code": kind.code or kind.id, "label": kind.label,
+            "sender": kind.sender, "receiver": kind.receiver,
+            "deadlineMinutes": kind.deadline_minutes, "subject": kind.subject}  # fmt: skip
+
+
+def _day_json(key: int) -> dict[str, Any]:
+    """A day in the place of an application (the page shows both alike)."""
+    return {"ticket": key, "company": "", "position": "", "url": "", "folder": "",
+            "boardStatus": "", "closed": None, "day": day_text(key)}  # fmt: skip
+
+
 def _worst(counts: dict[str, int]) -> str:
     """The colour of a contract in the chain: red beats running beats green beats grey."""
     for status in (RED, RUNNING, GREEN):
@@ -719,6 +844,7 @@ def _subject_json(subject: Subject) -> dict[str, Any]:
         "folder": subject.folder,
         "boardStatus": subject.status,
         "closed": subject.closed,
+        "day": None,
     }
 
 

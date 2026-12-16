@@ -65,7 +65,7 @@ export function Block({
       <Icon className={`size-4 shrink-0 ${calm ? "text-slate-400" : style.text}`} />
       <span className="min-w-0 flex-1">
         <span className="block text-[10px] leading-tight tracking-wide text-slate-400 uppercase">{kindLabel(defs?.vocabulary, shownKind)}</span>
-        <span className={`block text-sm leading-tight font-medium ${compact ? "truncate" : "line-clamp-2"}`}>{name}</span>
+        <span className={`block text-sm leading-tight font-medium ${compact ? "truncate" : "line-clamp-2 hyphens-auto"}`}>{name}</span>
         {note && <span className={`block truncate text-[11px] leading-tight ${calm ? "text-slate-500" : style.text}`}>{note}</span>}
       </span>
       {count !== undefined && count > 0 && (

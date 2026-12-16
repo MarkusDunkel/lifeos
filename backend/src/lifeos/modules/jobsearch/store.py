@@ -793,6 +793,47 @@ class JobStore:
         )
         return [dict(r) for r in rows]
 
+    def open_suggestions(self) -> int:
+        """Suggestions that still wait for the owner: online, no application, no duplicate."""
+        row = (
+            self._conn()
+            .execute(
+                "SELECT COUNT(*) AS n FROM job_suggestions s JOIN job_postings p "
+                "ON p.source = s.source AND p.id = s.id WHERE p.gone_at IS NULL "
+                "AND p.application IS NULL AND p.duplicate_of IS NULL"
+            )
+            .fetchone()
+        )
+        return int(row["n"]) if row else 0
+
+    def new_since(self, since: str) -> dict[str, int]:
+        """Postings first listed since ``since`` (an ISO time), per source; every source that
+        ever delivered is named, with 0 when it brought nothing."""
+        out = dict.fromkeys(self.sources(), 0)
+        rows = self._conn().execute(
+            "SELECT source, COUNT(*) AS n FROM job_postings WHERE first_seen >= ? GROUP BY source",
+            (since,),
+        )
+        out |= {r["source"]: int(r["n"]) for r in rows}
+        return out
+
+    def prefilter_stats(self, before: str) -> dict[str, int]:
+        """Online postings: scored, waiting for driving minutes (``pending``), and fetched
+        before ``before`` but not scored yet (``backlog``)."""
+        row = (
+            self._conn()
+            .execute(
+                "SELECT SUM(CASE WHEN fit_detail IS NOT NULL THEN 1 ELSE 0 END) AS scored, "
+                "SUM(CASE WHEN json_extract(fit_detail, '$.pending') THEN 1 ELSE 0 END) "
+                "AS pending, SUM(CASE WHEN fit_signature IS NULL AND first_seen < ? "
+                "THEN 1 ELSE 0 END) AS backlog FROM job_postings "
+                "WHERE gone_at IS NULL AND posting IS NOT NULL",
+                (before,),
+            )
+            .fetchone()
+        )
+        return {k: int(row[k] or 0) for k in ("scored", "pending", "backlog")} if row else {}
+
     def suggestable(self) -> list[Any]:
         """Assessed postings the AI did not rule out, still online, without an application and
         never suggested: the pool the suggestions are filled from."""

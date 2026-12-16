@@ -76,6 +76,8 @@ export type ContractDef = {
   code: string;
   label: string;
   process?: string;
+  /** What one state is about: an application, or a day of the process. */
+  subject?: "ticket" | "day";
   parent?: string;
   sender: string;
   receiver: string;

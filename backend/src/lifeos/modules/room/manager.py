@@ -37,11 +37,13 @@ class RoomManager:
         red = self.room.red_json(state, self.public_url)
         subject, contract = red["subject"], red["contract"]
         company, position = subject["company"], subject["position"]
-        chain = state.contract in self.room.pipeline_ids()
+        day = subject.get("day")
+        chain = state.contract in self.room.pipeline_ids() or bool(day)
         where = (f"{contract['code']} {contract['label']}" if chain
                  else f"{contract['sender']} contract")  # fmt: skip
         run = f", run {state.run}" if state.run and not chain else ""
-        title = f"Control room: {where} is red for #{state.ticket} {company}".strip()
+        about = f"on {day}" if day else f"for #{state.ticket} {company}"
+        title = f"Control room: {where} is red {about}".strip()
         vocabulary = self.room.definitions.load().vocabulary
         meaning = vocabulary.meaning("faults", state.fault)
         fault = f"{state.fault}: {meaning}" if meaning else state.fault or "–"
@@ -49,7 +51,9 @@ class RoomManager:
             "A contract in the control room is red.",
             "",
             f"- **Contract:** {where}{run} ({contract['sender']} → {contract['receiver']})",
-            f"- **Application:** #{state.ticket} {company} – {position}".rstrip(" –"),
+            f"- **Day:** {day}"
+            if day
+            else f"- **Application:** #{state.ticket} {company} – {position}".rstrip(" –"),
             f"- **Reason:** {state.reason or '–'}",
             f"- **Kind of fault:** {fault}",
         ]
@@ -79,28 +83,37 @@ class RoomManager:
             lines += ["", f"🔎 [Open it in the control room]({red['link']})"]
         return title, "\n".join(lines)
 
+    def _red_before(self, state: State) -> bool:
+        """The day before was red as well: the red goes on, it is no new finding."""
+        older = [s for s in self.room.store.days(state.contract, 2) if s.ticket < state.ticket]
+        return bool(older) and older[0].status == "red"
+
     def run(self) -> list[str]:
         """Report what is red and has no open report yet. Returns one line per new report."""
         store = self.room.store
         events: list[str] = []
         chain = self.room.pipeline_ids()
+        days = self.room.day_ids()
         for state in self.findings():
-            inner = state.contract not in chain
+            inner = state.contract not in chain and state.contract not in days
             key = f"{state.contract}:{state.run or 0}" if inner else state.contract
+            # a contract about days is reported once while it stays red, not once a day
+            ticket = 0 if state.contract in days else state.ticket
             since = self.room.since(state)
-            before = [
-                e for e in store.events_of(state.ticket, REPORTED) if e.detail.get("key") == key
-            ]
+            before = [e for e in store.events_of(ticket, REPORTED) if e.detail.get("key") == key]
             last = before[-1].detail if before else None
             if last is not None and (
-                last.get("since") == since or self.is_open(int(last["number"]))
+                last.get("since") == since
+                or self.is_open(int(last["number"]))
+                # a day contract red since yesterday too: the open or closed report holds
+                or (ticket == 0 and self._red_before(state))
             ):
                 continue  # this red was reported, or an older report on it is still open
             title, body = self._body(state)
             created = self.open_ticket(title, body)
             if not created:
                 continue
-            store.add_event(state.ticket, REPORTED, self.room.now(), agent=AUTHOR,
+            store.add_event(ticket, REPORTED, self.room.now(), agent=AUTHOR,
                             detail={"key": key, "since": since, "url": created["url"],
                                     "number": created.get("number") or 0})  # fmt: skip
             events.append(f"reported {state.contract} of #{state.ticket}: {created['url']}")

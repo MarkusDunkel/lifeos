@@ -16,6 +16,7 @@ export function ContractChip({
   label,
   status,
   counts,
+  detail,
   selected = false,
   compact = false,
   onOpen,
@@ -27,6 +28,8 @@ export function ContractChip({
   status: Status;
   /** Applications per colour (the chain). Without it the chip shows one colour. */
   counts?: Partial<Record<Status, number>>;
+  /** A contract about days: what the newest day found, in a few words (shown on hover). */
+  detail?: string;
   selected?: boolean;
   /** Only the short name and the colour: inside a process, where space is tight. */
   compact?: boolean;
@@ -40,7 +43,9 @@ export function ContractChip({
   const name = def?.label ?? label ?? "";
   const starter = (def?.problems.length ?? 0) > 0;
   return (
-    <Hover content={<Explanation def={def} short={short} name={name} status={status} counts={shown} vocabulary={defs?.vocabulary} />}>
+    <Hover
+      content={<Explanation def={def} short={short} name={name} status={status} counts={shown} detail={detail} vocabulary={defs?.vocabulary} />}
+    >
       <button
         type="button"
         onClick={onOpen}
@@ -74,6 +79,7 @@ function Explanation({
   name,
   status,
   counts,
+  detail,
   vocabulary,
 }: {
   def: ContractDef | undefined;
@@ -81,6 +87,7 @@ function Explanation({
   name: string;
   status: Status;
   counts: { status: Status; count: number }[];
+  detail?: string;
   vocabulary: Vocabulary | undefined;
 }) {
   if (!def) {
@@ -134,6 +141,7 @@ function Explanation({
         <p className={`border-t border-slate-100 pt-1.5 dark:border-slate-800 ${STATUS_STYLE[status].text}`}>
           {statusLabel(vocabulary, status)}
           <span className="text-slate-500"> · {vocabulary?.statuses?.[status]?.meaning}</span>
+          {detail && <span className="block text-slate-600 dark:text-slate-300">{detail}</span>}
         </p>
       )}
       {def.problems.length > 0 && <p className="text-amber-600">The starter version applies: {def.problems.join("; ")}</p>}

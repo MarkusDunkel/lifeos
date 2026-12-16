@@ -53,6 +53,17 @@ CHECKS: dict[str, dict[str, type]] = {
     "letter_words": {"min": int, "max": int},
     "cv_fill": {"min": float},
     "sources_named": {"min": int},
+    # the job search, checked once per day (see lifeos.modules.career.jobroom)
+    "source_fresh": {"hours": int},
+    "prefilter_backlog": {"hours": int, "max": int},
+    "pending_share": {"max": int},
+    "screened_scenarios": {},
+    "places_used": {},
+    "assess_errors": {"max": int},
+    "assess_started": {"hour": int},
+    "suggestions_filled": {},
+    "scenario_share": {"tolerance": int, "min": int},
+    "source_share": {"min": int, "suggestions": int},
 }
 OWN = {FIELD, RAN, IN_TIME, TAKEN, SCORE}  # worked out here; all others are reported
 

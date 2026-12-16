@@ -376,10 +376,34 @@ def agents_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     return run
 
 
+def _jobs_room(vault: Vault, store: Any, matcher: Any) -> Callable[[], list[str]]:
+    """Check the job search's contracts of the day in control room v2 (J1 to J6); returns
+    the contracts that are red, for the job's message."""
+    from lifeos.core.db import Database
+    from lifeos.modules.career.jobroom import JobsRoom
+    from lifeos.modules.room.definitions import Definitions
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
+
+    room = Room(RoomStore(Database.for_vault(vault)), definitions=Definitions(vault))
+    jobs_room = JobsRoom(room, store, matcher)
+
+    def check() -> list[str]:
+        try:
+            states = jobs_room.check()
+        except Exception as exc:  # the job's own work is done; the room catches up next round
+            log.exception("control room: the job search's contracts were not checked")
+            return [f"control room: {type(exc).__name__}: {exc}"]
+        return [f"{s.contract} red: {s.reason}" for s in states if s.status == "red"]
+
+    return check
+
+
 def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
-    """The AI stages of the job pipeline (``agents/job-matcher.md``, quotas per source
-    there): prescreen, assess queued postings and the best of each source, and keep the
-    learning loops up (skills of older assessments, wishes the decisions suggest)."""
+    """The AI stages of the job pipeline (settings and prompts in the blocks of the job search
+    in control room v2, the rest in ``agents/job-matcher.md``): prescreen, assess queued
+    postings and the best of each living scenario, fill the day's suggestions, and check the
+    contracts of the day."""
     from lifeos.agents.config import load_config
     from lifeos.agents.workflows import llm_settings
     from lifeos.modules.career.matcher import AGENT, Matcher, default_llm_for
@@ -399,6 +423,7 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
     )
     matcher = Matcher(vault, store, fit, settings.timezone)
     model = llm_settings(settings)
+    check = _jobs_room(vault, store, matcher)
 
     def run() -> JobResult:
         cfg = load_config(vault)
@@ -407,6 +432,7 @@ def job_matcher_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]
             return JobResult("skipped", f"no agents/{AGENT}.md in the vault")
         events = matcher.run(default_llm_for(model), model)
         failed = any(" failed" in e for e in events)
+        events += check()
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing to assess")
 
     return run
@@ -493,12 +519,16 @@ def job_collect_job(settings: Settings) -> Callable[[], JobResult]:
     store = JobStore(vault)
 
     def run() -> JobResult:
+        from lifeos.modules.career.matcher import Matcher
+
         sources = job_sources(settings)
         geocoder = Geocoder(store)
         fit = FitIndex(vault, store, sources, geocoder, drive_times=bool(settings.ors_api_key))
         collector = Collector(store, fit, geocoder)
         events = collector.run(sources, settings.jobs_fetch_budget)
         failed = any(" failed:" in e or " blocked:" in e for e in events)
+        # J1 and J2 are about collecting and scoring: check them after each round too
+        events += _jobs_room(vault, store, Matcher(vault, store, fit, settings.timezone))()
         return JobResult("error" if failed else "ok", "; ".join(events) or "nothing new")
 
     return run

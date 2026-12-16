@@ -329,12 +329,26 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
                                                   snapshot=False))  # fmt: skip
     data = setup.room.pipeline()
     assert data["applications"] == 2
-    assert [c["id"] for c in data["contracts"]] == ["C1", "C2", "C3", "C4", "C5"]
+    assert [c["id"] for c in data["contracts"]] == [
+        "C1", "C2", "C3", "C4", "C5", "J7", "J1", "J2", "J3", "J4", "J5", "J6",
+    ]  # fmt: skip
     first = data["contracts"][0]
     assert first["counts"] == {GREEN: 1, RED: 1} and first["status"] == RED
     assert data["contracts"][3]["counts"] == {GREY: 2}
     assert data["contracts"][4]["counts"] == {GREY: 2}
-    assert [n["id"] for n in data["nodes"]][0] == "postings"
+    assert [n["id"] for n in data["nodes"]][0] == "start"
+    jobs, applications = data["rows"]
+    assert [n["id"] for n in jobs["nodes"]] == [
+        "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions", "start",
+    ]  # fmt: skip
+    assert jobs["nodes"][-1]["elsewhere"] is True  # the chain hands over to the next row
+    assert jobs["links"][-1] == {"from": "suggestions", "to": "start", "contracts": ["J7"]}
+    assert next(k for k in jobs["links"] if k["from"] == "assessment")["contracts"] == [
+        "J5", "J6",
+    ]  # fmt: skip
+    assert applications["nodes"] == data["nodes"]
+    day = next(c for c in data["contracts"] if c["id"] == "J1")
+    assert (day["subject"], day["status"], day["day"]) == ("day", GREY, None)
     rows = setup.room.listing("C1")
     assert [r["ticket"] for r in rows] == [8, 7]  # red first
     assert [r["state"]["contract"] for r in setup.room.reds()] == ["C1"]
@@ -379,7 +393,7 @@ def test_api_serves_the_pipeline_and_refuses_strangers(
     assert anon.get("/api/room/pipeline").status_code == 401
     data = client.get("/api/room/pipeline").json()
     assert data["circleEnabled"] is False
-    assert len(data["contracts"]) == 5
+    assert len([c for c in data["contracts"] if c["id"].startswith("C")]) == 5
     assert client.get("/api/room/contracts/C9").status_code == 404
     assert client.get("/api/room/contracts/C1/5").status_code == 404
     answer = client.post("/api/room/repair", json={"action": "retry-freeze", "ticket": 5})

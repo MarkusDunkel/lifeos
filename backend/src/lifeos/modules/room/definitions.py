@@ -40,6 +40,7 @@ from lifeos.modules.room.contracts import (
 DEFINITIONS_DIR = f"{KNOWLEDGE}/Projects/LifeOS/Control Room"
 DEFAULTS = Path(__file__).parent / "defaults"
 KINDS = ("source", "process", "dataset", "actionable")
+SUBJECTS = ("ticket", "day")
 CODE, VAULT = "code", "vault"  # where a definition comes from
 PROMPT = re.compile(r"(?ms)^## Prompt(?:: *([^\n]+?))? *\n(.*?)^```text\n(.*?)\n```[ \t]*$")
 MAIN = "main"  # the name of a block's prompt without a name
@@ -70,6 +71,8 @@ class ContractDef(ContractType):
 
     code: str = ""  # what the page prints on the chip (C1, A2)
     process: str = ""
+    # what one state is about: one application (``ticket``) or one day of a process (``day``)
+    subject: str = "ticket"
     summary: str = ""
     trigger: str = ""
     fix: str = ""  # what to do when it is red and the failed criterion says nothing itself
@@ -247,6 +250,9 @@ def contract_of(data: dict[str, Any], body: str, doc: Doc) -> ContractDef:
     repair = _text(data, "repair")
     if repair and repair not in REPAIRS:
         raise Invalid(f"no repair `{repair}` (known: {', '.join(REPAIRS)})")
+    subject = _text(data, "subject") or "ticket"
+    if subject not in SUBJECTS:
+        raise Invalid(f"`subject` is one of {', '.join(SUBJECTS)}")
     items: Any = data.get("criteria") or []
     if not isinstance(items, list):
         raise Invalid("`criteria` must be a list")
@@ -269,7 +275,7 @@ def contract_of(data: dict[str, Any], body: str, doc: Doc) -> ContractDef:
         sender=_text(data, "sender", required=True),
         receiver=_text(data, "receiver", required=True), fields=tuple(fields),
         deadline_minutes=deadline, overdue=overdue if deadline else "", repair=repair,
-        code=_text(data, "code") or cid, process=_text(data, "process"),
+        code=_text(data, "code") or cid, process=_text(data, "process"), subject=subject,
         summary=_text(data, "summary"), trigger=_text(data, "trigger"), fix=_text(data, "fix"),
         criteria=criteria, body=body, doc=doc,
     )  # fmt: skip
@@ -465,6 +471,11 @@ class Definitions:
         blocks = [b for b in self.load().blocks.values() if b.parent == parent]
         return sorted(blocks, key=lambda b: (b.order, b.id))
 
+    def chain(self, process: str) -> list[BlockDef]:
+        """The blocks of one process's chain, in order (a block without a process belongs to
+        the applications)."""
+        return [b for b in self.inside("") if (b.process or "applications") == process]
+
     def between(self, parent: str) -> list[ContractDef]:
         """The contracts whose sender lies in the chain or inside ``parent``."""
         ids = {b.id for b in self.inside(parent)}
@@ -487,7 +498,7 @@ class Definitions:
         parent = self.block(c.sender)
         return {
             "id": c.id, "code": c.code or c.id, "label": c.label, "process": c.process,
-            "parent": parent.parent if parent else "",
+            "subject": c.subject, "parent": parent.parent if parent else "",
             "sender": c.sender, "receiver": c.receiver,
             "senderLabel": self.label(c.sender), "receiverLabel": self.label(c.receiver),
             "summary": c.summary, "trigger": c.trigger, "deadlineMinutes": c.deadline_minutes,
@@ -506,7 +517,9 @@ class Definitions:
 
         settings = {k: v for k, v in b.raw.items()
                     if k in ("model", "models", "effort", "max_searches", "revisions",
-                             "budget_eur", "agent", "timeout_minutes", "max_turns")
+                             "budget_eur", "agent", "timeout_minutes", "max_turns",
+                             "assessments_per_day", "screen_per_day", "suggestions_per_day",
+                             "sample_slots", "pass_fit", "manual_limit")
                     and v not in (None, "")}  # fmt: skip
         return {
             "id": b.id, "label": b.label, "kind": b.kind, "process": b.process,
