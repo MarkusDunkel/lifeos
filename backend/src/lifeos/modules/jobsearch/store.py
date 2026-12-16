@@ -15,6 +15,9 @@ One row per posting (``job_postings``) with
   under the inputs' ``fit_signature``) and the AI prescreen (``screen``),
 - ``application``: the ticket of the application started from it.
 
+``job_suggestions`` holds what was suggested to the owner, on which day, for which living
+scenario and why (``kind``: ``regular``, ``challenger``, ``migrated``).
+
 Beside it: ``job_assessments`` (the AI assessment per posting), ``job_trace`` (what the AI
 stages and the owner decided, with the version of the inputs), ``job_runs`` (collecting
 runs per source), ``job_geo`` (coordinates of place names), ``job_findings`` (proposals the
@@ -40,6 +43,8 @@ from lifeos.modules.jobsearch.source import SourceItem
 MAX_RUNS = 50
 MAX_ATTEMPTS = 3
 RETENTION_DAYS = 365
+# Kinds of suggestions that count against the places of a day (not the migrated ones).
+COUNTED = ("regular", "challenger")
 # Boards whose posting leads when a job is on several (lower first); others come after.
 SOURCE_PRIORITY = {"devjobs": 0}
 
@@ -167,6 +172,20 @@ MIGRATIONS = [
         value REAL,
         PRIMARY KEY (day, name, scope)
     )
+    """,
+    # the suggestions to the owner: which posting came on which day for which scenario
+    """
+    CREATE TABLE job_suggestions (
+        source TEXT NOT NULL,
+        id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        scenario TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        note TEXT,
+        at TEXT NOT NULL,
+        PRIMARY KEY (source, id)
+    );
+    CREATE INDEX job_suggestions_day ON job_suggestions (day)
     """,
 ]
 
@@ -722,6 +741,72 @@ class JobStore:
             "UPDATE job_postings SET screen = ?, screen_note = ?, screen_at = ?, "
             "screen_version = ? WHERE source = ? AND id = ?",
             (score, note[:300], now_iso(), version, *split_key(key)),
+        )
+
+    # -- the suggestions ----------------------------------------------------------------------
+
+    def add_suggestion(self, key: str, day: str, scenario: str, kind: str,
+                       note: str = "") -> None:  # fmt: skip
+        self._conn().execute(
+            "INSERT OR IGNORE INTO job_suggestions (source, id, day, scenario, kind, note, at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (*split_key(key), day, scenario, kind, note[:300], now_iso()),
+        )
+
+    def has_suggestions(self) -> bool:
+        return self._conn().execute("SELECT 1 FROM job_suggestions LIMIT 1").fetchone() is not None
+
+    def suggestion(self, key: str) -> dict[str, Any] | None:
+        row = (
+            self._conn()
+            .execute("SELECT * FROM job_suggestions WHERE source = ? AND id = ?", split_key(key))
+            .fetchone()
+        )
+        return dict(row) if row else None
+
+    def suggested_on(self, day: str, kinds: tuple[str, ...] = COUNTED) -> dict[str, int]:
+        """How many postings were suggested on ``day``, per scenario."""
+        marks = ", ".join("?" for _ in kinds)
+        rows = (
+            self._conn()
+            .execute(
+                "SELECT scenario, COUNT(*) AS n FROM job_suggestions "  # noqa: S608
+                f"WHERE day = ? AND kind IN ({marks}) GROUP BY scenario",
+                (day, *kinds),
+            )
+            .fetchall()
+        )
+        return {r["scenario"]: r["n"] for r in rows}
+
+    def suggestions(self, since: str = "") -> list[dict[str, Any]]:
+        """Every suggestion since ``since`` (a day), newest first, with its posting's state."""
+        rows = (
+            self._conn()
+            .execute(
+                "SELECT s.source, s.id, s.day, s.scenario, s.kind, s.note, s.at, p.gone_at, "
+                "p.application, p.duplicate_of FROM job_suggestions s LEFT JOIN job_postings p "
+                "ON p.source = s.source AND p.id = s.id WHERE s.day >= ? "
+                "ORDER BY s.day DESC, s.at DESC",
+                (since,),
+            )
+            .fetchall()
+        )
+        return [dict(r) for r in rows]
+
+    def suggestable(self) -> list[Any]:
+        """Assessed postings the AI did not rule out, still online, without an application and
+        never suggested: the pool the suggestions are filled from."""
+        return (
+            self._conn()
+            .execute(
+                "SELECT p.source, p.id, p.places, a.fit, a.recommendation FROM job_assessments a "
+                "JOIN job_postings p ON p.source = a.source AND p.id = a.id "
+                "LEFT JOIN job_suggestions s ON s.source = p.source AND s.id = p.id "
+                "WHERE a.recommendation IN ('apply', 'maybe') AND p.gone_at IS NULL "
+                "AND p.duplicate_of IS NULL AND p.application IS NULL AND p.reach = 1 "
+                "AND s.id IS NULL"
+            )
+            .fetchall()
         )
 
     # -- the trace ----------------------------------------------------------------------------

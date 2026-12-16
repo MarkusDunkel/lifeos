@@ -315,7 +315,7 @@ only logic across sources is duplicate detection (the preferred board leads).
 posting with its life (`first_seen`, `gone_at`; kept for a year after going offline), the
 posting as JSON, the source's facts, duplicate links, the prefilter result, the prescreen
 score and the application ticket. Beside it `job_assessments`, `job_trace` (what the AI
-stages and the owner decided, with the version of the inputs), `job_runs`, `job_findings`
+stages decided, with the version of the inputs), `job_suggestions`, `job_runs`, `job_findings`
 and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier versions
 (`.lifeos/jobsearch/index.json`, `postings/`, `assessments/`) into it.
 
@@ -327,15 +327,21 @@ and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier ve
    seconds; a refusal stops the source for the round, an empty listing is refused),
 2. **prepare and prefilter** – the source's steps, then the rule prefilter against all
    active profiles (below); rescored when profiles, homes, living scenarios or vocabulary change,
-3. **prescreen** (optional, `screen_quota` per source and day) – a cheap model scores the
-   best prefiltered postings of a source from title and opening text,
-4. **assessment** – the best of each source up to its `daily_quota`; `sample_slots` of the
-   quota go to postings *below* the cut, so the pipeline also learns what it loses,
-5. **review** – "apply" is a recommendation the owner answers with yes or no.
+3. **prescreen** (optional, `screen_per_day`) – a cheap model scores the best prefiltered
+   postings of a living scenario from title and opening text,
+4. **assessment** – `assessments_per_day`; `sample_slots` of them go to postings *below* the
+   cut, so the pipeline also learns what it loses; "no" only for hard knock-outs,
+5. **suggestions** – `suggestions_per_day`: per scenario the best assessed postings the AI did
+   not rule out (`job_suggestions`). The owner's only answer is to start an application; the
+   AI learns from the applications of the same scenario.
 
-The **Jobs** page has three tabs: Recommendations (the review), Catalogue (every posting of
-every source; sorted by fit or recommendation it keeps each source's postings together) and
-Dashboard.
+Every stage splits its places of the day by the `share` of the living scenarios
+(`modules/career/selection.py`): the postings of a scenario only compete with each other, and
+places a scenario cannot fill go to the others by share. Sources are not rationed, only
+watched.
+
+The **Jobs** page has the tabs Suggestions, AMS, Catalogue (every posting of every source),
+Map and Dashboard.
 
 ## Tickets: one repository, several projects
 

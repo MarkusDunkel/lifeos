@@ -24,7 +24,7 @@ from lifeos.modules.career.scenarios import (
     load_homes,
     load_scenarios,
 )
-from lifeos.modules.jobsearch.decisions import stage_of
+from lifeos.modules.jobsearch.decisions import Decisions, stage_of
 from lifeos.modules.jobsearch.model import Location, Posting
 from lifeos.modules.jobsearch.router import build_router
 from lifeos.modules.jobsearch.store import JobStore
@@ -78,16 +78,16 @@ homes:
   - {label: Home B, lat: 47.9, lon: 15.0}
   - {label: broken}
 scenarios:
-  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, rank: 1.0}
-  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, rank: 0.85}
+  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, share: 50}
+  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, share: 10}
   - key: flat
     label: Flat
     states: [Wien]
     east_of: {Kärnten: 14.2}
     homeoffice_days: 2
-    rank: 0.75
+    share: 30
     how: a flat near the job, home at the weekend
-  - {key: remote, label: Remote, remote: true}
+  - {key: remote, label: Remote, remote: true, share: 10}
   - {key: ghost, label: Ghost, home: Nowhere, max_minutes: 10}
   - {key: near-a, label: Twice, remote: true}
   - {label: no key}
@@ -148,7 +148,7 @@ def test_a_matching_posting_fits_its_profile_and_is_near() -> None:
     assert [p.slug for p in fit.profiles] == ["data", "qa"]  # the dropped profile is ignored
     assert fit.homes[0].label == "Home A" and fit.homes[0].km < 10
     assert fit.homes[0].estimated and fit.homes[0].minutes < 20  # no routing service: estimate
-    assert fit.scenario == "near-a" and fit.penalty == 1.0 and fit.passed
+    assert fit.scenario == "near-a" and fit.passed
 
 
 def test_far_postings_do_not_pass_unless_remote() -> None:
@@ -238,13 +238,13 @@ def test_the_scenario_follows_the_driving_minutes() -> None:
     def scenario_at(value: float | None) -> tuple[str | None, float]:
         fit = scorer(minutes(GRAZ, value), drive_times=True).score(
             posting("s", "Data Engineer", ["SQL", "Python"]))  # fmt: skip
-        return fit.scenario, fit.penalty
+        return fit.scenario
 
-    assert scenario_at(15) == ("near-a", 1.0)
-    assert scenario_at(20) == ("near-a", 1.0)
-    assert scenario_at(30) == ("wider-a", 0.85)
-    assert scenario_at(50) == (None, 1.0)  # beyond every limit
-    assert scenario_at(None) == (None, 1.0)  # fetched, but no road leads there
+    assert scenario_at(15) == "near-a"
+    assert scenario_at(20) == "near-a"
+    assert scenario_at(30) == "wider-a"
+    assert scenario_at(50) is None  # beyond every limit
+    assert scenario_at(None) is None  # fetched, but no road leads there
     wider = scorer(minutes(GRAZ, 30), drive_times=True).score(posting("s", "Data Engineer", []))
     assert wider.homeoffice_days == 2 and wider.scenario_label == "Wider A" and not wider.pending
     assert wider.minutes == 30
@@ -259,16 +259,19 @@ def test_missing_minutes_leave_a_posting_pending() -> None:
     graz_in_area = Location(city="Graz", region="Wien", lat=47.07, lon=15.44)
     area = s.score(posting("p2", "Data Engineer", ["SQL", "Python"], locs=[graz_in_area]))
     assert area.scenario == "flat" and area.pending and area.passed
-    # nothing better can come: remote already has the best rank
+    # remote holds, but a scenario before it in the file may still take it
     remote = s.score(posting("p3", "Data Engineer", ["SQL"], "This role is 100% remote."))
-    assert remote.scenario == "remote" and not remote.pending
+    assert remote.scenario == "remote" and remote.pending
+    far = s.score(posting("p4", "Data Engineer", ["SQL"], "This role is 100% remote.",
+                          locs=[VIENNA]))  # fmt: skip
+    assert far.scenario == "remote" and not far.pending
 
 
 def test_areas_by_state_and_east_of_a_longitude() -> None:
     s = scorer()
     vienna = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
     fit = s.score(posting("r1", "Data Engineer", ["SQL", "Python"], locs=[vienna]))
-    assert fit.scenario == "flat" and fit.penalty == 0.75 and fit.passed
+    assert fit.scenario == "flat" and fit.passed
     assert fit.homeoffice_days == 2  # to negotiate: nothing the prefilter looks for
     klagenfurt = Location(city="Klagenfurt", region="Kärnten", lat=46.62, lon=14.31)
     villach = Location(city="Villach", region="Kärnten", lat=46.61, lon=13.85)
@@ -304,7 +307,7 @@ def test_pending_postings_are_scored_again_when_the_minutes_arrive(
     cache.write_text('{"Home A": {"47.070,15.440": {"car": 12.0}}}', encoding="utf-8")
     assert index.refresh(10.0) == 2 and index.refresh(10.0) == 0
     row = store.row("devjobs:a1")
-    assert row["reach"] == 1 and row["places"] == '["near-a"]' and row["penalty"] == 1.0
+    assert row["reach"] == 1 and row["places"] == '["near-a"]'
 
 
 def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> None:
@@ -329,7 +332,7 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     assert [h["label"] for h in options["homes"]] == ["Home A", "Home B"]
     first = options["scenarios"][0]
     assert first["key"] == "near-a" and first["reach"] == 2 and first["passed"] == 1
-    assert first["area"] == "≤ 20 min by car from Home A" and first["rank"] == 1.0
+    assert first["area"] == "≤ 20 min by car from Home A" and first["share"] == 50
     assert options["scenarios"][2]["condition"] == "≥ 2 home office days a week"
     detail = client.get("/api/jobsearch/postings/devjobs/a1").json()
     assert detail["fit"]["profile"] == "data"
@@ -351,12 +354,13 @@ def test_the_map_lists_the_passing_postings_with_place_and_stage(
     assert set(rows) == {"devjobs:a1", "devjobs:m1", "devjobs:m2"}  # c3 is under the mark
     near = rows["devjobs:a1"]
     assert (near["lat"], near["lon"]) == (47.07, 15.44) and near["scenario"] == "near-a"
-    assert near["stage"] == "prefiltered" and near["rank"] == 1.0 and near["minutes"] < 20
+    assert near["stage"] == "prefiltered" and near["share"] == 50 and near["minutes"] < 20
     assert (rows["devjobs:m1"]["lat"], rows["devjobs:m1"]["scenario"]) == (48.21, "flat")
     assert rows["devjobs:m2"]["lat"] is None and rows["devjobs:m2"]["scenario"] == "remote"
     # the owner's decision and a started application move a posting on
-    client.post("/api/jobsearch/postings/devjobs/m1/decision", json={"decision": "yes"})
-    client.post("/api/jobsearch/postings/devjobs/c3/decision", json={"decision": "yes"})
+    decisions = Decisions(vault)  # the history of the former review
+    decisions.add({"key": "devjobs:m1", "decision": "yes"})
+    decisions.add({"key": "devjobs:c3", "decision": "yes"})
     store.mark("devjobs:a1", application="https://example.org/ticket/1")
     rows = {r["key"]: r for r in client.get("/api/jobsearch/map").json()["items"]}
     assert rows["devjobs:m1"]["stage"] == "yes" and rows["devjobs:a1"]["stage"] == "application"

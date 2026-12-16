@@ -22,15 +22,15 @@ export const DEFAULT_STAGES: MapStage[] = ["application", "yes", "apply", "maybe
 
 export type Tier = "ideal" | "interesting" | "flat";
 
-/** The tier of a scenario by its rank: the ring around a marker. */
-export function tierOf(rank: number): Tier {
-  return rank >= 1 ? "ideal" : rank >= 0.8 ? "interesting" : "flat";
+/** The tier of a scenario by its share of the places: the ring around a marker. */
+export function tierOf(share: number): Tier {
+  return share >= 20 ? "ideal" : share >= 10 ? "interesting" : "flat";
 }
 
 export const TIERS: Record<Tier, { label: string; width: number; color: string }> = {
-  ideal: { label: "ideal (rank 1)", width: 2.5, color: "#0f172a" },
-  interesting: { label: "interesting (rank 0.85)", width: 1.25, color: "#0f172a" },
-  flat: { label: "lower rank", width: 1, color: "#ffffff" },
+  ideal: { label: "share ≥ 20 %", width: 2.5, color: "#0f172a" },
+  interesting: { label: "share 10–19 %", width: 1.25, color: "#0f172a" },
+  flat: { label: "smaller share", width: 1, color: "#ffffff" },
 };
 
 export type MapFilter = {
@@ -79,7 +79,7 @@ export function toGeoJSON(rows: MapPosting[]): FeatureCollection<Point, PointPro
       .map((r) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [r.lon as number, r.lat as number] },
-        properties: { key: r.key, stage: r.stage, s: STAGES[r.stage].order, tier: tierOf(r.rank) },
+        properties: { key: r.key, stage: r.stage, s: STAGES[r.stage].order, tier: tierOf(r.share) },
       })),
   };
 }

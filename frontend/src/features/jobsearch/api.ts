@@ -64,8 +64,6 @@ export type Fit = {
   /** By car from the home of the scenario (null: an area or remote). */
   minutes: number | null;
   reach: boolean;
-  /** The rank of the scenario: the factor on the ranking. */
-  penalty: number;
   /** Driving minutes that could change the scenario are still missing. */
   pending: boolean;
 };
@@ -73,15 +71,15 @@ export type Fit = {
 export type Commute = {
   homes: Record<string, { car: number | null; estimated: boolean }>;
   minutes: number | null;
-  factor: number;
 };
 
-/** A living scenario: where it holds, what to negotiate, and how the owner ranks it. */
+/** A living scenario: where it holds, what to negotiate, and its share of the places. */
 export type ScenarioInfo = {
   key: string;
   label: string;
   kind: "drive" | "area" | "remote";
-  rank: number;
+  /** Percent of the places of every stage (prescreen, assessment, suggestions). */
+  share: number;
   area: string;
   condition: string;
   homeofficeDays: number;
@@ -148,11 +146,15 @@ export type AssessmentDetail = AssessmentSummary & {
 
 export type MatcherStatus = {
   configured: boolean;
-  dailyLimits?: Record<string, number>;
   autoBySource?: Record<string, number>;
-  samplesBySource?: Record<string, number>;
+  autoByScenario?: Record<string, number>;
+  samplesByScenario?: Record<string, number>;
   screenedBySource?: Record<string, number>;
+  screenedByScenario?: Record<string, number>;
   dailyLimit?: number;
+  screenLimit?: number;
+  suggestionLimit?: number;
+  sampleSlots?: number;
   manualLimit?: number;
   autoToday?: number;
   manualToday?: number;
@@ -199,7 +201,7 @@ export type PostingDetail = Omit<PostingRow, "assessment"> & {
   trace?: TraceEntry[];
 };
 
-/** A posting as the recommendations show it: with what the AI said about it. */
+/** A posting as the suggestions show it: with what the AI said about it. */
 export type Card = Omit<PostingRow, "assessment"> & {
   missing?: boolean;
   queued?: boolean;
@@ -212,14 +214,28 @@ export type Card = Omit<PostingRow, "assessment"> & {
   };
 };
 
-export type WishFinding = { id: string; text: string; because: string; keys: string[]; at: string };
+/** Per living scenario: its share and what it got of the places (today and the last 7 days). */
+export type ScenarioPlaces = {
+  key: string;
+  label: string;
+  share: number;
+  screened: number;
+  assessed: number;
+  samples: number;
+  suggestedToday: number;
+  suggestedWeek: number;
+  weekShare: number | null;
+};
 
-export type Recommendations = {
-  open: Card[];
-  yes: Card[];
-  picked: Card[];
-  no: Card[];
-  findings: WishFinding[];
+export type SuggestionCard = Card & {
+  suggestion: { day: string; scenario: string; scenarioLabel?: string; kind: "regular" | "challenger" | "migrated"; note?: string } | null;
+  diagnosis?: Diagnosis;
+};
+
+export type Suggestions = {
+  scenarios: ScenarioPlaces[];
+  open: SuggestionCard[];
+  applied: SuggestionCard[];
   wishesFile: string;
 };
 
@@ -286,21 +302,10 @@ export const requestAssessment = (key: string) => {
   return api<{ queued: boolean; position: number }>(`/api/jobsearch/postings/${source}/${id}/assess`, { method: "POST" });
 };
 
-export const recommendationsQuery = queryOptions({
-  queryKey: ["jobsearch", "recommendations"],
-  queryFn: () => api<Recommendations>("/api/jobsearch/recommendations"),
+export const suggestionsQuery = queryOptions({
+  queryKey: ["jobsearch", "suggestions"],
+  queryFn: () => api<Suggestions>("/api/jobsearch/suggestions"),
 });
-
-export const decide = (key: string, decision: "yes" | "no" | null, reason = "") => {
-  const [source, id] = key.split(":");
-  return api<{ decision: Decision; queued: boolean }>(`/api/jobsearch/postings/${source}/${id}/decision`, {
-    method: "POST",
-    json: { decision, reason },
-  });
-};
-
-export const answerFinding = (id: string, status: "accepted" | "dismissed") =>
-  api<{ id: string; status: string }>(`/api/jobsearch/findings/${encodeURIComponent(id)}`, { method: "POST", json: { status } });
 
 export type Verdicts = { apply: number; maybe: number; no: number };
 
@@ -350,13 +355,10 @@ export type Dashboard = {
       lastRun: string | null;
       pending: number;
       unscored: number;
-      quota: number | null;
       used: number;
-      screenQuota: number;
       screened: number;
-      sampleSlots: number;
-      samples: number;
     }[];
+    scenarios: ScenarioPlaces[];
   };
   learning: {
     weeks: { week: string; bySource: Record<string, LearnCounts>; picked: Record<string, number> }[];
@@ -409,7 +411,8 @@ export type MapPosting = {
   lat: number | null;
   lon: number | null;
   scenario: string | null;
-  rank: number;
+  /** The share of the scenario (percent). */
+  share: number;
   minutes: number | null;
   fit: number;
   profile: string | null;

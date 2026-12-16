@@ -22,7 +22,6 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from lifeos.core.vault import write_atomic
 from lifeos.modules.jobsearch.decisions import WISHES_FILE, Decisions, stage_of
 from lifeos.modules.jobsearch.model import ID_PATTERN, SOURCE_PATTERN, Posting, is_assigned
 from lifeos.modules.jobsearch.source import job_sources, label_of
@@ -31,7 +30,6 @@ from lifeos.modules.jobsearch.store import ENTRY_COLUMNS, JobStore, _entry, prio
 MAX_IDS = 50_000
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}  # order of sort=match
 MAX_POSTINGS = 200
-LEARNED_HEADING = "## Learned from decisions"
 
 
 class DiffRequest(BaseModel):
@@ -53,15 +51,6 @@ class FinishRequest(BaseModel):
     failed: int = 0
     complete: bool = True  # False when the run was interrupted or limited
     errors: list[str] = Field(default_factory=list, max_length=20)
-
-
-class DecisionRequest(BaseModel):
-    decision: str | None  # "yes", "no" or null (withdraw)
-    reason: str = Field(default="", max_length=2000)
-
-
-class FindingRequest(BaseModel):
-    status: str  # "accepted" | "dismissed" | "open"
 
 
 def build_router(
@@ -250,7 +239,7 @@ def build_router(
         rows = (
             store.db.connect()
             .execute(
-                f"SELECT {columns}, p.fit, p.penalty, p.places, a.recommendation AS verdict, "  # noqa: S608
+                f"SELECT {columns}, p.fit, p.places, a.recommendation AS verdict, "  # noqa: S608
                 "a.fit AS ai_fit FROM job_postings p LEFT JOIN job_assessments a "
                 "ON a.source = p.source AND a.id = p.id WHERE " + " AND ".join(where),
                 args,
@@ -268,10 +257,9 @@ def build_router(
         if sort != "new" or profile:
 
             def value(row: Any) -> float:
-                weight = row["penalty"] or 1.0  # the rank of the living scenario
                 if sort == "match" and row["ai_fit"] is not None:
-                    return row["ai_fit"] * weight
-                return (row["fit"] or 0) * weight
+                    return row["ai_fit"]
+                return row["fit"] or 0
 
             several = len({r["source"] for r in rows}) > 1
 
@@ -357,116 +345,59 @@ def build_router(
             row["queued"] = key in matcher.queue()
         return row
 
-    @router.get("/recommendations")
-    def recommendations() -> dict:
-        """What the owner reviews: the open recommendations of the AI (apply, not decided
-        yet), the watch list (yes, not applied yet), what was picked from the catalogue,
-        and the latest no."""
+    @router.get("/suggestions")
+    def suggestions() -> dict[str, Any]:
+        """What the pipeline suggests: per living scenario its share and what it got among
+        the suggestions of the last seven days, the open suggestions (online, no application
+        yet; newest first within each scenario) and the applications started from postings
+        of the pool, with where a posting the pipeline did not suggest got stuck."""
         if matcher is None:
             raise HTTPException(503, "the AI matcher is not set up")
-        records = matcher.load()
-        decided = decisions.latest()
         current = matcher.signature()
-        open_cards, watch, picked, declined = [], [], [], []
-        for key, record in records.items():
-            a = record.get("assessment") or {}
-            if a.get("recommendation") != "apply" or key in decided:
+        scenarios: list[Any] = list(fit.scenarios()) if fit is not None else []
+        order: dict[str, int] = {str(sc.key): n for n, sc in enumerate(scenarios)}
+        labels: dict[str, str] = {str(sc.key): str(sc.label) for sc in scenarios}
+        open_cards: list[dict[str, Any]] = []
+        for s in store.suggestions():
+            if s["gone_at"] or s["duplicate_of"] or s["application"]:
                 continue
-            card = _card(key, record, None, current)
-            if card and not card.get("goneAt") and not card.get("duplicateOf") \
-                    and not card.get("application"):  # fmt: skip
-                open_cards.append(card)
-        for key, d in decided.items():
-            card = _card(key, records.get(key), d, current)
+            key = f"{s['source']}:{s['id']}"
+            card = _card(key, matcher.load([key]).get(key), None, current)
             if card is None:
                 continue
-            if d.get("decision") == "no":
-                declined.append(card)
-            elif d.get("origin") == "missed":
-                picked.append(card)
-            else:
-                watch.append(card)
-        by_source = lambda c: (priority(c["key"]), c.get("source") or "")  # noqa: E731
-        open_cards.sort(key=lambda c: (by_source(c), -(c["assessment"]["fit"] or 0)))
-        newest = lambda c: c["decision"]["at"]  # noqa: E731
+            card["suggestion"] = {"day": s["day"], "scenario": s["scenario"],
+                                  "scenarioLabel": labels.get(s["scenario"], s["scenario"]),
+                                  "kind": s["kind"], "note": s["note"] or ""}  # fmt: skip
+            open_cards.append(card)
+
+        def place(card: dict[str, Any]) -> tuple[int, int, int]:
+            found: dict[str, Any] = card["suggestion"]
+            assessed: dict[str, Any] = card.get("assessment") or {}
+            day = int(str(found["day"]).replace("-", ""))
+            return (order.get(str(found["scenario"]), 99), -day, -int(assessed.get("fit") or 0))
+
+        open_cards.sort(key=place)
+        applied: list[dict[str, Any]] = []
+        for r in store.rows("source, id", "application IS NOT NULL"):
+            key = f"{r['source']}:{r['id']}"
+            card = _card(key, matcher.load([key]).get(key), None, current)
+            if card is None:
+                continue
+            found = store.suggestion(key)
+            card["suggestion"] = found and {"day": found["day"], "scenario": found["scenario"],
+                                            "kind": found["kind"]}  # fmt: skip
+            if not found:
+                card["diagnosis"] = matcher.diagnose(key)
+            applied.append(card)
+        applied.sort(key=lambda c: str(c.get("firstSeen") or ""), reverse=True)
+        from lifeos.modules.career.dashboard import scenario_places
+
         return {
+            "scenarios": scenario_places(store, scenarios, matcher.status(), matcher.clock(), tz),
             "open": open_cards,
-            "yes": sorted(watch, key=newest, reverse=True),
-            "picked": sorted(picked, key=newest, reverse=True),
-            "no": sorted(declined, key=newest, reverse=True)[:30],
-            "findings": _wish_findings(),
+            "applied": applied[:30],
             "wishesFile": WISHES_FILE,
         }
-
-    @router.post("/postings/{source}/{posting_id}/decision")
-    def decide(source: str, posting_id: str, body: DecisionRequest) -> dict:
-        """The owner's answer. On a posting the AI recommended: yes or no. On any other
-        posting only yes – "this would have fitted" –, which also asks the AI for an
-        assessment and records at which stage the posting got stuck."""
-        key = _key(source, posting_id)
-        entry = store.entry(key)
-        posting = store.posting(key) if entry else None
-        if posting is None:
-            raise HTTPException(404, "posting not found")
-        if body.decision not in ("yes", "no", None):
-            raise HTTPException(400, "decision must be yes, no or null")
-        record = matcher.load([key]).get(key) if matcher is not None else None
-        a = (record or {}).get("assessment") or {}
-        previous = decisions.latest().get(key)
-        recommended = a.get("recommendation") == "apply"
-        origin = (previous or {}).get("origin") or ("recommended" if recommended else "missed")
-        if body.decision == "no" and origin == "missed":
-            raise HTTPException(400, "only a recommendation can be declined")
-        new: dict[str, Any] = {
-            "key": key, "source": posting.source, "title": posting.title,
-            "company": posting.company, "url": posting.url, "decision": body.decision,
-            "reason": body.reason, "origin": origin, "verdict": a.get("recommendation"),
-            "profile": a.get("best_profile"),
-        }  # fmt: skip
-        queued = False
-        if origin == "missed" and body.decision == "yes":
-            if previous and previous.get("diagnosis"):
-                new["diagnosis"] = previous["diagnosis"]
-            elif matcher is not None:
-                new["diagnosis"] = matcher.diagnose(key)
-            if matcher is not None and (record is None or body.reason):
-                matcher.enqueue(key)
-                queued = True
-        saved = decisions.add(new)
-        version = matcher.version() if matcher is not None else ""
-        store.trace(key, "review", body.decision or "withdrawn", a.get("fit"),
-                    f"{origin}: {body.reason}", version, at=saved["at"])  # fmt: skip
-        return {"decision": _decision(saved), "queued": queued}
-
-    # -- wishes the decisions suggest -----------------------------------------------
-
-    def _wish_findings() -> list[dict[str, Any]]:
-        return [
-            {"id": fid, **f}
-            for fid, f in sorted(store.findings("wish").items(), key=lambda kv: kv[1]["at"])
-            if f["status"] == "open"
-        ]
-
-    @router.post("/findings/{finding_id}")
-    def finding(finding_id: str, body: FindingRequest) -> dict:
-        """Accept a proposed wish (it is written into the wishes document) or dismiss it."""
-        found = store.findings("wish").get(finding_id)
-        if found is None:
-            raise HTTPException(404, "finding not found")
-        if body.status not in ("accepted", "dismissed"):
-            raise HTTPException(400, "status must be accepted or dismissed")
-        if body.status == "accepted" and found["status"] != "accepted":
-            path = store.vault.resolve(WISHES_FILE)
-            text = path.read_text(encoding="utf-8") if path.is_file() else "# Wishes\n"
-            if LEARNED_HEADING not in text:
-                text = text.rstrip("\n") + f"\n\n{LEARNED_HEADING}\n"
-            day = datetime.now(tz).date().isoformat()
-            text = text.rstrip("\n") + f"\n- {found['text']} ({day})\n"
-            write_atomic(path, text)
-            if decisions.committer:
-                decisions.committer([WISHES_FILE], f"jobs: wish – {found['text']}"[:120])
-        store.save_finding(finding_id, "wish", body.status)
-        return {"id": finding_id, "status": body.status}
 
     # -- dashboard, matcher, options ----------------------------------------------------
 
@@ -515,7 +446,7 @@ def build_router(
         _fresh()
         rows = store.db.connect().execute(
             "SELECT p.source, p.id, p.title, p.company, p.first_seen, p.fit, p.fit_profile, "
-            "p.penalty, p.fit_detail, p.application, a.recommendation AS verdict "
+            "p.fit_detail, p.application, a.recommendation AS verdict "
             "FROM job_postings p LEFT JOIN job_assessments a "
             "ON a.source = p.source AND a.id = p.id "
             "WHERE p.posting IS NOT NULL AND p.gone_at IS NULL AND p.duplicate_of IS NULL "
@@ -523,6 +454,9 @@ def build_router(
         ).fetchall()  # fmt: skip
         decided = decisions.latest()
         mark_of = _pass_marks()
+        from lifeos.modules.career.scenarios import shares as scenario_shares
+
+        shares = scenario_shares(fit.scenarios()) if fit is not None else {}
         items = []
         for r in rows:
             key = f"{r['source']}:{r['id']}"
@@ -538,7 +472,8 @@ def build_router(
                 "key": key, "title": r["title"] or "", "company": r["company"] or "",
                 "source": r["source"], "firstSeen": r["first_seen"],
                 "lat": at[0], "lon": at[1],
-                "scenario": detail.get("scenario"), "rank": r["penalty"] or 1.0,
+                "scenario": detail.get("scenario"),
+                "share": shares.get(detail.get("scenario") or "", 0.0),
                 "minutes": detail.get("minutes"), "fit": r["fit"] or 0,
                 "profile": r["fit_profile"], "stage": stage, "passed": passed,
             })  # fmt: skip

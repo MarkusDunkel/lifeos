@@ -18,11 +18,12 @@ import json
 import statistics
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from lifeos.modules.career.profiles import CareerFiles
-from lifeos.modules.career.scenarios import NO_ROUTE
+from lifeos.modules.career.scenarios import NO_ROUTE, Scenario
+from lifeos.modules.career.scenarios import shares as scenario_shares
 from lifeos.modules.jobsearch.decisions import Decisions
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import JobStore, priority
@@ -75,7 +76,7 @@ def build_dashboard(
     homes = [h.label for h in fit.homes()]
     scenarios = fit.scenarios()
     plan = matcher.plan() if matcher is not None else None
-    status = matcher.status() if matcher is not None else {}
+    status: dict[str, Any] = matcher.status() if matcher is not None else {}
     version = matcher.version() if matcher is not None else None
 
     rows = store.rows(
@@ -140,13 +141,10 @@ def build_dashboard(
             "lastRun": (store.last_run(n, kind) or {}).get("at"),
             "pending": counts.get(n, {}).get("pending", 0),
             "unscored": counts.get(n, {}).get("unscored", 0),
-            "quota": plan.quota(n) if plan and not plan.shared else None,
             "used": (status.get("autoBySource") or {}).get(n, 0),
-            "screenQuota": plan.screen_quota(n) if plan else 0,
             "screened": (status.get("screenedBySource") or {}).get(n, 0),
-            "sampleSlots": plan.sample_slots(n) if plan else 0,
-            "samples": (status.get("samplesBySource") or {}).get(n, 0),
         })  # fmt: skip
+    places = scenario_places(store, scenarios, status, now, tz)
     funnel = {
         "stages": list(STAGES),
         "bySource": {n: {s: per[n].get(s, 0) for s in (*STAGES, "maybe", "no", "open")}
@@ -162,6 +160,7 @@ def build_dashboard(
         "daysLeft": -(-total["open"] // daily) if daily else None,
         "matcher": status,
         "ops": ops,
+        "scenarios": places,
     }  # fmt: skip
 
     # -- learning curve -----------------------------------------------------------------------
@@ -383,3 +382,41 @@ def build_dashboard(
         "places": places,
         "quality": quality,
     }
+
+
+def _counts(status: dict[str, Any], key: str) -> dict[str, int]:
+    found: Any = status.get(key) or {}
+    return {str(k): int(v) for k, v in cast("dict[Any, Any]", found).items()}
+
+
+def scenario_places(
+    store: JobStore,
+    scenarios: list[Scenario],
+    status: dict[str, Any],
+    now: datetime | None = None,
+    tz: ZoneInfo | None = None,
+) -> list[dict[str, Any]]:
+    """Per living scenario: its share, today's places and what each stage used of them, and
+    the share it really got among the suggestions of the last seven days (the target the
+    control room checks)."""
+    shares = scenario_shares(scenarios)
+    whole = sum(shares.values()) or 1.0
+    today = (now or datetime.now(UTC)).astimezone(tz or ZoneInfo("UTC")).date()
+    week = store.suggestions((today - timedelta(days=6)).isoformat())
+    week = [s for s in week if s["kind"] != "migrated"]
+    got = Counter(str(s["scenario"]) for s in week)
+    on_day = Counter(str(s["scenario"]) for s in week if s["day"] == today.isoformat())
+    by = _counts(status, "autoByScenario")
+    screened = _counts(status, "screenedByScenario")
+    samples = _counts(status, "samplesByScenario")
+    out: list[dict[str, Any]] = []
+    for sc in scenarios:
+        part = shares.get(sc.key, 0.0) / whole
+        out.append({
+            "key": sc.key, "label": sc.label, "share": round(100 * part, 1),
+            "screened": screened.get(sc.key, 0), "assessed": by.get(sc.key, 0),
+            "samples": samples.get(sc.key, 0), "suggestedToday": on_day.get(sc.key, 0),
+            "suggestedWeek": got.get(sc.key, 0),
+            "weekShare": round(100 * got.get(sc.key, 0) / len(week), 1) if week else None,
+        })  # fmt: skip
+    return out

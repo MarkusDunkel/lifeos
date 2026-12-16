@@ -80,7 +80,7 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
     assert row["counts"]["near-a"] == 2 and row["counts"]["Wien"] == 1
     near = d["places"]["scenarios"][0]
-    assert near["key"] == "near-a" and near["label"] == "Near A" and near["rank"] == 1.0
+    assert near["key"] == "near-a" and near["label"] == "Near A" and near["share"] == 50
     assert (near["reach"], near["passed"], near["assessed"], near["yes"]) == (3, 2, 0, 0)
     assert row["counts"]["Linz"] == 1
     assert "gaps" not in d  # the gaps live on the profile pages now

@@ -23,8 +23,8 @@ PERSONAL = """name: Someone
 homes:
   - {label: Home A, lat: 47.0, lon: 15.5}
 scenarios:
-  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, rank: 1.0}
-  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, rank: 0.85}
+  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, share: 50}
+  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, share: 10}
 """
 NEAR = Location(city="Graz", lat=47.07, lon=15.44)
 FARTHER = Location(city="Weiz", lat=47.2189, lon=15.6247)
@@ -137,18 +137,17 @@ def test_annotate_and_sorting_follow_the_scenario(
     commutes.fill(client(FakeOrs()), waiting(store))
     fits = fit.all(list(store.index()))
     near = commutes.annotate(fits["devjobs:a1"])
-    assert near == {"homes": {"Home A": {"car": 7.0, "estimated": False}}, "minutes": 7.0,
-                    "factor": 1.0}  # fmt: skip
+    assert near == {"homes": {"Home A": {"car": 7.0, "estimated": False}}, "minutes": 7.0}
     far = commutes.annotate(fits["devjobs:a2"])  # 21.9 minutes: the wider scenario
-    assert far["minutes"] == pytest.approx(21.9) and far["factor"] == 0.85
-    assert commutes.annotate(fits["devjobs:b1"]) == {"homes": {}, "minutes": None, "factor": 1.0}
+    assert far["minutes"] == pytest.approx(21.9) and fits["devjobs:a2"].scenario == "wider-a"
+    assert commutes.annotate(fits["devjobs:b1"]) == {"homes": {}, "minutes": None}
 
     app = FastAPI()
     app.include_router(build_router(store, "UTC", fit, None, commutes))
     api = TestClient(app)
     rows = api.get("/api/jobsearch/postings", params={"sort": "fit"}).json()["items"]
     keys = [r["key"] for r in rows]
-    assert keys.index("devjobs:a1") < keys.index("devjobs:a2")  # same fit, better scenario
+    assert {"devjobs:a1", "devjobs:a2"} <= set(keys)  # the place does not weigh on the fit
     row = next(r for r in rows if r["key"] == "devjobs:a1")
     assert row["commute"]["homes"]["Home A"]["car"] == 7.0
     detail = api.get("/api/jobsearch/postings/devjobs/a2").json()

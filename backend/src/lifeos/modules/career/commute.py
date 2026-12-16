@@ -90,14 +90,13 @@ class Commutes:
         return {h.label: h for h in load_homes(self.vault)}
 
     def annotate(self, fit: Fit) -> dict[str, Any]:
-        """The minutes per home in reach, those of the scenario's home (else the quickest)
-        and the rank of the scenario (the factor on the ranking)."""
+        """The minutes per home in reach and those of the scenario's home (else the
+        quickest)."""
         per_home = {n.label: {"car": n.minutes, "estimated": n.estimated}
                     for n in fit.homes if n.minutes is not None}  # fmt: skip
         known = [n.minutes for n in fit.homes if n.minutes is not None]
         best = fit.minutes if fit.minutes is not None else min(known) if known else None
-        return {"homes": per_home, "minutes": best,
-                "factor": round(fit.penalty, 3)}  # fmt: skip
+        return {"homes": per_home, "minutes": best}
 
     def fill(self, client: OrsClient, fits: Iterable[Fit],
              max_requests: int = MAX_REQUESTS) -> dict[str, int]:  # fmt: skip

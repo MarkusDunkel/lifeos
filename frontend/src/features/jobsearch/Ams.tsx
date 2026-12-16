@@ -22,7 +22,7 @@ import {
 } from "./amsApi";
 import { deadline, formatSalary } from "./format";
 import { FitBadges } from "./posting";
-import { Points } from "./Recommendations";
+import { Points } from "./Suggestions";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

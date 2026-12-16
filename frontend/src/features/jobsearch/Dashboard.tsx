@@ -36,11 +36,11 @@ const RAMP = ["", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f9
 const STAGES: Record<Stage, [string, string]> = {
   active: ["Online", "online now, without duplicates"],
   reach: ["Reachable", "near a home, remote, or in a region with home office mentioned"],
-  passed: ["Pass the prefilter", "reachable and a fit at the pass mark of the source"],
+  passed: ["Pass the prefilter", "reachable and a fit at the pass mark of its scenario"],
   screened: ["Prescreened", "read by the cheap model under the current profiles and wishes"],
-  assessed: ["Assessed by the AI", "the best of each source, up to its daily quota"],
+  assessed: ["Assessed by the AI", "the best of each scenario, by the scenarios' shares"],
   apply: ["Recommended", "the AI says: apply"],
-  yes: ["Your yes", "recommendations you said yes to, and postings you picked"],
+  yes: ["Your yes", "the yes of the former review (history)"],
   applied: ["In application", "ticket on the applications board"],
 };
 
@@ -152,8 +152,7 @@ function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
               <th className="px-2 font-normal">Collected</th>
               <th className="px-2 font-normal">Waiting</th>
               <th className="px-2 font-normal">Prescreened</th>
-              <th className="px-2 font-normal">Assessed / quota</th>
-              <th className="px-2 font-normal">of which samples</th>
+              <th className="px-2 font-normal">Assessed</th>
             </tr>
           </thead>
           <tbody>
@@ -171,18 +170,49 @@ function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
                     {o.unscored > 0 ? `${o.unscored} to score` : ""}
                     {o.pending + o.unscored === 0 && "–"}
                   </td>
-                  <td className="px-2 tabular-nums">{o.screenQuota ? `${o.screened} / ${o.screenQuota}` : "off"}</td>
-                  <td className="px-2 tabular-nums">{o.quota === null ? `${o.used} (shared limit)` : `${o.used} / ${o.quota}`}</td>
-                  <td className="px-2 tabular-nums">{o.sampleSlots ? `${o.samples} / ${o.sampleSlots}` : "–"}</td>
+                  <td className="px-2 tabular-nums">{o.screened}</td>
+                  <td className="px-2 tabular-nums">{o.used}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs text-slate-600 dark:text-slate-300">
+          <thead>
+            <tr className="text-left text-slate-500">
+              <th className="py-1 pr-3 font-normal">Scenario</th>
+              <th className="px-2 font-normal">Share</th>
+              <th className="px-2 font-normal">Prescreened today</th>
+              <th className="px-2 font-normal">Assessed today</th>
+              <th className="px-2 font-normal">of which samples</th>
+              <th className="px-2 font-normal">Suggested today</th>
+              <th className="px-2 font-normal">Suggested, 7 days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {f.scenarios.map((p) => (
+              <tr key={p.key} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="py-1 pr-3 font-medium whitespace-nowrap">{p.label}</td>
+                <td className="px-2 tabular-nums">{p.share} %</td>
+                <td className="px-2 tabular-nums">{p.screened}</td>
+                <td className="px-2 tabular-nums">{p.assessed}</td>
+                <td className="px-2 tabular-nums">{p.samples || "–"}</td>
+                <td className="px-2 tabular-nums">{p.suggestedToday}</td>
+                <td className="px-2 tabular-nums">
+                  {p.suggestedWeek}
+                  {p.weekShare !== null && ` (${p.weekShare} %)`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className={muted}>
-        {f.open > 0 ? `${f.open} prefiltered postings are not assessed yet.` : "Every posting that passes the prefilter is assessed."} Quotas are
-        yours to shift (agents/job-matcher.md): what a board does not use lapses, it is not handed to another board.
+        {f.open > 0 ? `${f.open} prefiltered postings are not assessed yet.` : "Every posting that passes the prefilter is assessed."} The
+        boards are not rationed, only watched; the places of every stage are split by the shares of the scenarios (share: in personal.yaml),
+        and what a scenario cannot use goes to the others.
       </p>
     </Section>
   );

@@ -351,7 +351,7 @@ export default function MapView() {
                   <button
                     type="button"
                     className={`flex w-full items-baseline justify-between gap-2 rounded px-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800 ${filter.scenario === s.key ? "font-semibold" : ""}`}
-                    title={`${s.area}${s.condition ? ` · to negotiate: ${s.condition}` : ""} · rank ${s.rank}`}
+                    title={`${s.area}${s.condition ? ` · to negotiate: ${s.condition}` : ""} · share ${s.share} %`}
                     onClick={() => setFilter({ ...filter, scenario: filter.scenario === s.key ? "" : s.key })}
                   >
                     <span>{s.label}</span>

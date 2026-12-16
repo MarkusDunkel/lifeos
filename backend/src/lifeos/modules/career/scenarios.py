@@ -11,7 +11,8 @@ flat near the job, working remotely – and the owner likes these differently. E
   ``states`` (names as postings give them) and/or ``east_of`` (state → longitude: only the
   part of the state east of it),
   ``remote: true``: postings that say they are fully remote,
-- ``rank`` – how much the owner likes it, the factor on the ranking (1 = ideal),
+- ``share`` – the percent of the places of every stage (prescreen, assessment, suggestions)
+  that go to postings of this scenario (:mod:`lifeos.modules.career.selection`),
 - ``homeoffice_days`` – the home office the owner wants to negotiate in the interview. It is
   **not** a condition for the recommendation: only a posting that rules home office out
   fails a scenario that needs it (the AI's part, see ``matcher.py``),
@@ -19,7 +20,8 @@ flat near the job, working remotely – and the owner likes these differently. E
 - ``where`` – optional: the area in the owner's words (else it is put together from the
   fields above).
 
-A posting gets the scenario with the highest rank it lies in (the first of equals). Driving
+A posting gets the first scenario of the file it lies in (the order of the file is the
+priority, so put the scenario that should win an overlap first). Driving
 minutes come from the commute cache (``commute.py`` fills it with OpenRouteService); a
 location is only looked up for a home when it lies within a generous distance as the crow
 flies (``KM_PER_MINUTE``), so far-away postings cost no request.
@@ -30,7 +32,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -54,7 +56,7 @@ class Home:
 class Scenario:
     key: str
     label: str
-    rank: float = 1.0
+    share: float = 0.0  # percent of the places of every stage
     home: str = ""  # label of a home: reachable by car within max_minutes
     max_minutes: float = 0.0
     states: list[str] = field(default_factory=list)
@@ -103,7 +105,7 @@ class Scenario:
 
     def public(self) -> dict[str, Any]:
         return {
-            "key": self.key, "label": self.label, "kind": self.kind, "rank": self.rank,
+            "key": self.key, "label": self.label, "kind": self.kind, "share": self.share,
             "area": self.area(), "condition": self.condition(),
             "homeofficeDays": self.homeoffice_days, "how": self.how,
         }  # fmt: skip
@@ -138,7 +140,7 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
             s = Scenario(
                 key=str(raw["key"]),
                 label=str(raw.get("label") or raw["key"]),
-                rank=float(raw.get("rank", 1.0)),
+                share=_share(cast("dict[str, Any]", raw)),
                 home=str(raw.get("home") or ""),
                 max_minutes=float(raw.get("max_minutes") or 0),
                 states=[str(x) for x in raw.get("states") or []],
@@ -160,6 +162,17 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
             continue
         out.append(s)
     return out
+
+
+def _share(raw: dict[str, Any]) -> float:
+    return max(float(raw.get("share") or 0.0), 0.0)
+
+
+def shares(scenarios: list[Scenario]) -> dict[str, float]:
+    """The share of every scenario in the order of the file; equal shares when none is set."""
+    if not any(s.share > 0 for s in scenarios):
+        return {s.key: 1.0 for s in scenarios}
+    return {s.key: s.share for s in scenarios}
 
 
 def address_of(scenario: Scenario | None, states: list[str]) -> str:

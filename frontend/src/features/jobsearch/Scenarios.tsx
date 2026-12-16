@@ -14,7 +14,7 @@ const num = "px-2 py-1.5 text-right align-top tabular-nums";
 
 export type ScenarioColumn<T extends ScenarioInfo> = { label: string; title?: string; value: (s: T) => ReactNode };
 
-/** One row per scenario: where it holds, what to negotiate, its rank, then ``extra`` columns. */
+/** One row per scenario: where it holds, what to negotiate, its share, then ``extra`` columns. */
 export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { rows: T[]; extra?: ScenarioColumn<T>[] }) {
   return (
     <div className="overflow-x-auto">
@@ -26,8 +26,8 @@ export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { ro
             <th className={th} title="Not a condition for a recommendation: what you want to negotiate in the interview">
               To negotiate
             </th>
-            <th className={`${th} text-right`} title="The factor on the ranking: 1 = ideal">
-              Rank
+            <th className={`${th} text-right`} title="Percent of the places of every stage: prescreen, assessment, suggestions">
+              Share
             </th>
             {extra.map((c) => (
               <th key={c.label} className={`${th} text-right`} title={c.title}>
@@ -45,7 +45,7 @@ export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { ro
               </td>
               <td className={td}>{s.area}</td>
               <td className={td}>{s.condition || "–"}</td>
-              <td className={num}>{s.rank.toLocaleString(undefined, { minimumFractionDigits: 1 })}</td>
+              <td className={num}>{s.share} %</td>
               {extra.map((c) => (
                 <td key={c.label} className={num}>
                   {c.value(s)}
@@ -72,9 +72,10 @@ export function ScenariosButton() {
       {open && (
         <Dialog title="Living scenarios" wide onClose={() => setOpen(false)}>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Where a job may be and how you would live with it. A posting gets the scenario with the highest rank it lies
-            in; the rank weighs its place in every ranking. Home office is for the interview: the AI only says no when a
-            posting rules it out and the scenario needs it. Minutes are by car, one way, without traffic.
+            Where a job may be and how you would live with it. A posting gets the first scenario of the list it lies in.
+            Every stage splits its places by the shares, and the postings of a scenario only compete with each other.
+            Home office is for the interview: the AI only says no when a posting rules it out and the scenario needs it.
+            Minutes are by car, one way, without traffic.
           </p>
           <ScenarioTable
             rows={scenarios}

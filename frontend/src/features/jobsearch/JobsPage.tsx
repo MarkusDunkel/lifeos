@@ -10,14 +10,14 @@ import {
   type PostingRow,
   type PostingsFilter,
   postingsQuery,
-  recommendationsQuery,
+  suggestionsQuery,
 } from "./api";
 import { AmsView } from "./Ams";
 import { referralsQuery } from "./amsApi";
 import { DashboardView } from "./Dashboard";
 import { ago, formatEmployment, formatSalary } from "./format";
 import { Badges, PostingDetails } from "./posting";
-import { RecommendationsView } from "./Recommendations";
+import { SuggestionsView } from "./Suggestions";
 import { ScenarioSelect, ScenariosButton } from "./Scenarios";
 
 const PERIODS: [string, number | null][] = [
@@ -30,10 +30,10 @@ const PERIODS: [string, number | null][] = [
 // the map library is heavy: loaded when the tab is opened
 const MapView = lazy(() => import("./MapView"));
 
-export type JobsView = "recommendations" | "ams" | "catalogue" | "map" | "dashboard";
+export type JobsView = "suggestions" | "ams" | "catalogue" | "map" | "dashboard";
 
-export function JobsPage({ view = "recommendations", onView }: { view?: JobsView; onView?: (view: JobsView) => void }) {
-  const open = useQuery(recommendationsQuery).data?.open.length;
+export function JobsPage({ view = "suggestions", onView }: { view?: JobsView; onView?: (view: JobsView) => void }) {
+  const open = useQuery(suggestionsQuery).data?.open.length;
   const assigned = useQuery(referralsQuery).data?.open;
   return (
     <Page width="lg">
@@ -43,9 +43,9 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
         actions={<ScenariosButton />}
         subtitle={
           <>
-            Every job board feeds one catalogue. The AI looks at the best postings of each board (a quota per board,
-            boards are never ranked against each other) and recommends where to apply – you say yes or no, and it learns
-            from your answer.
+            Every job board feeds one catalogue. Every stage splits its places by the shares of your living scenarios, so
+            the postings of a scenario only compete with each other. The AI suggests the best of each – you start an
+            application, and it learns from the applications you start.
           </>
         }
       />
@@ -53,7 +53,7 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
         value={view}
         onChange={(v: JobsView) => onView?.(v)}
         tabs={[
-          { id: "recommendations", label: "Recommendations", count: open || undefined },
+          { id: "suggestions", label: "Suggestions", count: open || undefined },
           { id: "ams", label: "AMS", count: assigned || undefined },
           { id: "catalogue", label: "Catalogue" },
           { id: "map", label: "Map" },
@@ -71,7 +71,7 @@ export function JobsPage({ view = "recommendations", onView }: { view?: JobsView
           <MapView />
         </Suspense>
       ) : (
-        <RecommendationsView />
+        <SuggestionsView />
       )}
     </Page>
   );
@@ -202,7 +202,6 @@ function SourcesCard() {
       <ul className="space-y-1.5">
         {s.sources.map((x) => {
           const c = x.counts;
-          const quota = matcher?.dailyLimits?.[x.name] ?? matcher?.dailyLimits?.["*"];
           return (
             <li key={x.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <span className="w-32 shrink-0 font-medium">{x.label}</span>
@@ -217,9 +216,9 @@ function SourcesCard() {
                 {x.lastRun && ` · last ${ago(x.lastRun.at)}`}
                 {x.steps.length > 0 && ` · prepared: ${x.steps.join(", ").replace(/_/g, " ")}`}
               </span>
-              {matcher?.configured && quota !== undefined && (
+              {matcher?.configured && (
                 <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                  <Bot className="size-3.5" /> today {matcher.autoBySource?.[x.name] ?? 0}/{quota} assessed
+                  <Bot className="size-3.5" /> today {matcher.autoBySource?.[x.name] ?? 0} assessed
                 </span>
               )}
             </li>

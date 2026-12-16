@@ -13,10 +13,11 @@ pass. Per posting and active profile:
 Where: the living scenario the posting falls into (:mod:`lifeos.modules.career.scenarios`,
 ``scenarios:`` in the personal data, ``Master/personal.yaml``) – within so many minutes by car of
 a home, in
-an area, or fully remote. A posting gets the scenario with the highest rank it lies in; that
-rank is the factor on its ranking (``penalty``). A posting is reachable when a scenario
-holds; it passes the prefilter when it is reachable and its fit reaches the pass mark
-(``PASS_FIT``, or the source's own in ``agents/job-matcher.md``). Home office is not looked
+an area, or fully remote. A posting gets the first scenario of the file it lies in. A posting
+is reachable when a scenario holds; it passes the prefilter when it is reachable and its fit
+reaches the pass mark (``PASS_FIT``). How many postings of a scenario go on is decided later,
+by the scenario's share (:mod:`lifeos.modules.career.selection`); the fit is never weighed
+against the place. Home office is not looked
 at here (the owner negotiates it; the AI only reacts to a posting that rules it out), and
 salary is deliberately not part of it either.
 
@@ -120,7 +121,7 @@ class Fit:
     minutes: float | None = None  # by car from the home of that scenario
     at: list[float] | None = None  # [lat, lon] of the location the scenario holds for
     reach: bool = False  # a scenario holds
-    penalty: float = 1.0  # factor on the ranking: the rank of the scenario
+    penalty: float = 1.0  # no longer used (was the rank of the scenario); kept for stored fits
     pending: bool = False  # driving minutes that could change the scenario are missing
 
 
@@ -224,25 +225,26 @@ class Scorer:
         fit.homes = sorted(near.values(),
                            key=lambda n: (n.minutes is None, n.minutes or 0.0, n.km))  # fmt: skip
         chosen: Scenario | None = None
-        open_rank = 0.0  # the best rank a scenario with missing minutes could still give
-        for s in self.scenarios:
+        waiting = False  # a scenario before the chosen one still lacks driving minutes
+        for s in self.scenarios:  # the order of the file is the priority
             if s.remote:
                 holds = fit.remote
             elif s.home:
                 found = near.get(s.home)
                 if found is not None and found.minutes is None:
-                    open_rank = max(open_rank, s.rank)
+                    waiting = True
                 holds = bool(found and found.minutes is not None
                              and found.minutes <= s.max_minutes)  # fmt: skip
             else:
                 holds = any(s.holds(loc.region, loc.lon) for loc in posting.locations)
-            if holds and (chosen is None or s.rank > chosen.rank):
+            if holds:
                 chosen = s
-        fit.pending = open_rank > (chosen.rank if chosen else 0.0)
+                break
+        fit.pending = waiting
         if chosen is not None:
             fit.scenario, fit.scenario_label = chosen.key, chosen.label
             fit.homeoffice_days = chosen.homeoffice_days
-            fit.reach, fit.penalty = True, chosen.rank
+            fit.reach, fit.penalty = True, 1.0
             if chosen.home and chosen.home in near:
                 found = near[chosen.home]
                 fit.minutes = found.minutes

@@ -1,20 +1,17 @@
 /** What every view of a posting shares: its badges, its details and the owner's decision. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, Copy, Globe, MapPin, Send, Target, ThumbsUp, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { Bot, Check, Copy, Globe, MapPin, Send, Target, X } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Badge, Button, Drawer, Input, QueryState } from "../../components/ui";
+import { Badge, Button, Drawer, QueryState } from "../../components/ui";
 import {
   type AssessmentDetail,
   type AssessmentSummary,
   type Decision,
-  decide,
   type Diagnosis,
   type Fit,
   type PostingRow,
   postingQuery,
-  type Recommendation,
   requestAssessment,
   startApplication,
 } from "./api";
@@ -34,10 +31,11 @@ export const STAGE: Record<string, string> = {
   duplicate: "a duplicate",
   reach: "out of reach",
   prefilter: "prefilter fit too low",
-  quota: "not among the best of its source",
+  quota: "not among the best of its scenario",
+  suggestion: "better ones of its scenario took the places",
   prescreen: "low in the prescreen",
-  assessment: "the AI did not recommend it",
-  none: "the AI recommended it",
+  assessment: "the AI ruled it out",
+  none: "it was suggested",
   unknown: "unknown",
 };
 
@@ -93,12 +91,8 @@ export function FitBadges({ fit }: { fit: Fit; commute?: unknown }) {
       )}
       {fit.scenario && (
         <span
-          className={`${pill} inline-flex items-center gap-1 ${
-            fit.penalty >= 1
-              ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-              : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-          }`}
-          title={[`Living scenario, ranked ${fit.penalty}`, negotiate, drive && `by car: ${drive}`].filter(Boolean).join(" · ")}
+          className={`${pill} inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300`}
+          title={["Living scenario", negotiate, drive && `by car: ${drive}`].filter(Boolean).join(" · ")}
         >
           <MapPin className="size-3" /> {fit.scenario_label}
           {fit.minutes !== null && fit.minutes !== undefined && ` · ${estimated ? "~" : ""}${minutes(fit.minutes)}`}
@@ -171,113 +165,13 @@ export function Badges({ row }: { row: PostingRow }) {
   );
 }
 
-function refresh(queryClient: ReturnType<typeof useQueryClient>) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["jobsearch"] }),
-    queryClient.invalidateQueries({ queryKey: ["career", "reality"] }),
-  ]);
-}
-
-/**
- * The owner's answer. On a recommendation: yes (it stays on the watch list) or no, with a
- * reason. On any other posting: "this would have fitted", which also asks the AI.
- */
-export function DecisionBar({
-  postingKey,
-  recommendation,
-  decision,
-  diagnosis,
-}: {
-  postingKey: string;
-  recommendation?: Recommendation | null;
-  decision?: Decision;
-  diagnosis?: Diagnosis | null;
-}) {
-  const queryClient = useQueryClient();
-  const [pending, setPending] = useState<"yes" | "no" | null>(null);
-  const [reason, setReason] = useState("");
-  const save = useMutation({
-    mutationFn: (v: { answer: "yes" | "no" | null; reason: string }) => decide(postingKey, v.answer, v.reason),
-    onSuccess: () => {
-      setPending(null);
-      setReason("");
-    },
-    onSettled: () => refresh(queryClient),
-  });
-  const recommended = recommendation === "apply" || decision?.origin === "recommended";
-  if (decision?.decision && !pending) {
-    const lost = decision.diagnosis ?? diagnosis;
-    return (
-      <div className="space-y-1 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <DecisionBadge d={decision} />
-          <span className="text-slate-600 dark:text-slate-300">
-            {decision.reason || <span className="text-slate-400">no reason given</span>}
-          </span>
-          <span className="text-xs text-slate-400">{ago(decision.at)}</span>
-          <Button size="sm" variant="ghost" icon={Undo2} loading={save.isPending} onClick={() => save.mutate({ answer: null, reason: "" })}>
-            Withdraw
-          </Button>
-        </div>
-        {decision.origin === "missed" && lost && lost.stage !== "none" && (
-          <p className="text-xs text-slate-500">
-            Why it was not recommended: <span className="font-medium">{STAGE[lost.stage] ?? lost.stage}</span> – {lost.detail}
-          </p>
-        )}
-      </div>
-    );
-  }
-  if (pending) {
-    const submit = () => save.mutate({ answer: pending, reason });
-    return (
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Input
-          autoFocus
-          className="min-w-64 flex-1"
-          placeholder={pending === "yes" ? "Because … (what speaks for it)" : "Because … (what speaks against it)"}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-        <Button type="submit" variant="primary" size="sm" loading={save.isPending}>
-          {pending === "yes" ? (recommended ? "Yes, I want to apply" : "Would have fitted") : "No"}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
-          Cancel
-        </Button>
-        {save.error && <span className="text-xs text-red-600">{save.error.message}</span>}
-      </form>
-    );
-  }
-  if (recommended) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" icon={Check} onClick={() => setPending("yes")}>
-          Yes
-        </Button>
-        <Button size="sm" icon={X} onClick={() => setPending("no")}>
-          No
-        </Button>
-        <span className="text-xs text-slate-500">Yes keeps it on your watch list; say why either way – the AI learns from it.</span>
-      </div>
-    );
-  }
+/** Why the pipeline did not suggest a posting (shown while there is no application). */
+export function WhyNotSuggested({ diagnosis }: { diagnosis?: Diagnosis | null }) {
+  if (!diagnosis || diagnosis.stage === "none") return null;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" icon={ThumbsUp} onClick={() => setPending("yes")}>
-        Would have fitted
-      </Button>
-      {diagnosis && diagnosis.stage !== "none" && (
-        <span className="text-xs text-slate-500">
-          Not recommended: {STAGE[diagnosis.stage] ?? diagnosis.stage} – {diagnosis.detail}
-        </span>
-      )}
-    </div>
+    <p className="text-xs text-slate-500">
+      Not suggested: <span className="font-medium">{STAGE[diagnosis.stage] ?? diagnosis.stage}</span> – {diagnosis.detail}
+    </p>
   );
 }
 
@@ -371,7 +265,6 @@ function FitDetails({ fit }: { fit: Fit }) {
       <div className="font-medium text-slate-600 dark:text-slate-300">
         Prefilter {fit.passed ? "passed" : "not passed"} · {fit.reach ? "reachable" : "not reachable"} · fit = 60 % skills + 40 % title
         {fit.scenario && ` · ${fit.scenario_label}`}
-        {fit.penalty < 1 && ` · ranked at ${Math.round(fit.penalty * 100)} %`}
         {driveText(fit) && ` · by car: ${driveText(fit)}`}
       </div>
       {fit.profiles.map((p) => (
@@ -404,7 +297,8 @@ export function PostingDetails({ postingKey }: { postingKey: string }) {
   ].filter(Boolean);
   return (
     <div className="space-y-3">
-      <DecisionBar postingKey={postingKey} recommendation={d.assessment?.recommendation} decision={d.decision} diagnosis={d.diagnosis} />
+      {d.decision && <DecisionBadge d={d.decision} />}
+      {!d.application && <WhyNotSuggested diagnosis={d.diagnosis} />}
       <div className="flex flex-wrap items-center gap-3">
         {d.application ? (
           <a href={d.application} target="_blank" rel="noopener noreferrer" className="text-sm text-emerald-700 hover:underline dark:text-emerald-400">

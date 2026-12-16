@@ -3,7 +3,6 @@ against what the postings ask for."""
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,20 +26,16 @@ from lifeos.modules.career.matcher import (
     Requirements,
     Screening,
     ScreenItem,
-    WishProposal,
-    WishProposals,
 )
 from lifeos.modules.career.prefilter import FitIndex
 from lifeos.modules.career.profiles import OVERVIEW_FILE, PROFILES_DIR
 from lifeos.modules.career.router import CareerService
 from lifeos.modules.career.router import build_router as career_router
 from lifeos.modules.jobsearch.decisions import (
-    DECISIONS_FILE,
     WISHES_FILE,
     Decisions,
-    examples_text,
-    similar,
 )
+from lifeos.modules.jobsearch.model import Location
 from lifeos.modules.jobsearch.router import build_router
 from lifeos.modules.jobsearch.store import JobStore
 
@@ -50,11 +45,9 @@ AGENT_FILE = f"""---
 name: {AGENT}
 title: Job matcher
 runner: job
-daily_quota:
-  devjobs: 3
-  board: 2
-  "*": 1
-screen_quota: 10
+assessments_per_day: 5
+screen_per_day: 10
+suggestions_per_day: 3
 sample_slots: 1
 manual_limit: 5
 models:
@@ -126,126 +119,86 @@ def screening(scores: dict[int, int]) -> Screening:
 # -- the agent file -----------------------------------------------------------------------------
 
 
-def test_plan_reads_quotas_per_source() -> None:
-    plan = Plan.of(
-        {
-            "daily_quota": {"devjobs": 10, "board": 15, "*": 4},
-            "screen_quota": 50,
-            "sample_slots": 2,
-            "pass_fit": {"board": 25},
-            "models": {"screen": "m"},
-        }
-    )
-    assert (plan.quota("devjobs"), plan.quota("board"), plan.quota("new")) == (10, 15, 4)
-    assert plan.screen_quota("board") == 50 and plan.sample_slots("new") == 2
-    assert plan.pass_mark("board") == 25 and plan.pass_mark("devjobs") == 35
-    shared = Plan.of({"daily_limit": 5})
-    assert shared.shared and shared.quota("anything") == 5 and shared.sample_slots("x") == 0
-    assert shared.screen_quota("x") == 0
+def test_plan_reads_the_numbers_of_the_day() -> None:
+    plan = Plan.of({"assessments_per_day": 20, "screen_per_day": 60, "suggestions_per_day": 7,
+                    "sample_slots": 2, "pass_fit": {"flat": 25}})  # fmt: skip
+    assert (plan.assessments, plan.screen, plan.suggestions, plan.sample_slots()) == (20, 60, 7, 2)
+    assert plan.pass_mark("flat") == 25 and plan.pass_mark("near-a") == 35
+    old = Plan.of({"daily_quota": {"devjobs": 10, "board": 15}, "sample_slots": 30})
+    assert old.assessments == 25 and old.sample_slots() == 12  # at most half
+    assert Plan.of({}).suggestions == 7
 
 
-# -- prescreen, quota and samples -----------------------------------------------------------------
+# -- places per scenario --------------------------------------------------------------------------
+
+CITY = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
 
 
-def test_prescreen_ranks_within_each_source(vault: Vault, store: JobStore) -> None:
+def city(pid: str, title: str, skills: list[str]) -> Any:
+    return other(pid, title, skills).model_copy(update={"locations": [CITY]})
+
+
+def test_every_stage_splits_its_places_by_the_scenarios_shares(vault, store) -> None:
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"]),
+               city("c2", "Senior Data Engineer", ["SQL", "Python", "Airflow"]),
+               city("c3", "Data Engineer Platform", ["SQL", "Python"])])  # fmt: skip
     m = matcher(vault, store)
-    # devjobs candidates by fit: a1, a4, a2, a3 – the cheap model turns the order round
     models = Models(
-        [verdict("apply", 80), verdict("maybe", 60), verdict("no", 20), verdict("apply", 75)],
-        [screening({1: 20, 2: 30, 3: 90, 4: 80}), screening({1: 40, 2: 70})],
+        [verdict("apply", 90 - n) for n in range(5)],
+        [screening({1: 20, 2: 30, 3: 90, 4: 80, 5: 50, 6: 10}), screening({1: 60, 2: 70, 3: 10})],
     )
-    events = m.run(models, LlmSettings(), per_tick=4)
-    assert events[:2] == ["prescreened 4 of devjobs", "prescreened 2 of board"]
-    # the best screened of each source in turn, never one list across sources
-    assert events[2:] == [
-        "assessed devjobs:a2 (auto)", "assessed board:z2 (auto)",
-        "assessed devjobs:a3 (auto)", "assessed board:z1 (sample)",
-    ]  # fmt: skip
-    assert "All postings are from the same job board" in models.cheap.systems[0]
-    assert "Near Home A" in models.cheap.systems[0]
+    events = m.run(models, LlmSettings(), per_tick=5)
+    # the prescreen: near-a (share 50) first, both sources in one batch; then the city
+    assert events[:2] == ["prescreened 6 of near-a", "prescreened 3 of flat"]
+    assert "All postings lie in the same living scenario" in models.cheap.systems[0]
+    assessed = [e for e in events if e.startswith("assessed")]
+    # 4 regular places, 50 : 30 between the two scenarios with candidates → 3 : 1 (the tie of
+    # the remainders goes to the first); the city's best is c2 (screen 70), although the near
+    # postings score higher: it never competes with them
     status = m.status()
-    assert status["autoBySource"] == {"devjobs": 2, "board": 2}
-    assert status["samplesBySource"] == {"board": 1}  # below the cut of its source
-    assert status["screenedBySource"] == {"devjobs": 4, "board": 2}
-    record = m.load(["board:z1"])["board:z1"]
-    assert record["kind"] == "sample" and record["version"] == m.version()
-    stages = [(t["stage"], t["outcome"]) for t in store.traces("devjobs:a2")]
-    assert stages == [("prescreen", "scored"), ("assess", "apply")]
-    assert store.row("devjobs:a2")["screen"] == 90
+    samples = status["samplesByScenario"]
+    assert sum(samples.values()) == 1
+    regular = {k: n - samples.get(k, 0) for k, n in status["autoByScenario"].items()}
+    assert regular == {"near-a": 3, "flat": 1}
+    assert "assessed board:c2 (auto)" in assessed and "assessed devjobs:a2 (auto)" in assessed
+    assert status["autoBySource"]["devjobs"] + status["autoBySource"]["board"] == 5
+    # suggestions: 3 places, 50 : 30 → 2 near, 1 city
+    suggested = [e for e in events if e.startswith("suggested")]
+    assert len(suggested) == 3 and sum("(flat)" in e for e in suggested) == 1
+    assert m.run(models, LlmSettings()) == []  # the day is full
 
 
-def test_quota_of_a_source_is_not_handed_to_another(vault: Vault, store: JobStore) -> None:
-    m = matcher(vault, store)
-    models = Models(
-        [verdict() for _ in range(8)],
-        [screening({1: 50, 2: 50, 3: 50, 4: 50}), screening({1: 50, 2: 50})],
-    )
+def test_a_scenario_without_candidates_hands_its_places_on(vault, store) -> None:
+    m = matcher(vault, store)  # only near-a has postings
+    models = Models([verdict() for _ in range(8)], [screening(dict.fromkeys(range(1, 7), 50))])
     events = m.run(models, LlmSettings(), per_tick=8)
     assessed = [e for e in events if e.startswith("assessed")]
-    # devjobs 3 (one of them a sample), board 2 (one a sample): 5, although devjobs has more
-    assert len(assessed) == 5
-    assert sum("devjobs" in e for e in assessed) == 3 and sum("board" in e for e in assessed) == 2
-    assert m.run(models, LlmSettings()) == []
+    assert len(assessed) == 5 and m.status()["autoByScenario"] == {"near-a": 5}
 
 
 def test_new_inputs_ask_for_a_new_prescreen(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
     plan = m.plan()
+    assert plan is not None
     m.fit.refresh(5)
     version = m.version()
-    assert len(m.unscreened("devjobs", plan, version)) == 4
+    assert len(m.groups(plan, version)["near-a"].unscreened) == 6
     store.save_screen("devjobs:a1", 80, "good", version)
-    assert m.ranked("devjobs", plan, version) == ["devjobs:a1"]
+    assert m.ranked("near-a", plan, version) == ["devjobs:a1"]
     vault.resolve(WISHES_FILE).write_text("# Wishes\n\n- Only remote.\n", encoding="utf-8")
-    assert m.version() != version and m.ranked("devjobs", plan) == []
+    assert m.version() != version and m.ranked("near-a", plan) == []
 
 
 # -- decisions --------------------------------------------------------------------------------
 
 
-def api(vault: Vault, store: JobStore, m: Matcher, commits: list | None = None) -> TestClient:
+def api(vault: Vault, store: JobStore, m: Matcher) -> TestClient:
     app = FastAPI()
-    committer = (lambda paths, msg: commits.append((paths, msg))) if commits is not None else None
-    decisions = Decisions(vault, committer=committer)
-    m.decisions = decisions
+    decisions = Decisions(vault)
     app.include_router(build_router(store, "UTC", m.fit, m, None, decisions))
     app.include_router(career_router(CareerService(vault, jobs=store, matcher=m,
                                                    decisions=decisions)))  # fmt: skip
     return TestClient(app)
-
-
-def test_review_of_a_recommendation(vault: Vault, store: JobStore) -> None:
-    m = matcher(vault, store)
-    m.fit.refresh(5)
-    for key, rec in (("devjobs:a1", "apply"), ("devjobs:a2", "apply"), ("devjobs:a3", "maybe")):
-        m.assess(key, m_agent(vault), FakeLlm([verdict(rec, 70)]), LlmSettings(), kind="auto")
-    commits: list = []
-    client = api(vault, store, m, commits)
-    recs = client.get("/api/jobsearch/recommendations").json()
-    assert [c["key"] for c in recs["open"]] == ["devjobs:a1", "devjobs:a2"]  # maybe is no review
-    assert recs["open"][0]["sourceLabel"] == "devjobs.at" and recs["yes"] == []
-
-    r = client.post("/api/jobsearch/postings/devjobs/a1/decision",
-                    json={"decision": "yes", "reason": "Product company, close by"})  # fmt: skip
-    assert r.json()["decision"]["origin"] == "recommended" and r.json()["queued"] is False
-    client.post("/api/jobsearch/postings/devjobs/a2/decision",
-                json={"decision": "no", "reason": "Shift work"})  # fmt: skip
-    recs = client.get("/api/jobsearch/recommendations").json()
-    assert recs["open"] == []
-    assert [c["key"] for c in recs["yes"]] == ["devjobs:a1"]  # stays as the watch list
-    assert recs["no"][0]["decision"]["reason"] == "Shift work"
-    lines = vault.resolve(DECISIONS_FILE).read_text(encoding="utf-8").splitlines()
-    first = json.loads(lines[0])
-    assert (first["source"], first["title"], first["verdict"]) == ("devjobs", "Data Engineer",
-                                                                    "apply")  # fmt: skip
-    assert commits[0][0] == [DECISIONS_FILE]
-    assert store.traces("devjobs:a1")[-1]["stage"] == "review"
-    row = client.get("/api/jobsearch/postings", params={"q": "senior"}).json()["items"][0]
-    assert row["decision"]["decision"] == "no" and row["sourceLabel"] == "devjobs.at"
-    # a decision can be withdrawn
-    client.post("/api/jobsearch/postings/devjobs/a2/decision", json={"decision": None})
-    assert [c["key"] for c in client.get("/api/jobsearch/recommendations").json()["open"]] == [
-        "devjobs:a2"]  # fmt: skip
 
 
 def m_agent(vault: Vault) -> Any:
@@ -254,29 +207,55 @@ def m_agent(vault: Vault) -> Any:
     return load_config(vault).agents[AGENT]
 
 
-def test_picked_from_the_catalogue_is_assessed_and_diagnosed(vault, store) -> None:
+def test_suggestions_are_listed_per_scenario_and_leave_with_an_application(vault, store) -> None:
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
     m = matcher(vault, store)
     m.fit.refresh(5)
+    agent = m_agent(vault)
+    for key, rec, fit in (("devjobs:a1", "apply", 80), ("devjobs:a2", "maybe", 70),
+                          ("devjobs:a3", "no", 20), ("board:c1", "maybe", 40)):  # fmt: skip
+        m.assess(key, agent, FakeLlm([verdict(rec, fit)]), LlmSettings(), kind="auto")
+    plan = m.plan()
+    assert plan is not None
+    events = m.suggest(plan)
+    # 3 places, 50 : 30 → 2 near-a, 1 flat; the "no" is never suggested
+    assert sorted(events) == ["suggested board:c1 (flat)", "suggested devjobs:a1 (near-a)",
+                              "suggested devjobs:a2 (near-a)"]  # fmt: skip
+    assert m.suggest(plan) == []  # today's places are used
     client = api(vault, store, m)
-    r = client.post("/api/jobsearch/postings/devjobs/b2/decision",
-                    json={"decision": "yes", "reason": "They allow full remote"})  # fmt: skip
-    body = r.json()
-    assert body["queued"] is True and body["decision"]["origin"] == "missed"
-    assert body["decision"]["diagnosis"]["stage"] == "reach"
-    assert "no living scenario holds" in body["decision"]["diagnosis"]["detail"]
-    # only a recommendation can be declined
-    assert client.post("/api/jobsearch/postings/devjobs/a3/decision",
-                       json={"decision": "no"}).status_code == 400  # fmt: skip
-    models = Models([verdict("apply", 66)], [screening({1: 50}), screening({1: 50})])
-    events = m.run(models, LlmSettings(), per_tick=1)
-    assert events[-1] == "assessed devjobs:b2 (manual)"
-    # the owner's note reaches the model
-    assert "They allow full remote" in models.main.prompts[1]
-    recs = client.get("/api/jobsearch/recommendations").json()
-    assert [c["key"] for c in recs["picked"]] == ["devjobs:b2"] and recs["open"] == []
-    assert recs["picked"][0]["assessment"]["recommendation"] == "apply"
-    detail = client.get("/api/jobsearch/postings/devjobs/b2").json()
-    assert detail["decision"]["diagnosis"]["stage"] == "reach" and detail["trace"]
+    body = client.get("/api/jobsearch/suggestions").json()
+    assert [c["key"] for c in body["open"]] == ["devjobs:a1", "devjobs:a2", "board:c1"]
+    assert body["open"][2]["suggestion"]["scenarioLabel"] == "Flat"
+    shares = {p["key"]: p for p in body["scenarios"]}
+    assert shares["near-a"]["suggestedToday"] == 2 and shares["flat"]["weekShare"] == 33.3
+    # an application takes it off the list; one from the catalogue says where it got stuck
+    store.mark("devjobs:a1", application="https://example.org/ticket/1")
+    store.mark("devjobs:a4", application="https://example.org/ticket/2")
+    body = client.get("/api/jobsearch/suggestions").json()
+    assert [c["key"] for c in body["open"]] == ["devjobs:a2", "board:c1"]
+    applied = {c["key"]: c for c in body["applied"]}
+    assert applied["devjobs:a1"]["suggestion"]["scenario"] == "near-a"
+    assert applied["devjobs:a4"]["diagnosis"]["stage"] == "quota"
+    assert client.get("/api/jobsearch/recommendations").status_code == 404
+
+
+def test_the_former_review_becomes_suggestions_once(vault, store) -> None:
+    m = matcher(vault, store)
+    m.fit.refresh(5)
+    agent = m_agent(vault)
+    for key, rec in (("devjobs:a1", "apply"), ("devjobs:a2", "apply"), ("devjobs:a3", "maybe")):
+        m.assess(key, agent, FakeLlm([verdict(rec, 70)]), LlmSettings(), kind="auto")
+    decisions = Decisions(vault)
+    decisions.add({"key": "devjobs:a2", "decision": "no", "title": "Senior Data Engineer"})
+    decisions.add({"key": "devjobs:a4", "decision": "yes", "title": "Data Engineer Platform"})
+    added = m.migrate_suggestions("2026-11-30")
+    assert sorted(added) == ["suggested devjobs:a1 (near-a, migrated)",
+                             "suggested devjobs:a4 (near-a, migrated)"]  # fmt: skip
+    assert store.suggested_on("2026-11-30") == {}  # migrated ones take no place of the day
+    plan = m.plan()
+    assert plan is not None
+    events = m.suggest(plan)  # there are suggestions now: no second migration
+    assert all("migrated" not in e for e in events)
 
 
 def test_diagnosis_names_the_stage(vault: Vault, store: JobStore) -> None:
@@ -287,57 +266,27 @@ def test_diagnosis_names_the_stage(vault: Vault, store: JobStore) -> None:
     store.save_screen("devjobs:a1", 12, "wrong field", m.version())
     assert m.diagnose("devjobs:a1") == {"stage": "prescreen", "detail": "prescreen 12: wrong field"}
     m.assess("devjobs:a2", m_agent(vault), FakeLlm([verdict("maybe", 55)]), LlmSettings())
-    assert m.diagnose("devjobs:a2")["stage"] == "assessment"
+    assert m.diagnose("devjobs:a2")["stage"] == "suggestion"  # not among the best of near-a
+    m.assess("devjobs:a3", m_agent(vault), FakeLlm([verdict("no", 15)]), LlmSettings())
+    assert m.diagnose("devjobs:a3")["stage"] == "assessment"
     assert m.diagnose("devjobs:nope")["stage"] == "collect"
 
 
-def test_decisions_reach_the_prompts_as_examples(vault: Vault, store: JobStore) -> None:
+def test_applications_of_the_same_scenario_reach_the_prompts(vault, store) -> None:
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
     m = matcher(vault, store)
     m.fit.refresh(5)
-    m.decisions.add({"key": "devjobs:a2", "source": "devjobs", "title": "Senior Data Engineer",
-                     "company": "ACME", "decision": "no", "reason": "Too much travel",
-                     "origin": "recommended", "verdict": "apply", "profile": "data"})  # fmt: skip
+    store.mark("devjobs:a2", application="https://example.org/ticket/1")
+    store.mark("board:c1", application="https://example.org/ticket/2")
     llm = FakeLlm([verdict()])
     m.assess("devjobs:a1", m_agent(vault), llm, LlmSettings())
-    assert "NO: Senior Data Engineer at ACME [devjobs; AI: apply] – owner: Too much travel" in \
-        llm.prompts[1]  # fmt: skip
+    prompt = llm.prompts[1]
+    assert "APPLIED: Senior Data Engineer at ACME [devjobs]" in prompt
+    assert "board Co c1" not in prompt  # an application in another scenario teaches nothing
+    assert "never conclude from them that the owner aims lower" in llm.systems[0]
     assert "Near Home A" in llm.systems[0]  # the wishes document
-    records = [{"title": "QA Engineer", "profile": "qa", "reason": "x", "at": "1"},
-               {"title": "Data Engineer", "profile": "data", "reason": "", "at": "2"}]  # fmt: skip
-    assert similar(records, "Senior Data Engineer", "data")[0]["title"] == "Data Engineer"
-    assert examples_text([]) == "(none yet)"
-
-
-def test_repeated_reasons_become_a_wish_to_accept(vault: Vault, store: JobStore) -> None:
-    agent_file = vault.resolve(f"agents/{AGENT}.md")
-    agent_file.write_text(AGENT_FILE.replace("  screen: cheap-model",
-                                             "  screen: cheap-model\n  skills: cheap-model"),
-                          encoding="utf-8")  # fmt: skip
-    m = matcher(vault, store)
-    client = api(vault, store, m)
-    for n in range(3):
-        m.decisions.add({"key": f"devjobs:a{n + 1}", "source": "devjobs", "title": "Job",
-                         "company": "ACME", "decision": "no", "reason": "Shift work",
-                         "origin": "recommended"})  # fmt: skip
-    proposals = WishProposals(proposals=[WishProposal(
-        text="No shift work", because="three declined for it", keys=["devjobs:a1"])])  # fmt: skip
-    models = Models([], [proposals])
-    agent_file.write_text(
-        agent_file.read_text(encoding="utf-8").replace(
-            'daily_quota:\n  devjobs: 3\n  board: 2\n  "*": 1', "daily_limit: 0"
-        ),
-        encoding="utf-8",
-    )
-    events = m.run(models, LlmSettings())
-    assert "1 wish proposal(s)" in events
-    found = client.get("/api/jobsearch/recommendations").json()["findings"]
-    assert found[0]["text"] == "No shift work"
-    assert client.post(f"/api/jobsearch/findings/{found[0]['id']}",
-                       json={"status": "accepted"}).status_code == 200  # fmt: skip
-    wishes = vault.resolve(WISHES_FILE).read_text(encoding="utf-8")
-    assert "## Learned from decisions" in wishes and "- No shift work (" in wishes
-    assert client.get("/api/jobsearch/recommendations").json()["findings"] == []
-    assert m.run(models, LlmSettings()) == []  # nothing new to learn from
+    assert m.applied_text(None, "x") == "(none: the posting lies in no living scenario)"
+    assert m.applied_text("remote", "x") == "(none yet in this scenario)"
 
 
 # -- the profile loop -------------------------------------------------------------------------
@@ -473,11 +422,16 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     m.assess("devjobs:a1", agent, FakeLlm([verdict("apply", 80)]), LlmSettings(), kind="auto")
     m.assess("devjobs:a5", agent, FakeLlm([verdict("apply", 70)]), LlmSettings(), kind="sample")
     m.assess("board:z1", agent, FakeLlm([verdict("apply", 75)]), LlmSettings(), kind="auto")
-    client = api(vault, store, m)
-    client.post("/api/jobsearch/postings/devjobs/a1/decision", json={"decision": "yes"})
-    client.post("/api/jobsearch/postings/board/z1/decision", json={"decision": "no"})
-    client.post("/api/jobsearch/postings/devjobs/b2/decision", json={"decision": "yes"})
-    d = build_dashboard(store, m.fit, m, None, decisions=m.decisions, now=NOW)
+    decisions = Decisions(vault)  # the history of the former review
+    for key, answer, origin in (("devjobs:a1", "yes", "recommended"),
+                                ("board:z1", "no", "recommended"),
+                                ("devjobs:b2", "yes", "missed")):  # fmt: skip
+        source = key.partition(":")[0]
+        record = {"key": key, "source": source, "decision": answer, "origin": origin}
+        if origin == "missed":
+            record["diagnosis"] = m.diagnose(key)
+        decisions.add(record)
+    d = build_dashboard(store, m.fit, m, None, decisions=decisions, now=NOW)
     assert [s["name"] for s in d["sources"]] == ["devjobs", "board"]
     f = d["funnel"]["bySource"]
     assert (f["devjobs"]["active"], f["board"]["active"]) == (6, 2)
@@ -499,4 +453,6 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
     assert row["bySource"]["near-a"]["board"] >= 1
     ops = {o["source"]: o for o in d["funnel"]["ops"]}
-    assert ops["devjobs"]["quota"] == 3 and ops["board"]["screenQuota"] == 10
+    assert set(ops) == {"devjobs", "board"} and "quota" not in ops["devjobs"]
+    places = {p["key"]: p for p in d["funnel"]["scenarios"]}
+    assert places["near-a"]["share"] == 50 and places["flat"]["share"] == 30

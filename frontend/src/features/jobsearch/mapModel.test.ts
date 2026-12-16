@@ -11,7 +11,7 @@ const row = (over: Partial<MapPosting>): MapPosting => ({
   lat: 47.07,
   lon: 15.44,
   scenario: "near",
-  rank: 1,
+  share: 50,
   minutes: 12,
   fit: 60,
   profile: "data",
@@ -22,7 +22,7 @@ const row = (over: Partial<MapPosting>): MapPosting => ({
 const any: MapFilter = { source: "", profile: "", scenario: "", minFit: 0, days: null, stages: DEFAULT_STAGES };
 const rows = [
   row({}),
-  row({ key: "board:2", stage: "apply", scenario: "flat", rank: 0.75, fit: 40 }),
+  row({ key: "board:2", stage: "apply", scenario: "flat", share: 5, fit: 40 }),
   row({ key: "other:3", source: "other", stage: "no", profile: "qa" }),
   row({ key: "board:4", stage: "yes", scenario: "remote", lat: null, lon: null, firstSeen: "2026-01-01T08:00:00+00:00" }),
 ];
@@ -51,7 +51,7 @@ describe("the map model", () => {
   });
 
   it("names tiers, cluster stages and minutes", () => {
-    expect([tierOf(1), tierOf(0.85), tierOf(0.75)]).toEqual(["ideal", "interesting", "flat"]);
+    expect([tierOf(25), tierOf(15), tierOf(5)]).toEqual(["ideal", "interesting", "flat"]);
     expect(stageOfOrder(5)).toBe("application");
     expect(stageOfOrder(0)).toBe("no");
     expect([minutesText(48), minutesText(75), minutesText(null), minutesText(9999)]).toEqual(["48 min", "1 h 15 min", "", ""]);

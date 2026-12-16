@@ -16,8 +16,8 @@ function Jobs() {
   const navigate = Route.useNavigate();
   return (
     <JobsPage
-      view={view ?? "recommendations"}
-      onView={(v) => navigate({ search: { view: v === "recommendations" ? undefined : v } })}
+      view={view ?? "suggestions"}
+      onView={(v) => navigate({ search: { view: v === "suggestions" ? undefined : v } })}
     />
   );
 }

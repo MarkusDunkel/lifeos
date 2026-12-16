@@ -219,8 +219,7 @@ def test_the_pool_refuses_assigned_postings(vault: Vault) -> None:
     app = FastAPI()
     app.include_router(jobs_router(store, "UTC"))
     client = TestClient(app)
-    assert client.post("/api/jobsearch/postings/ams/abc/decision",
-                       json={"decision": "yes"}).status_code == 400  # fmt: skip
+    assert client.post("/api/jobsearch/postings/ams/abc/assess").status_code in (404, 503)
 
 
 def test_assigned_applications_have_a_tree_of_their_own() -> None:
@@ -441,8 +440,8 @@ def test_nothing_reaches_the_pool_or_the_learning(
     app = FastAPI()
     app.include_router(jobs_router(store, "UTC", matcher=matcher))
     client = TestClient(app)
-    cards = client.get("/api/jobsearch/recommendations").json()
-    assert all(cards[group] == [] for group in ("open", "yes", "picked", "no"))
+    cards = client.get("/api/jobsearch/suggestions").json()
+    assert cards["open"] == [] and cards["applied"] == []
     assert client.get("/api/jobsearch/postings").json()["total"] == 0
     assert past_applications(SimpleNamespace(vault=vault)) == "(none)"  # type: ignore[arg-type]
 
