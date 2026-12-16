@@ -1,4 +1,5 @@
-"""MCP server for free talks about technology: look things up, keep notes, nothing else.
+"""MCP server for free talks about technology: look things up, read the uni scripts, keep
+notes, nothing else.
 
 The counterpart of the study server (:mod:`lifeos.mcp_server.server`): no sessions, no
 control words, no order. The assistant talks; LifeOS only answers what the hub knows about a
@@ -16,6 +17,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from lifeos.modules.study.service import StudyError, StudyService
 from lifeos.modules.talk.lookup import TalkService
 from lifeos.modules.talk.store import TalkError
 
@@ -28,12 +30,20 @@ his profiles as fast as possible, and can defend what he says in an interview.
 
 Always speak English, also when he slips into German: the talk is his interview training.
 
-There is no procedure. Talk like a good colleague would. Two tools help you:
+There is no procedure. Talk like a good colleague would. Three tools help you:
 - lookup: what his knowledge hub holds on a topic, how much the topic counts for his
   profiles, and what lies next to it. Call it without a topic at the start of a talk, and
-  with the topic whenever a new one comes up. He does not notice it.
+  with the topic whenever a new one comes up. He does not notice it. At the start it also
+  lists his uni subjects (uni_subjects) with their scripts and the next exam.
+- read_material: his uni scripts and learning notes, the material he is meant to know.
+  When he wants to prepare for an exam or talks about a uni subject, read the list of
+  sections first, then one section at a time, the one you are talking about.
 - note: jot down what you observe. Short, often, in plain words. Nothing is lost when he
   just closes the app, because every note is kept at once.
+
+The script says what he should know, the hub what he has heard and talked about. Do not
+read a script to him; talk about it a piece at a time, and note what he took in, so the hub
+grows from the talk.
 
 How to talk
 - Go where he wants to go. He may bring any topic that is on his mind, switch in the middle,
@@ -73,21 +83,46 @@ NOTE_NUDGE = (
 )
 
 
-def build_talk_mcp(talk: TalkService) -> MCPServer:
+def build_talk_mcp(talk: TalkService, study: StudyService | None = None) -> MCPServer:
     server = MCPServer(name="LifeOS Talk", instructions=INSTRUCTIONS)
+
+    def start() -> dict[str, Any]:
+        result = talk.start()
+        if study is not None:
+            result["uni_subjects"] = study.reading_list()
+        return result
 
     @server.tool(
         description=(
             "Look up the learner's knowledge hub. Without topic: where a talk can begin "
             "(his profiles with their core skills, what to learn now, the frontier of his "
-            "knowledge, recent topics, how he learns best). With topic: the hub note on it "
+            "knowledge, recent topics, how he learns best, his uni subjects with their "
+            "scripts and next exam). With topic: the hub note on it "
             "(text, stage heard/explained/defended, last talked), notes of today's talks "
             "not yet in the hub, the skills of his profiles it serves, its relevance "
             "(high/medium/low/unknown) and topics to go on with. Read-only, call it freely."
         )
     )
     def lookup(topic: str = "") -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
-        return talk.lookup(topic) if topic.strip() else talk.start()
+        return talk.lookup(topic) if topic.strip() else start()
+
+    if study is not None:
+
+        @server.tool(
+            description=(
+                "Read his uni material: the script chapters and learning notes of a subject. "
+                "subject: name or folder, e.g. 'Wirtschaftsrecht'. Without topic: the list of "
+                "sections ('chapter › section'). With topic: the text of the matching "
+                "sections; pass a section heading to read one section at a time. Read-only."
+            )
+        )
+        def read_material(  # pyright: ignore[reportUnusedFunction]
+            subject: str, topic: str = ""
+        ) -> dict[str, Any]:
+            try:
+                return study.material(subject, topic.strip() or None, script=True)
+            except StudyError as exc:
+                return {"error": str(exc)}
 
     @server.tool(
         description=(

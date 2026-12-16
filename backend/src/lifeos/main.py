@@ -95,7 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     talk_mcp = None
     if settings.talk_path_token:
         talks = TalkStore(vault, settings.timezone, committer=background_committer(git))
-        talk_mcp = build_talk_mcp(TalkService(vault, talks))
+        talk_mcp = build_talk_mcp(TalkService(vault, talks), study)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):

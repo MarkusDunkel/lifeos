@@ -21,6 +21,7 @@ from lifeos.main import create_app
 from lifeos.mcp_server.http import MaskPath
 from lifeos.mcp_server.talk import build_talk_mcp
 from lifeos.modules.room.definitions import Definitions, defaults
+from lifeos.modules.study.service import StudyService
 from lifeos.modules.talk.gardener import BLOCK, Gardener
 from lifeos.modules.talk.lookup import TalkService
 from lifeos.modules.talk.store import TalkStore, parse_note
@@ -250,6 +251,45 @@ def test_the_two_tools(tmp_path: Path) -> None:
     assert "**CQRS** · new to him" in (root / KB / "Learning/Talks/2026-12-13.md").read_text(
         "utf-8"
     )
+
+
+SUBJECT_FILE_TEXT = "---\nfach: Business Law\nprüfung: 2027-01-20 10:00\n---\n# Business Law\n"
+SCRIPT_CHAPTER = (
+    "---\nthema: Contracts\nreihenfolge: 1\n---\n# Contracts\n\n"
+    "## 1. Offer and acceptance\n\nA contract needs two matching declarations.\n\n"
+    "## 2. Defects\n\nThe seller answers for defects at handover.\n"
+)
+
+
+def test_the_talk_reads_the_uni_scripts(tmp_path: Path) -> None:
+    root = make_vault(tmp_path)
+    write(root, f"{KB}/Studium/Law/_Fach.md", SUBJECT_FILE_TEXT)
+    write(root, f"{KB}/Studium/Law/Contracts - Lesen.md", SCRIPT_CHAPTER)
+    write(root, f"{KB}/Studium/Law/Glossary.md", "# Glossary\n\n## Terms\n\nConsideration.\n")
+    talk, _ = service(root)
+    study = StudyService(Vault.open(root), "Europe/Vienna",
+                         clock=lambda: datetime(2026, 12, 16, tzinfo=VIENNA))  # fmt: skip
+    server = build_talk_mcp(talk, study)
+
+    async def scenario() -> None:
+        async with Client(server) as client:
+            names = {t.name for t in (await client.list_tools()).tools}
+            assert names == {"lookup", "note", "read_material"}
+            start = payload(await client.call_tool("lookup", {}))
+            law = start["uni_subjects"][0]
+            assert law["subject"] == "Law" and law["exam"].startswith("2027-01-20")
+            assert law["script"] == ["Contracts"] and law["notes"] == ["Glossary"]
+            listing = payload(await client.call_tool("read_material", {"subject": "law"}))
+            assert "Contracts - Lesen › 1. Offer and acceptance" in listing["sections"]
+            assert "Glossary › Terms" in listing["sections"]
+            section = payload(
+                await client.call_tool("read_material", {"subject": "Law", "topic": "defects"})
+            )
+            assert "handover" in section["text"] and "matching" not in section["text"]
+            unknown = payload(await client.call_tool("read_material", {"subject": "Chemistry"}))
+            assert "unknown subject" in unknown["error"]
+
+    anyio.run(scenario)
 
 
 def test_http_mount_under_its_own_secret_path(tmp_path: Path) -> None:

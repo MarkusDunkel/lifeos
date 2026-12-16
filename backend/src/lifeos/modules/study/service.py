@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from lifeos.core.extract.text import front_matter
@@ -17,6 +18,7 @@ from lifeos.modules.study.bank import (
     SUBJECT_FILE,
     Card,
     Subject,
+    iso,
     load_subjects,
     material_files,
     read_text,
@@ -364,10 +366,29 @@ class StudyService:
 
     # -- material -------------------------------------------------------------------
 
-    def material(self, name: str, topic: str | None = None) -> dict:
+    def reading_list(self) -> list[dict[str, Any]]:
+        """What each subject offers to read: its script chapters in reading order, further
+        learning notes and the next exam (the talk server shows it at the start of a talk)."""
+        now = self.clock()
+        return [
+            {
+                "subject": s.key,
+                "exam": iso(s.next_exam(now)),
+                "script": [p.name.removesuffix(SCRIPT_SUFFIX) for p in script_files(self.vault, s)],
+                "notes": [p.stem for p in material_files(self.vault, s)],
+            }
+            for s in self.subjects()
+        ]
+
+    def material(self, name: str, topic: str | None = None, script: bool = False) -> dict[str, Any]:
+        """Sections of a subject's learning notes; with ``script`` its script chapters
+        (``… - Lesen.md``) first. Without topic: the list of sections."""
         subject = self.subject(name)
+        files = material_files(self.vault, subject)
+        if script:
+            files = script_files(self.vault, subject) + files
         parts: list[tuple[str, str, str]] = []  # (file, heading, body)
-        for path in material_files(self.vault, subject):
+        for path in files:
             for heading, body in sections(read_text(path)):
                 parts.append((path.stem, heading, body))
         if not topic:
