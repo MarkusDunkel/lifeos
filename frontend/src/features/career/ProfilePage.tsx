@@ -11,7 +11,7 @@ import { PostingDrawer } from "../jobsearch/posting";
 import { type Reality, type RealityProfile, type RealitySkill, realityQuery, sendFindings, setFinding, type TierName } from "./api";
 
 const TIER: Record<TierName, { label: string; hint: string }> = {
-  yes: { label: "Your yes", hint: "postings the AI recommended and you said yes to, or that you picked yourself" },
+  yes: { label: "Your applications", hint: "postings you started an application to (and your yes from the former review)" },
   ai: { label: "AI: apply or maybe", hint: "all postings the AI rated apply or maybe for this profile" },
   market: { label: "All good fits", hint: "all reachable postings with a good prefilter fit; keywords only, no importance" },
 };

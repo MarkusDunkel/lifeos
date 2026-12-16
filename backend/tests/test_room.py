@@ -330,7 +330,7 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
     data = setup.room.pipeline()
     assert data["applications"] == 2
     assert [c["id"] for c in data["contracts"]] == [
-        "C1", "C2", "C3", "C4", "C5", "J7", "J1", "J2", "J3", "J4", "J5", "J6",
+        "C1", "C2", "C3", "C4", "C5", "J7", "J8", "J1", "J2", "J3", "J4", "J5", "J6",
     ]  # fmt: skip
     first = data["contracts"][0]
     assert first["counts"] == {GREEN: 1, RED: 1} and first["status"] == RED
@@ -340,9 +340,14 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
     jobs, applications = data["rows"]
     assert [n["id"] for n in jobs["nodes"]] == [
         "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions", "start",
+        "job-learning",
     ]  # fmt: skip
-    assert jobs["nodes"][-1]["elsewhere"] is True  # the chain hands over to the next row
-    assert jobs["links"][-1] == {"from": "suggestions", "to": "start", "contracts": ["J7"]}
+    # the chain passes through a block of the next row and comes back to the job learning
+    assert [n.get("elsewhere", False) for n in jobs["nodes"]][-3:] == [False, True, False]
+    assert jobs["links"][-2:] == [
+        {"from": "suggestions", "to": "start", "contracts": ["J7"]},
+        {"from": "start", "to": "job-learning", "contracts": ["J8"]},
+    ]
     assert next(k for k in jobs["links"] if k["from"] == "assessment")["contracts"] == [
         "J5", "J6",
     ]  # fmt: skip

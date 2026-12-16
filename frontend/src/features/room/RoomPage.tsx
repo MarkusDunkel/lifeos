@@ -174,7 +174,7 @@ function ChainRow({
               label={node.label}
               kind={node.kind}
               status={node.status}
-              note={node.elsewhere ? "continues below" : node.waiting ? `${node.waiting} waiting` : undefined}
+              note={node.elsewhere ? "in the row below" : node.waiting ? `${node.waiting} waiting` : undefined}
               selected={search.block === node.id}
               onOpen={() => onBlock(node.id, Boolean(node.inside))}
             />

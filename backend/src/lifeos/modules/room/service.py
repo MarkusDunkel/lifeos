@@ -234,26 +234,30 @@ class Room:
             self.store.close_subject(ticket, state.at)  # nothing follows the archive
         return state
 
-    def learn_due(self, ticket: int, fields: dict[str, Any]) -> State:
-        """C5 becomes due: the documents are frozen, the learning agent takes them next."""
-        kind = self.kind("C5")
-        state = State("C5", ticket, fields=fields, deadline=self._later(kind.deadline_minutes or 0))
+    def learn_due(self, ticket: int, fields: dict[str, Any], contract: str = "C5") -> State:
+        """A learning contract becomes due: C5 when the documents are frozen (the learning
+        agent takes them next), J8 when an application was started to a posting of the pool
+        (the job learning takes it)."""
+        kind = self.kind(contract)
+        state = State(contract, ticket, fields=fields,
+                      deadline=self._later(kind.deadline_minutes or 0))  # fmt: skip
         return self.put(state, fulfilled=False)
 
-    def learning_due(self) -> list[State]:
-        """The applications whose learning waits for the agent, oldest first."""
-        found = [self.store.current("C5", s.ticket) for s in self.store.subjects(APPLICATIONS)]
+    def learning_due(self, contract: str = "C5") -> list[State]:
+        """The applications whose learning (``contract``) waits for its agent, oldest first."""
+        found = [self.store.current(contract, s.ticket) for s in self.store.subjects(APPLICATIONS)]
         waiting = [s for s in found if s is not None and s.status == RUNNING]
         return sorted(waiting, key=lambda s: s.at)
 
     def learned(self, ticket: int, fields: dict[str, Any], error: str = "",
-                reason: str = "") -> State:  # fmt: skip
-        """C5: the learning agent is done (or it failed, with ``error`` / ``reason``). A green
-        C5 ends the application: it leaves the pipeline."""
-        kind = self.kind("C5")
-        was = self.store.current("C5", ticket)
+                reason: str = "", contract: str = "C5", note: str = "") -> State:  # fmt: skip
+        """A learning contract: its agent is done (or it failed, with ``error`` / ``reason``).
+        A green C5 ends the application: it leaves the pipeline. J8 ends nothing: the
+        application goes on."""
+        kind = self.kind(contract)
+        was = self.store.current(contract, ticket)
         if error or reason:
-            state = State("C5", ticket, fields=fields, error=error,
+            state = State(contract, ticket, fields=fields, error=error,
                           reason=reason or "learning failed",
                           deadline=was.deadline if was else None)  # fmt: skip
             if not error:
@@ -261,10 +265,10 @@ class Room:
                 state.facts = {"learned": state.reason}
             return self.put(state, fulfilled=False)
         written = check_written(kind, fields)
-        state = State("C5", ticket, fields=fields, written=written,
+        state = State(contract, ticket, fields=fields, written=written, note=note,
                       read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
         state = self.put(state, fulfilled=written.status == GREEN)
-        if state.status == GREEN:
+        if state.status == GREEN and contract == "C5":
             self.store.close_subject(ticket, state.at)
         return state
 
@@ -382,14 +386,25 @@ class Room:
             if not blocks:
                 continue
             ids_here = {b.id for b in blocks}
-            nodes = [node(b) for b in blocks]
-            # a contract that leaves the chain: the block it goes to closes the row
-            leaving = [c for c in between
-                       if c.sender == blocks[-1].id and c.receiver not in ids_here]  # fmt: skip
-            target = self.definitions.block(leaving[0].receiver) if leaving else None
-            shown = [*blocks, target] if target else blocks
-            if target:
-                nodes.append(node(target, elsewhere=True))
+            shown: list[BlockDef] = []
+            away: set[str] = set()  # blocks of another row this one passes through
+            for here, after in zip(blocks, [*blocks[1:], None], strict=True):
+                shown.append(here)
+                if after is not None and any(c.sender == here.id and c.receiver == after.id
+                                             for c in between):  # fmt: skip
+                    continue
+                # the chain leaves the row: through a block of another row back to the next
+                # block of this one, or (at the end) to the block it goes to
+                out = [c.receiver for c in between
+                       if c.sender == here.id and c.receiver not in ids_here]  # fmt: skip
+                back = next((r for r in out if after is not None and any(
+                    c.sender == r and c.receiver == after.id for c in between)), None)  # fmt: skip
+                hop = back or (out[0] if after is None and out else None)
+                target = self.definitions.block(hop) if hop else None
+                if target is not None:
+                    shown.append(target)
+                    away.add(target.id)
+            nodes = [node(b, elsewhere=b.id in away) for b in shown]
             links = [
                 {"from": a.id, "to": b.id,
                  "contracts": [c.id for c in between if c.sender == a.id and c.receiver == b.id]}

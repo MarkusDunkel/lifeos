@@ -70,6 +70,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
         ("learning", "main"), ("talk-gardener", "main"),
         ("prescreen", "main"), ("assessment", "main"), ("assessment", "research"),
+        ("job-learning", "main"),
     }  # fmt: skip
     for name in ("cv", "letter"):
         assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",
@@ -93,6 +94,7 @@ def test_the_chain_and_the_inside_come_from_the_files() -> None:
     ]  # fmt: skip
     assert [b.id for b in d.chain("jobs")] == [
         "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions",
+        "job-learning",
     ]  # fmt: skip
     assert (d.block("learning").kind, d.block("knowledge").kind) == ("process", "dataset")  # type: ignore[union-attr]
     assert d.block("examples") is None
@@ -210,7 +212,7 @@ def test_definitions_for_the_page() -> None:
     shown = Definitions().to_json()
     by_id = {c["id"]: c for c in shown["contracts"]}
     assert set(by_id) == {"C1", "C2", "C3", "C4", "C5", "research", "writer", "manager",
-                          "J1", "J2", "J3", "J4", "J5", "J6", "J7"}  # fmt: skip
+                          "J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8"}  # fmt: skip
     assert by_id["J1"]["subject"] == "day" and by_id["J7"]["subject"] == "ticket"
     assert by_id["C5"]["senderLabel"] == "Learning"
     assert by_id["C5"]["receiverLabel"] == "Application knowledge"

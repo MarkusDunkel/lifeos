@@ -45,7 +45,7 @@ import random
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
@@ -56,6 +56,7 @@ from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
 from lifeos.core.locks import FileLock
 from lifeos.core.vault import STATE, Vault, write_atomic
 from lifeos.modules.applications.profile import GUIDE_FILE, MASTER_FILE
+from lifeos.modules.career import wishes
 from lifeos.modules.career.prefilter import PASS_FIT, Fit, FitIndex, fit_from
 from lifeos.modules.career.profiles import OVERVIEW_FILE, CareerFiles, skill_key
 from lifeos.modules.career.scenarios import NO_ROUTE, Scenario
@@ -75,6 +76,8 @@ STATE_FILE = f"{ROOT}/matcher.json"  # runs per day
 PER_TICK = 3  # assessments per worker round, so a round stays short
 SCREEN_BATCH = 10  # postings per prescreen call
 SCREEN_CALLS = 2  # prescreen calls per worker round
+CHALLENGE_DAYS = 14  # a scenario without an application this long gets a challenger
+CHALLENGE_EVERY = 7  # at most one challenger per scenario in this many days
 SKILLS_PER_TICK = 4  # older assessments whose skills are read per round
 SAMPLE_BELOW = 15  # sample postings up to this many points under the pass mark
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}
@@ -421,9 +424,12 @@ class Matcher:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def version(self) -> str:
-        """The inputs the AI stages decide under: profiles, overview and wishes."""
-        wishes = hashlib.sha256(self._text(WISHES_FILE).encode("utf-8")).hexdigest()[:8]
-        return f"{self.signature()}.{wishes}"
+        """The inputs the AI stages decide under: profiles, overview and wishes. The section
+        the job learning rewrites after every application does not count: it refines the next
+        decisions, it does not make the day's prescreen void."""
+        text = wishes.without(self._text(WISHES_FILE))
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+        return f"{self.signature()}.{digest}"
 
     def plan(self) -> Plan | None:
         agent = load_config(self.vault).agents.get(AGENT)
@@ -628,6 +634,8 @@ class Matcher:
             if scenario in pool:
                 pool[scenario].append((-(r["fit"] or 0), RANK.get(r["recommendation"], 2),
                                        f"{r['source']}:{r['id']}"))  # fmt: skip
+        if sum(done.values()) < plan.suggestions:
+            added += self._challenge(today, shares, pool, done)
         available = {k: done.get(k, 0) + len(v) for k, v in pool.items()}
         targets = slots(plan.suggestions, shares, available)
         for scenario, rows in pool.items():
@@ -636,6 +644,59 @@ class Matcher:
                 self.store.add_suggestion(key, today, scenario, "regular")
                 added.append(f"suggested {key} ({scenario})")
         return added
+
+    def _challenge(self, today: str, shares: dict[str, float],
+                   pool: dict[str, list[tuple[int, int, str]]],
+                   done: dict[str, int]) -> list[str]:  # fmt: skip
+        """The challenger: a scenario with a share the owner has not applied in for
+        ``CHALLENGE_DAYS`` (while it had suggestions all that time) gets one of the day's places
+        for its best posting, at most once a week, at most one scenario a day (the longest
+        without an application). It keeps the
+        signals coming from places he has not chosen lately; it never changes a share."""
+        challenged = self.store.last_suggested("challenger")
+        if today in challenged.values():
+            return []
+        day = date.fromisoformat(today)
+        quiet = (day - timedelta(days=CHALLENGE_DAYS)).isoformat()
+        week = (day - timedelta(days=CHALLENGE_EVERY)).isoformat()
+        last = self.last_applications()
+        first = self.store.first_suggested()  # a scenario is judged after it had its chance
+        due = [k for k, share in shares.items()
+               if share > 0 and pool.get(k) and first.get(k, today) <= quiet
+               and last.get(k, "") < quiet and challenged.get(k, "") <= week]  # fmt: skip
+        if not due:
+            return []
+        scenario = min(due, key=lambda k: (last.get(k, ""), -shares[k]))
+        rows = sorted(pool[scenario])
+        key = rows[0][2]
+        since = f"since {last[scenario]}" if scenario in last else "yet"
+        self.store.add_suggestion(key, today, scenario, "challenger",
+                                  note=f"no application in this scenario {since}")  # fmt: skip
+        pool[scenario] = rows[1:]
+        done[scenario] = done.get(scenario, 0) + 1
+        return [f"suggested {key} ({scenario}, challenger)"]
+
+    def last_applications(self) -> dict[str, str]:
+        """The day of the newest application the owner started, per scenario (postings of the
+        pool only; an assigned application is not his choice)."""
+        from lifeos.modules.applications.service import INDEX_FILE
+
+        index: Any = self._read(INDEX_FILE, {})
+        entries: list[Any] = (
+            list(cast("dict[str, Any]", index).values()) if isinstance(index, dict) else []
+        )
+        out: dict[str, str] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            item = cast("dict[str, Any]", entry)
+            key, created = str(item.get("posting") or ""), str(item.get("created") or "")[:10]
+            if not key or not created or item.get("assigned") or key.startswith("manual:"):
+                continue
+            scenario = scenario_of((self.store.row(key) or {}).get("places"))
+            if scenario and created > out.get(scenario, ""):
+                out[scenario] = created
+        return out
 
     def migrate_suggestions(self, today: str) -> list[str]:
         """Once, when there are no suggestions yet: what waited in the former review (the

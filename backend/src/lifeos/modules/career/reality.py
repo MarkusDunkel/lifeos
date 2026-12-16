@@ -6,8 +6,8 @@ Per active profile two worlds are set side by side:
 - **reality** – how often and how strongly postings of that profile ask for each skill, on
   three tiers of evidence, the strongest first:
 
-  1. ``yes`` – postings the AI recommended and the owner said yes to (or picked from the
-     catalogue),
+  1. ``yes`` – postings the owner started an application to (and, as history, those he said
+     yes to in the former review),
   2. ``ai`` – all postings the AI rated apply or maybe for this profile,
   3. ``market`` – all reachable postings whose prefilter fit to the profile is good; only a
      keyword count of their skill lists, no importance.
@@ -299,7 +299,7 @@ def analyse(
 
 def comment(skill: dict[str, Any], basis: str, postings: int) -> str:
     """An accepted finding as a comment for the profile designer."""
-    where = {"yes": "postings I said yes to", "ai": "postings the AI rated apply or maybe"}[basis]
+    where = {"yes": "postings I applied to", "ai": "postings the AI rated apply or maybe"}[basis]
     tier = skill["tiers"][basis]
     seen = (f"asked for in {tier['count']} of {postings} {where} "
             f"({tier['must']} as a must)")  # fmt: skip

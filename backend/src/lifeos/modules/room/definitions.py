@@ -519,7 +519,7 @@ class Definitions:
                     if k in ("model", "models", "effort", "max_searches", "revisions",
                              "budget_eur", "agent", "timeout_minutes", "max_turns",
                              "assessments_per_day", "screen_per_day", "suggestions_per_day",
-                             "sample_slots", "pass_fit", "manual_limit")
+                             "sample_slots", "pass_fit", "manual_limit", "window_days")
                     and v not in (None, "")}  # fmt: skip
         return {
             "id": b.id, "label": b.label, "kind": b.kind, "process": b.process,

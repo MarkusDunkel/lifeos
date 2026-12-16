@@ -111,7 +111,7 @@ function Weights({ reality }: { reality: Reality }) {
       )}
       {reality.outside.length > 0 && (
         <p className="text-slate-600 dark:text-slate-300">
-          {reality.outside.length} posting(s) you said yes to fit none of the profiles well – a profile may be missing:{" "}
+          {reality.outside.length} posting(s) you applied to fit none of the profiles well – a profile may be missing:{" "}
           {reality.outside.map((o) => o.title ?? o.key).join(", ")}.
         </p>
       )}
@@ -166,7 +166,7 @@ export function CareerPage() {
         title="Career"
         subtitle={
           <>
-            Job profiles are living documents. "Review & sharpen" sets a profile against what the postings you said yes
+            Job profiles are living documents. "Review & sharpen" sets a profile against what the postings you applied
             to really ask for; findings you accept go to the profile designer. Weights, status and your own level per
             skill live in{" "}
             <code className="text-xs">{d?.overviewFile ?? "Overview.md"}</code>; the curriculum below is calculated

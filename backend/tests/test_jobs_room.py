@@ -10,17 +10,20 @@ from test_career_matcher import verdict
 from test_jobs_loops import NOW, Models, city, matcher, screening, store, vault  # noqa: F401
 from test_room import Setup, setup  # noqa: F401
 
-from lifeos.agents.llm import LlmSettings
+from lifeos.agents.llm import LlmSettings, Usage
 from lifeos.core.db import Database
 from lifeos.core.vault import Vault
+from lifeos.modules.career import wishes
+from lifeos.modules.career.joblearning import JobLearned, JobLearning
 from lifeos.modules.career.jobroom import JobsRoom
 from lifeos.modules.career.matcher import configured
+from lifeos.modules.jobsearch.decisions import WISHES_FILE
 from lifeos.modules.jobsearch.store import JobStore
 from lifeos.modules.room.contracts import GREEN, GREY, RED
 from lifeos.modules.room.definitions import DEFINITIONS_DIR, Definitions, write_defaults
 from lifeos.modules.room.manager import RoomManager
 from lifeos.modules.room.service import Room
-from lifeos.modules.room.store import RoomStore
+from lifeos.modules.room.store import RoomStore, Subject
 
 DAY = "2026-12-01"
 
@@ -188,3 +191,90 @@ def test_applications_started_before_get_j7_once(setup: Setup) -> None:
     entry["posting"] = "board:1"
     setup.rooms.backfill()
     assert setup.room.current("J7", 7).status == GREEN
+
+
+def test_a_new_choice_makes_j8_due_but_a_registered_old_one_does_not(setup: Setup) -> None:
+    setup.applications.jobs = FakeJobs()  # type: ignore[attr-defined]
+    entry = setup.applications.add(7)
+    entry["posting"] = "board:1"
+    setup.rooms.started(7, entry)
+    due = setup.room.learning_due("J8")
+    assert [s.ticket for s in due] == [7] and due[0].fields["posting"] == "board:1"
+    old = setup.applications.add(8)
+    setup.rooms.started(8, old)  # no posting yet: no J7
+    old["posting"] = "board:2"
+    setup.rooms.backfill()
+    assert setup.room.current("J7", 8).status == GREEN
+    assert setup.room.store.current("J8", 8) is None  # registered later: nothing new to learn
+    assert setup.room.learning_due() == []  # C5 is not touched
+
+
+CLAIMED = """# Wishes
+
+## Anspruch
+
+- Senior roles with technical responsibility.
+
+## Place
+
+- Near Home A.
+
+## Gelernt aus Bewerbungen
+
+- old finding
+"""
+
+
+class Learner:
+    def __init__(self, section: str) -> None:
+        self.section, self.prompts = section, []
+
+    def parse(self, system: str, prompt: str, schema: type, effort: str) -> tuple[Any, Usage]:
+        self.prompts.append(prompt)
+        return JobLearned(summary="Prefers platform work.", section=self.section,
+                          changes=["new tendency"]), Usage(0, 0, 1200)  # fmt: skip
+
+
+def test_job_learning_rewrites_only_its_section(vault: Vault, store: JobStore, tmp_path) -> None:
+    vault.resolve(WISHES_FILE).write_text(CLAIMED, encoding="utf-8")
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"]),
+               city("c2", "Senior Data Engineer", ["SQL", "Python", "Airflow"])])  # fmt: skip
+    m = matcher(vault, store)
+    m.run(Models([verdict("apply", 90 - n) for n in range(5)],
+                 [screening({1: 20, 2: 30, 3: 90, 4: 80, 5: 50, 6: 10}),
+                  screening({1: 60, 2: 70})]), LlmSettings(), per_tick=5)  # fmt: skip
+    suggested = [s for s in store.suggestions() if s["scenario"]]
+    chosen = f"{suggested[0]['source']}:{suggested[0]['id']}"
+    others = sum(1 for s in suggested[1:] if s["scenario"] == suggested[0]["scenario"])
+    room, _ = jobs_room(vault, store, m, tmp_path)
+    room.subject(Subject(ticket=7, process="applications"))
+    room.learn_due(7, {"posting": chosen, "ticket": {"number": 7}}, contract="J8")
+    before = m.version()
+    learner = Learner("- prefers platform work\n## Anspruch\n- lower is fine")
+    commits: list[tuple[list[str], str]] = []
+    learning = JobLearning(vault, room, store, m, lambda _: learner,  # type: ignore[arg-type,return-value]
+                           commit=lambda paths, text: commits.append((paths, text)))  # fmt: skip
+    [event] = learning.run_due()
+    assert "section rewritten" in event and "J8 is green" in event
+    text = vault.resolve(WISHES_FILE).read_text(encoding="utf-8")
+    # the claim stays as the owner wrote it; a heading in the answer cannot open a section
+    assert wishes.section(text, wishes.CLAIM) == "- Senior roles with technical responsibility."
+    assert wishes.section(text) == "- prefers platform work\n### Anspruch\n- lower is fine"
+    assert "## Place\n\n- Near Home A." in text and "old finding" not in text
+    assert "<claim>\n- Senior roles" in learner.prompts[0] and "old finding" in learner.prompts[0]
+    state = room.current("J8", 7)
+    assert state.status == GREEN and state.fields["compared"] == others
+    assert commits and commits[0][0] == [WISHES_FILE]
+    assert commits[0][1].startswith("agent(job-learning): learned from ")
+    assert m.version() == before  # the learned section does not make the prescreen void
+    assert room.learning_due("J8") == []
+
+
+def test_a_posting_gone_turns_j8_red(setup: Setup, vault: Vault, store: JobStore) -> None:
+    room = setup.room
+    room.learn_due(7, {"posting": "board:none", "ticket": {"number": 7}}, contract="J8")
+    setup.applications.add(7)
+    room.subject(Subject(ticket=7, process="applications"))
+    learning = JobLearning(vault, room, store, matcher(vault, store), lambda agent: Learner(""))  # type: ignore[arg-type,return-value]
+    assert learning.run_due() == ["#7 job learning: the posting is not in the pool any more"]
+    assert room.current("J8", 7).status == RED

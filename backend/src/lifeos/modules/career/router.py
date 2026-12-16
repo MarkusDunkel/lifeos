@@ -52,7 +52,12 @@ class CareerService:
             "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1 AND fit >= ?",
             (reality.GOOD_FIT,),
         )
-        decided = self.decisions.latest()
+        # the strongest evidence: the postings the owner applied to; his yes of the former
+        # review stays as history
+        decided = {k: d for k, d in self.decisions.latest().items() if d.get("decision") == "yes"}
+        for r in self.jobs.rows("source, id, title", "application IS NOT NULL"):
+            decided[f"{r['source']}:{r['id']}"] = {"decision": "yes", "title": r["title"] or "",
+                                                   "origin": "application"}  # fmt: skip
         records = self.matcher.load()
         titles = {k: e["title"] for k in {*records, *decided}
                   if (e := self.jobs.entry(k)) is not None}  # fmt: skip

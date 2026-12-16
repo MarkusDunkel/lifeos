@@ -778,6 +778,22 @@ class JobStore:
         )
         return {r["scenario"]: r["n"] for r in rows}
 
+    def last_suggested(self, kind: str) -> dict[str, str]:
+        """The newest day a suggestion of ``kind`` was made, per scenario."""
+        rows = self._conn().execute(
+            "SELECT scenario, MAX(day) AS day FROM job_suggestions WHERE kind = ? "
+            "GROUP BY scenario",
+            (kind,),
+        )
+        return {r["scenario"]: r["day"] for r in rows}
+
+    def first_suggested(self) -> dict[str, str]:
+        """The first day anything was suggested, per scenario."""
+        rows = self._conn().execute(
+            "SELECT scenario, MIN(day) AS day FROM job_suggestions GROUP BY scenario"
+        )
+        return {r["scenario"]: r["day"] for r in rows}
+
     def suggestions(self, since: str = "") -> list[dict[str, Any]]:
         """Every suggestion since ``since`` (a day), newest first, with its posting's state."""
         rows = (

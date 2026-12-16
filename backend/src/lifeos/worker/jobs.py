@@ -293,6 +293,41 @@ def applications_learning_job(settings: Settings, git: GitSync) -> Callable[[], 
     return run
 
 
+def job_learning_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """The job learning: one started application per round, as long as one waits (contract
+    J8 of the control room). It rewrites the section of the wishes that holds what the
+    owner's choices show."""
+    from lifeos.agents.workflows import llm_settings
+    from lifeos.core.db import Database
+    from lifeos.modules.career.joblearning import JobLearning
+    from lifeos.modules.career.matcher import Matcher, default_llm_for
+    from lifeos.modules.career.prefilter import FitIndex
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.room.definitions import Definitions
+    from lifeos.modules.room.service import Room
+    from lifeos.modules.room.store import RoomStore
+
+    vault = Vault.open(settings.vault_root)
+    store = JobStore(vault)
+    matcher = Matcher(vault, store, FitIndex(vault, store), settings.timezone)
+    room = Room(RoomStore(Database.for_vault(vault)), definitions=Definitions(vault))
+
+    def commit(paths: list[str], message: str) -> None:
+        if git.commit_paths(paths, message):
+            git.run()
+
+    learning = JobLearning(vault, room, store, matcher, default_llm_for(llm_settings(settings)),
+                           commit=commit)  # fmt: skip
+
+    def run() -> JobResult:
+        events = learning.run_due()
+        if any(" failed: " in e for e in events):
+            return JobResult("error", "; ".join(events))
+        return JobResult("ok", "; ".join(events) or "no choice waits to be learned from")
+
+    return run
+
+
 def talk_gardener_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """The talk gardener: works the notes of the day's talks into the knowledge hub and
     reports the progress on the job profiles (block ``talk-gardener`` of the control room)."""
@@ -787,6 +822,7 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
             Job("applications-learning", Every(LEARNING_INTERVAL),
                 applications_learning_job(settings, git))
         )  # fmt: skip
+        jobs.append(Job("job-learning", Every(LEARNING_INTERVAL), job_learning_job(settings, git)))
     if settings.talk_gardener_at:
         jobs.append(
             Job(

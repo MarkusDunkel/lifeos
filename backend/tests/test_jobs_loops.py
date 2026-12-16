@@ -3,6 +3,7 @@ against what the postings ask for."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -456,3 +457,29 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     assert set(ops) == {"devjobs", "board"} and "quota" not in ops["devjobs"]
     places = {p["key"]: p for p in d["funnel"]["scenarios"]}
     assert places["near-a"]["share"] == 50 and places["flat"]["share"] == 30
+
+
+def test_a_scenario_without_applications_gets_a_challenger_once_a_week(vault, store) -> None:
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
+    m = matcher(vault, store)
+    m.fit.refresh(5)
+    agent = m_agent(vault)
+    for key, fit in (("devjobs:a1", 80), ("devjobs:a2", 70), ("board:c1", 40)):
+        m.assess(key, agent, FakeLlm([verdict("apply", fit)]), LlmSettings(), kind="auto")
+    plan = m.plan()
+    assert plan is not None
+    # both scenarios had suggestions for three weeks; the owner applied only in near-a
+    for scenario in ("near-a", "flat"):
+        store.add_suggestion(f"old:{scenario}", "2026-11-09", scenario, "regular")
+    index = {"5": {"posting": "devjobs:a5", "created": "2026-11-28T10:00:00+00:00"}}
+    store.mark("devjobs:a5", application="https://example.org/ticket/5")
+    path = vault.resolve(".lifeos/applications/index.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(index), encoding="utf-8")
+    assert m.last_applications() == {"near-a": "2026-11-28"}
+    events = m.suggest(plan)
+    assert "suggested board:c1 (flat, challenger)" in events
+    assert len([e for e in events if e.startswith("suggested")]) == 3  # one of the day's places
+    found = store.suggestion("board:c1")
+    assert found is not None and found["note"] == "no application in this scenario yet"
+    assert m._challenge("2026-12-03", m.shares(), {"flat": [(0, 0, "board:x")]}, {}) == []

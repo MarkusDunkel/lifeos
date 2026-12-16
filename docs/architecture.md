@@ -352,8 +352,14 @@ assessment; `agents/job-matcher.md` only fills in what a block leaves empty
 `job-collect` and `job-matcher` `career/jobroom.py` checks them – every board brought new
 postings, the prefilter keeps up, every scenario got screened and assessed, assessments do not
 fail, today's suggestions are filled and over seven days every scenario gets its share. J7 is
-per application: started from a posting of the pool, and whether it had been suggested. The
-old `/control` shows these processes as moved.
+per application: started from a posting of the pool, and whether it had been suggested. A new
+J7 makes J8 due: the job learning (`career/joblearning.py`, worker job `job-learning`, block
+`job-learning`) compares the chosen posting with the suggestions of the same scenario in the
+days before and rewrites only the section "Gelernt aus Bewerbungen" of `Career/Wishes.md`
+(`career/wishes.py`); that section does not count for the matcher's input version, so it does
+not void the day's prescreen. In the page the jobs row passes through "Start an application"
+of the applications row and comes back to the job learning. The old `/control` shows these
+processes as moved.
 
 The **Jobs** page has the tabs Suggestions, AMS, Catalogue (every posting of every source),
 Map and Dashboard.
@@ -736,12 +742,16 @@ an assessment outdated (not redone automatically).
 **The job loop**: the owner answers a suggestion only by starting an application. An
 application to a posting that was never suggested gets a diagnosis – at which stage it got
 stuck (reach, prefilter, quota, prescreen, assessment). The former yes/no review
-(`Career/Jobs/decisions.jsonl`) is kept as history and no longer written.
+(`Career/Jobs/decisions.jsonl`) is kept as history and no longer written. Learning never moves
+the shares of the scenarios nor the owner's claim. A **challenger** keeps signals coming: a
+scenario with a share that had suggestions for 14 days but no application gets one of the
+day's places for its best posting (kind `challenger`), at most once a week per scenario and
+one scenario a day.
 
 **The profile loop** (`modules/career/reality.py`, page `/career/<slug>`): each profile – the
 skills with the owner's share – against what postings of that profile ask for, on three
-tiers of evidence (the owner's yes; all apply/maybe of the AI; all good-fit postings as a
-keyword count). Findings per skill: missing, underrated, overrated, never asked for; on fewer
+tiers of evidence (the postings the owner applied to, plus his yes of the former review as
+history; all apply/maybe of the AI; all good-fit postings as a keyword count). Findings per skill: missing, underrated, overrated, never asked for; on fewer
 than five postings only hints. Across profiles: the weights against where the yes falls, and
 yes postings no profile fits. The owner accepts or dismisses; accepted findings are sent as
 one review round to the profile designer. `coverage` (how much of what is asked for the

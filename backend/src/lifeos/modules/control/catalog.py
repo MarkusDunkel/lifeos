@@ -97,6 +97,8 @@ REFS: dict[str, int] = {
     "ams": 64, "ams-referrals-data": 65, "ams-referrals": 66,
     # talks about technology: the notes and the hub grown from them, and the nightly gardener
     "kb-learning": 67, "talk-gardener": 68,
+    # the job learning: what the started applications show (control room v2, J8)
+    "job-learning": 69,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
@@ -573,6 +575,18 @@ def build_catalog(s: Settings) -> Catalog:
             description="After an application was sent: an agent compares first draft, the "
             "owner's comments and the sent documents and reworks the knowledge folder of the "
             "applications. One application per round.",
+        ),  # fmt: skip
+        _job(
+            "job-learning",
+            "Learn from started applications",
+            LEARNING_INTERVAL if s.applications_interval > 0 else 0,
+            enabled=bool(s.applications_project),
+            inputs=("applications",),
+            outputs=("applications",),
+            moved_to=ROOM_JOBS,
+            description="After an application to a posting of the pool was started: compares "
+            "the choice with the other suggestions of its living scenario and rewrites the "
+            "section of the wishes that holds what the choices show. One application per round.",
         ),  # fmt: skip
         _daily(
             "talk-gardener",

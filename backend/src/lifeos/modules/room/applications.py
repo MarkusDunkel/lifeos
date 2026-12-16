@@ -3,10 +3,12 @@
 Pipeline: suggestions of the job search → (J7) start an application → (C1) start writing →
 (C2) application circle → (C3) send / archive → (C4) sent applications → (C5) learning. J7 is
 written here because it is about an application; the job search's contracts about days are
-checked in :mod:`lifeos.modules.career.jobroom`. "Start an application" and "send / archive"
-work as before and additionally leave their contract here; the repairs of C1, C4 and C5 live
-here too. The learning itself is run by its own worker job (:mod:`lifeos.modules.applications.
-learning`): it takes long, and the board must not wait for it.
+checked in :mod:`lifeos.modules.career.jobroom`. A new J7 makes J8 due: the job learning
+(:mod:`lifeos.modules.career.joblearning`) compares the choice with the other suggestions.
+"Start an application" and "send / archive" work as before and additionally leave their
+contract here; the repairs of C1, C4, C5 and J8 live here too. The learning itself is run by
+worker jobs (:mod:`lifeos.modules.applications.learning`): it takes long, and the board must
+not wait for it.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from lifeos.modules.room.contracts import (
     GREEN,
     GREY,
     REPAIR_FREEZE,
+    REPAIR_JOB_LEARN,
     REPAIR_LEARN,
     REPAIR_RESTART,
     REPAIR_RESUME,
@@ -49,6 +52,7 @@ log = logging.getLogger("lifeos.room")
 
 NOTHING_TO_FREEZE = "no review package, nothing frozen"  # what Applications.sent answers
 J7 = "J7"  # an application started from a posting of the pool (the job search hands over)
+J8 = "J8"  # the job learning takes the choice
 Comments = Callable[[BoardItem], list[dict[str, Any]]]
 
 
@@ -67,6 +71,7 @@ class ApplicationRoom:
         applications.on_moved = self.moved
         if repairs:
             room.actions[REPAIR_LEARN] = self._repair_learn
+            room.actions[REPAIR_JOB_LEARN] = self._repair_job_learn
             room.actions[REPAIR_SNAPSHOT] = self._repair_snapshot
             room.actions[REPAIR_FREEZE] = self._repair_freeze
 
@@ -95,15 +100,17 @@ class ApplicationRoom:
         }
         state = self.room.started(number, fields)
         try:
-            self.applied(number, entry, status)
+            self.applied(number, entry, status, learn=True)
         except Exception:  # the job search's contract must not stop the application's
             log.exception("control room: J7 for #%s not written", number)
         return state
 
-    def applied(self, number: int, entry: dict[str, Any], status: str = NEW) -> State | None:
+    def applied(self, number: int, entry: dict[str, Any], status: str = NEW,
+                learn: bool = False) -> State | None:  # fmt: skip
         """J7: the application was started from a posting of the pool, and whether that
         posting had been suggested. Nothing for a posting pasted by hand or assigned by the
-        employment service: they never were in the pool."""
+        employment service: they never were in the pool. ``learn``: a new choice, the job
+        learning takes it (J8); applications registered later teach nothing new."""
         kind = self.room.definitions.contract(J7)
         key = str(entry.get("posting") or "")
         source = key.partition(":")[0]
@@ -124,7 +131,22 @@ class ApplicationRoom:
         written = check_written(kind, fields)
         state = State(J7, number, written=written, fields=fields, note=note,
                       read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
-        return self.room.put(state, fulfilled=written.status == GREEN)
+        state = self.room.put(state, fulfilled=written.status == GREEN)
+        if learn and state.status == GREEN:
+            self.job_learn_due(number)
+        return state
+
+    def job_learn_due(self, number: int) -> State | None:
+        """J8 becomes due: the job learning compares the choice with what else was suggested.
+        Only for an application with a J7 (a posting of the pool)."""
+        if self.room.definitions.contract(J8) is None:
+            return None
+        applied = self.room.store.current(J7, number)
+        if applied is None or not applied.fields.get("posting"):
+            return None
+        return self.room.learn_due(number, {"posting": applied.fields["posting"],
+                                            "ticket": applied.fields.get("ticket")},
+                                   contract=J8)  # fmt: skip
 
     def moved(self, number: int, folder: str) -> None:
         """The application's folder lies somewhere else now (it was sent or archived)."""
@@ -300,6 +322,11 @@ class ApplicationRoom:
         if state is None:
             raise LookupError("there is no contract C5")
         return "the learning agent takes the application at its next round"
+
+    def _repair_job_learn(self, repair: Repair) -> str:
+        if self.job_learn_due(repair.ticket) is None:
+            raise LookupError("no application to a posting of the pool, or no contract J8")
+        return "the job learning takes the application at its next round"
 
 
 def owner_comments(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
