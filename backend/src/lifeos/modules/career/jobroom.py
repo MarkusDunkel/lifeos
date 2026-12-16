@@ -171,10 +171,14 @@ class JobsRoom:
         waiting = {k: len(g.unscreened) for k, g in groups.items()}
         crit = _criterion(kind, "screened_scenarios")
         facts: dict[str, str] = {}
-        left = sum(screened.values()) < day.plan.screen
+        # the prescreen works through the scenarios over several rounds: a scenario left out
+        # is a fault once the day's places are used, or when the day is well under way
+        hour = int(crit.params.get("hour", 12)) if crit else 12
+        used_up = sum(screened.values()) >= day.plan.screen
+        late = day.now.astimezone(self.matcher.tz).hour >= hour
         missed = [day.label(k) for k, share in day.shares.items()
                   if share > 0 and waiting.get(k, 0) and not screened.get(k)]  # fmt: skip
-        if crit is not None and left and missed:
+        if crit is not None and missed and (used_up or late):
             facts[crit.id] = "nothing screened today though postings wait: " + ", ".join(missed)
         note = f"screened {sum(screened.values())} of {day.plan.screen}"
         fields = {"screened": self._by_label(day, screened),

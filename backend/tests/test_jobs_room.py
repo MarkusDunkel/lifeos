@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from test_career_matcher import verdict
-from test_jobs_loops import Models, city, matcher, screening, store, vault  # noqa: F401
+from test_jobs_loops import NOW, Models, city, matcher, screening, store, vault  # noqa: F401
 from test_room import Setup, setup  # noqa: F401
 
 from lifeos.agents.llm import LlmSettings
@@ -112,6 +112,23 @@ def test_the_day_of_the_job_search_is_checked(vault: Vault, store: JobStore, tmp
     assert states["J1"].status == RED and "quiet: nothing new in 24 h" in states["J1"].reason
     assert states["J5"].status == RED and states["J5"].reason == "9 assessments failed today"
     assert next(c for c in room.pipeline()["contracts"] if c["id"] == "J1")["status"] == RED
+
+
+def test_a_scenario_left_out_by_the_prescreen_turns_j3_red_only_late(
+    vault: Vault, store: JobStore, tmp_path
+) -> None:  # noqa: F811
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
+    m = matcher(vault, store)
+    m.run(Models([verdict()], [screening({1: 60})]), LlmSettings(), per_tick=1)
+    # a new posting waits while the prescreen has screened nothing today
+    store.add([city("c2", "Senior Data Engineer", ["SQL", "Python", "Airflow"])])
+    m.status = lambda: {**type(m).status(m), "screenedByScenario": {}}  # type: ignore[method-assign]
+    room, check = jobs_room(vault, store, m, tmp_path)
+    # in the morning the next rounds may still reach it
+    assert check.check(("J3",))[0].status == GREEN
+    m.clock = lambda: NOW.replace(hour=13)
+    late = check.check(("J3",))[0]
+    assert late.status == RED and "nothing screened today" in late.reason
 
 
 def test_thresholds_and_settings_come_from_the_vault(vault: Vault, store: JobStore) -> None:  # noqa: F811

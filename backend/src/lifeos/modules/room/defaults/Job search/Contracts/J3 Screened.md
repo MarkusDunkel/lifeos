@@ -15,7 +15,8 @@ fields:
 criteria:
   - id: scenarios
     check: screened_scenarios
-    text: Each living scenario with postings waiting for the prescreen got some of them screened today, while places were left.
+    params: {hour: 12}
+    text: Each living scenario with postings waiting for the prescreen got some of them screened today, once the day's places are used or by {hour}:00.
     fix: The prescreen runs in the job matcher (job job-matcher); read its last message. A scenario with share 0 gets no places of its own.
 ---
 # J3 · Screened

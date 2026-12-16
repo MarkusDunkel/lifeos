@@ -57,7 +57,7 @@ CHECKS: dict[str, dict[str, type]] = {
     "source_fresh": {"hours": int},
     "prefilter_backlog": {"hours": int, "max": int},
     "pending_share": {"max": int},
-    "screened_scenarios": {},
+    "screened_scenarios": {"hour": int},
     "places_used": {},
     "assess_errors": {"max": int},
     "assess_started": {"hour": int},
