@@ -109,7 +109,11 @@ for that judgement, not a rulebook:
 - a few principles, each with the reason behind it, so that a writer can apply the reason to
   a case the principle never named.
 It holds no prohibitions and no lists of forbidden words, no templates, no mapping from a kind
-of role to a model letter, no sentences to reuse, and no "bad/better" examples. The sent
+of role to a model letter or to what carries the letter, no word count for the letter (the
+writer chooses the length for the company), no sentences to reuse, and no "bad/better"
+examples. The question the knowledge serves is "would the person who hires invite him?", not
+"would the owner send it?". A thought the owner gave for one application belongs to that
+application unless he said it holds generally. The sent
 applications in `Sent/` are the examples of his taste; the writer reads them itself. A
 principle may name the application it comes from in a few words, so the writer can look.
 
