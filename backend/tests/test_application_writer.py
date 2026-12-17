@@ -256,7 +256,8 @@ def test_feedback_is_reported_as_read_and_general_points_become_lessons(gh, vaul
         FeedbackItem(number=1, comment="Einleitung kürzer", applied=True, understood="Gekürzt.",
                      general=False),
         FeedbackItem(number=2, comment="nie das Gehalt nennen", applied=True,
-                     understood="Gilt künftig immer.", general=True, lesson=lesson),
+                     understood="Gilt künftig immer.", general=True, lesson=lesson,
+                         keep=True),
     ]  # fmt: skip
     llm = FakeLlm([output(feedback=read), review()])
     run(gh, vault, llm)

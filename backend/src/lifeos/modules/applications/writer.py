@@ -138,11 +138,10 @@ class FeedbackItem(BaseModel):
     )
     lesson: str = Field(
         default="",
-        description="for a general point that the knowledge files (<knowledge>) do not say "
-        "yet: the lesson for every future application, in the language of the knowledge "
-        "files, as one or two sentences that stand on their own: what to do or avoid, and "
-        "why. Empty when the comment concerns only this application or the knowledge "
-        "already says it",
+        description="only when `keep` is true and the knowledge (<knowledge>) does not say it "
+        "yet: what the owner wants kept, in the language of the knowledge files, as one or "
+        "two sentences with the reason. Otherwise empty: what holds beyond this application "
+        "is worked out after it was sent",
     )
     keep: bool = Field(
         default=False,
@@ -351,9 +350,10 @@ def kept_updates(
 
 
 def kept_items(items: Iterable[FeedbackItem], assigned: bool) -> list[FeedbackItem]:
-    """The comments whose lessons are kept: all, or of an assigned application only those the
-    owner asked to keep."""
-    return [item for item in items if item.keep or not assigned]
+    """The comments whose lessons go into the knowledge at once: only those the owner asked
+    to keep for good. What else holds beyond one application the learning agent decides
+    after it was sent (``learning.py``); an assigned application never gets there."""
+    return [item for item in items if item.keep]
 
 
 def application_folder(ctx: RunContext) -> str:
@@ -758,7 +758,7 @@ def make_application_writer(
         learned = add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + lessons_report(lessons)
-        if len(lessons) < len(lessons_of(read_as, origins)):
+        if assigned and len(lessons) < len(lessons_of(read_as, origins)):
             report += "\n\n" + ASSIGNED_REPORT
         paths += write_comments(ctx.vault, folder, feedback) + learned
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")

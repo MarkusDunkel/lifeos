@@ -19,7 +19,7 @@ from lifeos.modules.applications.writer import LetterPart
 
 Agent = Literal["research", "writer"]
 ORDER: tuple[Agent, ...] = ("research", "writer")
-WORDS = (350, 400)  # the body of the cover letter, in words
+WORDS = (150, 480)  # a safety net for the body of the cover letter, in words, not a target
 REVISIONS = 1  # the writer revises this often after a review; then the owner decides
 POINTS = 5  # the reviewer gives the writer at most this many points
 BUDGET_EUR = 5.0  # per run, at list price

@@ -230,7 +230,8 @@ def test_definitions_for_the_page() -> None:
     assert "examples" not in blocks and blocks["knowledge"]["kind"] == "dataset"
     assert blocks["learning"]["prompts"] == ["main"]
     assert blocks["learning"]["settings"] == {
-        "model": "claude-fable-5-2", "effort": "max", "timeout_minutes": 60, "max_turns": 200,
+        "model": "claude-opus-5-5", "effort": "high", "timeout_minutes": 60, "max_turns": 200,
+        "max_words": 2500, "rederive_every": 5,
     }  # fmt: skip
     # where the agent works; without a vault nothing is resolved
     access = blocks["learning"]["access"]
@@ -241,6 +242,8 @@ def test_definitions_for_the_page() -> None:
         ("always", "{application}/"),
         ("on_demand", "Career/Applications/Sent/"),
         ("on_demand", "Career/Applications/Drafts/"),
+        ("on_demand", "Career/Applications/Archive/"),
+        ("on_demand", "Career/Applications/AMS/"),
         ("write", "Career/Applications/Knowledge/"),
         ("write", "Career/Applications/START.md"),
         ("write", "{application}/Learned.md"),

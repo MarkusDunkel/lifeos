@@ -20,7 +20,7 @@ access:
     - {path: Career/Applications/Drafts/, note: "applications in work"}
   write:
     - {path: "{application}/", note: "the documents of this application, the research notes, Comments.md"}
-    - {path: Career/Applications/Knowledge/Lessons.md, note: "new lessons from the owner's comments"}
+    - {path: Career/Applications/Knowledge/Lessons.md, note: "only what the owner asks to keep for good"}
     - {path: Career/Applications/Master/cv.yaml, note: "only facts the owner states in his comments"}
 ---
 # Application circle

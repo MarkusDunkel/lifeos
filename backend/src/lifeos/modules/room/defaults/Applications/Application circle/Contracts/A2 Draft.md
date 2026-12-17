@@ -42,9 +42,9 @@ criteria:
     repair: restart-circle
   - id: letter-words
     check: letter_words
-    params: {min: 350, max: 400}
+    params: {min: 150, max: 480}
     value: words
-    text: The body of the cover letter has {min} to {max} words.
+    text: The body of the cover letter has between {min} and {max} words (a safety net, not a target).
     fix: Say in a comment what to cut or what to add and move the ticket to Active, or change the limits in this file.
     repair: restart-circle
   - id: cv-fill

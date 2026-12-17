@@ -24,7 +24,7 @@ access:
     - {path: Career/Applications/Drafts/, note: "applications in work, with the owner's comments so far"}
   write:
     - {path: "{application}/", note: "Lebenslauf.md, Anschreiben.md, draft.json, Comments.md"}
-    - {path: Career/Applications/Knowledge/Lessons.md, note: "adds what a comment teaches for every application, under the heading for new lessons"}
+    - {path: Career/Applications/Knowledge/Lessons.md, note: "only what the owner asks to keep for good; the learning agent sorts it in after sending"}
     - {path: Career/Applications/Master/cv.yaml, note: "only facts the owner states in his comments"}
 ---
 # Writer
@@ -60,8 +60,9 @@ The front matter says it under `access`, and the control room shows it:
   files into the prompt in full, as they are at that moment.
 - **on demand:** every other application, sent or in work. The writer opens them itself with
   read-only file tools when a similar one helps (same kind of role, same industry).
-- **write:** the application's own folder. At the end of a run the code adds what a comment
-  taught for every application to `Lessons.md`, and facts the owner stated to the master CV.
+- **write:** the application's own folder. At the end of a run the code adds facts the owner
+  stated to the master CV, and to `Lessons.md` only what he asked to keep for good. What else
+  holds beyond this application the [[Learning]] agent decides after it was sent.
 
 It also gets `Posting.md`, the research notes ([[A1 Research notes]]), the owner's comments
 that are its own, and in a revision the reviewer's points ([[A3 Judgement]]).

@@ -205,8 +205,8 @@ def thin_second_page(monkeypatch: pytest.MonkeyPatch, times: int) -> list[int]:
 # -- fixed checks -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("words", "ok"), [(342, False), (350, True), (400, True), (412, False)])
-def test_letter_body_must_have_350_to_400_words(words: int, ok: bool) -> None:
+@pytest.mark.parametrize(("words", "ok"), [(142, False), (150, True), (480, True), (492, False)])
+def test_letter_body_stays_within_the_safety_net_of_150_to_480_words(words: int, ok: bool) -> None:
     text = letter(words).letter
     assert count_words(text) == words  # address, subject and greeting do not count
     problems = check_words(text)
@@ -299,10 +299,10 @@ def test_research_writes_the_reviewer_has_no_point_and_it_goes_to_the_owner(
 
 
 def test_the_writer_corrects_its_own_fixed_checks(world: World) -> None:
-    llm = Script(WriterLetter=[letter(342), letter(370)])
+    llm = Script(WriterLetter=[letter(142), letter(370)])
     world.run(llm)
     assert llm.kinds == ["research", "CvPart", "WriterLetter", "WriterLetter", "Review"]
-    assert "342 words" in llm.prompts("WriterLetter")[1]  # the second try is told what failed
+    assert "142 words" in llm.prompts("WriterLetter")[1]  # the second try is told what failed
     assert world.last.outcome == "passed" and world.kinds().count("retry") == 1
 
 
@@ -533,7 +533,7 @@ def test_a_general_comment_becomes_a_lesson_not_a_proposal(world: World) -> None
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="a rule")])
     lesson = "Nie ein Gehalt nennen, außer das Inserat verlangt es."
     read = FeedbackItem(number=1, comment="nie das Gehalt", applied=True, general=True,
-                        understood="gilt künftig immer", lesson=lesson)  # fmt: skip
+                        understood="gilt künftig immer", lesson=lesson, keep=True)  # fmt: skip
     llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[read])])
     world.run(llm)
     assert world.last.outcome == "passed"
@@ -679,7 +679,9 @@ def test_a_green_draft_says_why_it_is_green(world: World) -> None:
     world.run(Script())
     draft = criteria(world, "writer")
     assert {c["status"] for c in draft.values()} == {"passed"}
-    assert draft["letter-words"]["text"] == "The body of the cover letter has 350 to 400 words."
+    assert draft["letter-words"]["text"] == (
+        "The body of the cover letter has between 150 and 480 words (a safety net, not a target)."
+    )
     assert draft["letter-words"]["value"] == "370" and draft["renders"]["value"]
     stored = draft["field-cv"]["value"]
     assert stored.startswith("applications/") and "state" in stored
@@ -738,7 +740,7 @@ def test_thresholds_prompts_and_rubrics_come_from_the_vault(world: World) -> Non
         assert old in text
         path.write_text(text.replace(old, new), encoding="utf-8")
 
-    edit("Contracts/A2 Draft.md", "params: {min: 350, max: 400}", "params: {min: 300, max: 330}")
+    edit("Contracts/A2 Draft.md", "params: {min: 150, max: 480}", "params: {min: 300, max: 330}")
     first = "- After the first paragraph it is clear"
     edit("Contracts/A2 Draft.md", first, f"- Der erste Absatz sagt, warum.\n{first}")
     edit("Blocks/Research.md", "You research a company for a job application",
@@ -755,11 +757,13 @@ def test_thresholds_prompts_and_rubrics_come_from_the_vault(world: World) -> Non
     workflow = make_application_circle(None, world.room, world.files, make)
     team(world.gh, world.vault, "apps", {"application-writer": workflow}, git=FakeGit()).poll()
     assert llm.kinds == ONE_PASS  # 320 words pass now: the limits of the vault count
-    assert "have 300 to 330 words" in llm.prompts("WriterLetter")[0]
+    assert "under 300 or over 330 words" in llm.prompts("WriterLetter")[0]
     assert llm.system("research").startswith("Look the company up")
     assert "Der erste Absatz sagt, warum." in llm.system("Review")
     assert "test-reviewer-model" in models
     draft = criteria(world, "writer")
-    assert draft["letter-words"]["text"] == "The body of the cover letter has 300 to 330 words."
+    assert draft["letter-words"]["text"] == (
+        "The body of the cover letter has between 300 and 330 words (a safety net, not a target)."
+    )
     stored = world.now("writer").definition
     assert stored["store"] == "vault" and stored["knowledge"].endswith("Contracts/A2 Draft.md")

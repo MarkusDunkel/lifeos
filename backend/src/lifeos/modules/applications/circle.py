@@ -13,7 +13,8 @@ him at once. There is no second review: the owner decides.
 
 A revision never patches: the owner's comments and the reviewer's points say what has to be
 different, and the writer returns a document that reads in one piece. What holds beyond one
-application goes to the lessons file of the knowledge folder at the end of a run.
+application the learning agent works out after it was sent; only what the owner asks to keep
+for good goes to the lessons file at the end of a run.
 
 Every step is stored before the next one begins. A run that breaks (an error, a usage
 limit, a deploy) is red at the agent it broke in and continues there when the ticket is
@@ -683,8 +684,12 @@ class Circle:
         places = self._places("letter")
         system = self.defs.prompt(WRITER, "letter").format(**self._common(WRITER), places=places)
         cv = self._cv_text(Draft(language=part.language, cv=part.cv, letter=PLACEHOLDER))
-        words = (f"The paragraphs of the letter together have {self.words[0]} to {self.words[1]} "
-                 "words. `plan` is the thread you follow: decide it before you write.")  # fmt: skip
+        words = (
+            "Choose the length that serves this posting and this company; the letter fits on "
+            f"one page (the code only stops a body under {self.words[0]} or over "
+            f"{self.words[1]} words). `plan` is the thread you follow: decide it before you "
+            "write."
+        )
         current = self.letter.letter.model_dump_json(indent=1) if self.letter and todo else ""
         problems: list[str] = []
         for attempt in range(RETRIES + 1):
@@ -1090,13 +1095,14 @@ class Circle:
             report += "\n\n" + w.review_answers(ctx, self.reviewed, answers)
         if self.applied.done or self.applied.rejected:
             report += "\n\n" + w.master_report(ctx, self.applied.done, self.applied.rejected)
-        # what holds beyond this application goes to the lessons, for every later run
+        # only what the owner asked to keep goes to the knowledge now; the rest the learning
+        # agent works out after the application was sent
         lessons = w.lessons_of(w.kept_items(answers.values(), self.assigned), self.origins)
         learned = add_lessons(ctx.vault, lessons)
         if learned:
             report += "\n\n" + w.lessons_report(lessons)
             paths += learned
-        if len(lessons) < len(w.lessons_of(answers.values(), self.origins)):
+        if self.assigned and len(lessons) < len(w.lessons_of(answers.values(), self.origins)):
             report += "\n\n" + w.ASSIGNED_REPORT
         if self.settings.public_url:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"

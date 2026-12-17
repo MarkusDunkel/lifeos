@@ -500,7 +500,7 @@ def test_the_learning_agent_reworks_the_knowledge_and_closes_the_application(
     assert claude.seconds == [3600]
     [call] = claude.calls
     assert call["tools"] == FILE_TOOLS and call["workdir"] == school.root
-    assert (call["model"], call["effort"], call["max_turns"]) == ("claude-fable-5-2", "max", 200)
+    assert (call["model"], call["effort"], call["max_turns"]) == ("claude-opus-5-5", "high", 200)
     assert call["schema"] == Learned.model_json_schema()
     system = call["system"]
     assert f"sent the application in `{SENT}`" in system
@@ -559,7 +559,7 @@ def test_the_learning_agent_reworks_the_knowledge_and_closes_the_application(
     [(issue, body)] = school.comments
     assert issue == "I7" and "**Learned from this application**" in body
     assert "- Der erste Satz nennt die Firma. (`Knowledge/Lessons.md, Anschreiben`)" in body
-    assert "Hier ohne Gehaltsangabe" not in body  # a lesson for this application only
+    assert "**Kept for this application only**\n- Hier ohne Gehaltsangabe." in body
     assert "**For the master CV (please confirm)**\n- Die Stelle bei" in body
     assert f"Taken back (outside my places): `{MASTER_FILE}`" in body
     assert f"Full report: `{SENT}/Learned.md`." in body
@@ -810,3 +810,52 @@ def test_restructure_never_overwrites_what_is_in_place(vault: Vault) -> None:
 def test_restructure_of_an_empty_vault_does_nothing(vault: Vault) -> None:
     assert restructure(vault) == []
     assert index_folders(vault) == {}
+
+
+def test_the_learning_agent_rederives_when_asked_and_removes_merged_files(school: School) -> None:
+    vault = school.vault
+    school.room.learn_due(7, {"application": SENT, "ticket": school.ticket, "rederive": True})
+
+    def touch(root: Path) -> None:
+        write(vault, f"{KNOWLEDGE_DIR}/Principles.md", "# Prinzipien\n\nDie Firma zuerst.\n")
+
+    answer = ANSWER | {"delete": [LESSONS_FILE, MASTER_FILE]}  # the master is not its place
+    claude = FakeClaude(touch, answer)
+    [event] = school.run(claude)
+    assert event == "#7 learning: 2 lesson(s), 2 knowledge file(s) changed; C5 is green"
+    assert "Mode: rederive." in claude.calls[0]["prompt"]
+    assert "at most 2500 words" in claude.calls[0]["prompt"]
+    assert not (school.root / LESSONS_FILE).exists()
+    assert read(vault, MASTER_FILE) == "positions: []\n"  # outside its places: never removed
+    [(paths, _)] = school.commits
+    assert sorted(paths[:-1]) == sorted([LESSONS_FILE, f"{KNOWLEDGE_DIR}/Principles.md"])
+    assert "written anew from every sent application" in read(vault, f"{SENT}/Learned.md")
+    assert "written anew from every sent application" in school.comments[0][1]
+    assert school.room.current("C5", 7).fields["mode"] == "rederive"
+
+
+def test_every_nth_sent_application_rederives(school: School) -> None:
+    claude = FakeClaude(lambda root: None, ANSWER)
+    school.run(claude)
+    assert "Mode: rework." in claude.calls[0]["prompt"]  # the first of five
+    for n in range(3):  # three more were learned from before
+        write(school.vault, f"{SENT_DIR}/2026-02-0{n + 1} Firma {n} – Rolle/Learned.md", "x\n")
+    school.room.learn_due(7, {"application": SENT, "ticket": school.ticket})
+    school.run(claude)  # its own Learned.md counts too: this is the fifth
+    assert "Mode: rederive." in claude.calls[1]["prompt"]
+
+
+def test_knowledge_over_its_word_limit_is_shortened_once_and_reported(school: School) -> None:
+    vault = school.vault
+
+    def touch(root: Path) -> None:
+        if not (root / KNOWLEDGE_DIR / "Long.md").exists():
+            write(vault, f"{KNOWLEDGE_DIR}/Long.md", "Wort " * 3000 + "\n")
+
+    claude = FakeClaude(touch, ANSWER)
+    [event] = school.run(claude)
+    assert event.endswith("C5 is green") and len(claude.calls) == 2
+    assert "the limit is 2500" in claude.calls[1]["prompt"]
+    report = read(vault, f"{SENT}/Learned.md")
+    assert "above its limit of 2500" in report  # it stayed too long: the owner sees it
+    assert report.count("Lessons.md: zwei Regeln zusammengelegt") == 2  # both answers count

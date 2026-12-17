@@ -4,8 +4,14 @@ When a ticket arrives in Sent, the application is frozen and moved to ``Sent/`` 
 and the contract C5 becomes due. This module fulfils it, in its own worker job, because one
 run takes long: an agent with file tools (Claude Code, working in the vault) compares the
 first draft, every comment of the owner and the sent documents, reads the whole knowledge
-folder and the other applications, and then maintains the knowledge: it rewrites, moves,
-merges and deletes where that makes the knowledge better, instead of appending.
+folder and the other applications, and then maintains the knowledge. The knowledge is
+context for the writer, not a rulebook: a few principles with their reasons, kept within a
+word limit (``max_words``). The agent decides which comment holds beyond its application.
+
+Two modes. Usually it *reworks* the knowledge as it stands. Every ``rederive_every``-th sent
+application (and when the contract asks for it with ``rederive``) it writes the knowledge
+anew from the sources – every comment of the owner and every sent application – so that
+summaries of summaries do not drift away from what he said.
 
 What the agent may change is what its block states under ``access.write``. Everything it
 changed elsewhere is taken back and named in the report; git keeps every earlier state of
@@ -29,7 +35,12 @@ from lifeos.agents.assistant_work import changed_since, git_changes
 from lifeos.agents.claude_code import FILE_TOOLS, ClaudeCode, ClaudeCodeError, SubscriptionLimit
 from lifeos.agents.comments import marker
 from lifeos.core.vault import Vault, write_atomic
-from lifeos.modules.applications.profile import LEARNED_FILE, SENT_DIR, is_assigned_folder
+from lifeos.modules.applications.profile import (
+    KNOWLEDGE_DIR,
+    LEARNED_FILE,
+    SENT_DIR,
+    is_assigned_folder,
+)
 from lifeos.modules.applications.service import Applications
 from lifeos.modules.room.access import knowledge_text, may_write, places_text
 from lifeos.modules.room.contracts import ref
@@ -40,10 +51,13 @@ log = logging.getLogger("lifeos.applications.learning")
 
 BLOCK = "learning"
 AGENT = "application-learning"  # the marker of its comments and commits
-MODEL = "claude-fable-5-2"
-EFFORT = "max"
+MODEL = "claude-opus-5-5"
+EFFORT = "high"
 TIMEOUT_MINUTES = 60
 MAX_TURNS = 200
+MAX_WORDS = 2500  # the whole knowledge folder, in words
+REDERIVE_EVERY = 5  # every n-th sent application the knowledge is written anew
+REWORK, REDERIVE = "rework", "rederive"
 
 Claude = Callable[[int], ClaudeCode]  # a client with this timeout in seconds
 Commit = Callable[[list[str], str], Any]
@@ -51,7 +65,10 @@ Comment = Callable[[str, str], Any]  # (issue id, body)
 
 
 class Lesson(BaseModel):
-    lesson: str = Field(description="what to do or avoid from now on, one or two sentences")
+    lesson: str = Field(
+        description="the principle and why it matters to the owner, one or two sentences; "
+        "for scope `here`: what the comment wanted in this application only"
+    )
     scope: Literal["general", "kind", "here"] = Field(
         description="general: every application; kind: this kind of role or company; "
         "here: only this application (then it changed no knowledge file)"
@@ -85,6 +102,27 @@ class Learned(BaseModel):
         description="what only the owner can decide: contradictions between his comments, "
         "a lesson you are not sure holds beyond this application",
     )
+    delete: list[str] = Field(
+        default_factory=list[str],
+        description="files of the knowledge folder to remove (vault paths), e.g. after you "
+        "merged them into another file; the code removes them, only inside your places",
+    )
+
+
+class Shortened(BaseModel):
+    """The answer to the request to bring the knowledge within its word limit."""
+
+    reworked: list[str] = Field(description="what you shortened, merged or removed, and why")
+    delete: list[str] = Field(default_factory=list[str],
+                              description="files of the knowledge folder to remove")  # fmt: skip
+
+
+def knowledge_words(root: Path, folder: str) -> int:
+    """The words of every markdown file in the knowledge folder."""
+    base = root / folder
+    if not base.is_dir():
+        return 0
+    return sum(len(p.read_text(encoding="utf-8").split()) for p in sorted(base.rglob("*.md")))
 
 
 def _undo(root: Path, rel: str, tracked: bool) -> None:
@@ -116,10 +154,17 @@ def _written(root: Path, uses: list[dict[str, Any]]) -> set[str]:
     return out
 
 
-def learned_markdown(name: str, result: Learned, changed: list[str], refused: list[str]) -> str:
+def learned_markdown(name: str, result: Learned, changed: list[str], refused: list[str],
+                     mode: str = REWORK, words: str = "") -> str:  # fmt: skip
     scopes = {"general": "every application", "kind": "this kind of role",
               "here": "only this application"}  # fmt: skip
-    lines = [f"# Learned from {name}", "", result.summary.strip(), "", "## Lessons", ""]
+    lines = [f"# Learned from {name}", "", result.summary.strip(), ""]
+    if mode == REDERIVE:
+        lines += ["The knowledge was written anew from every sent application and every "
+                  "comment of the owner this time.", ""]  # fmt: skip
+    if words:
+        lines += [words, ""]
+    lines += ["## Lessons", ""]
     for item in result.lessons:
         where = f" → `{item.where}`" if item.where.strip() else ""
         lines += [f"- **{scopes[item.scope]}:** {item.lesson.strip()}{where}",
@@ -155,14 +200,27 @@ class Learning:
             return []
         ticket = due[0].ticket
         try:
-            return [f"#{ticket} learning: {self.learn(ticket)}"]
+            ask = bool(due[0].fields.get(REDERIVE))
+            return [f"#{ticket} learning: {self.learn(ticket, rederive=ask)}"]
         except Exception as exc:  # the contract says what broke; the job goes on
             log.exception("learning from the application of ticket %s failed", ticket)
             fields = dict(due[0].fields)
             self.room.learned(ticket, fields, error=f"{type(exc).__name__}: {exc}")
             return [f"#{ticket} learning failed: {type(exc).__name__}: {exc}"]
 
-    def learn(self, ticket: int) -> str:
+    def mode(self, block: BlockDef, asked: bool) -> str:
+        """Rederive every n-th sent application, or when asked; otherwise rework."""
+        if asked:
+            return REDERIVE
+        every = int(block.setting("rederive_every", REDERIVE_EVERY))
+        if every <= 0:
+            return REWORK
+        sent = self.vault.resolve(SENT_DIR)
+        folders = list(sent.iterdir()) if sent.is_dir() else []
+        done = sum(1 for p in folders if (p / LEARNED_FILE).is_file())
+        return REDERIVE if (done + 1) % every == 0 else REWORK
+
+    def learn(self, ticket: int, rederive: bool = False) -> str:
         entry = self.applications.index().get(str(ticket)) or {}
         folder = str(entry.get("folder") or "")
         fields: dict[str, Any] = {
@@ -190,42 +248,73 @@ class Learning:
             places=places_text(block, folder),
             application=folder,
         )
+        mode = self.mode(block, rederive)
+        limit = int(block.setting("max_words", MAX_WORDS))
         prompt = (f"Learn from the sent application in `{folder}`.\n\nIts files: "
-                  + ", ".join(f"`{f}`" for f in files))  # fmt: skip
+                  + ", ".join(f"`{f}`" for f in files)
+                  + f"\n\nMode: {mode}. The knowledge folder may have at most {limit} words "
+                  f"(now {knowledge_words(root, KNOWLEDGE_DIR)}).")  # fmt: skip
         before = git_changes(root)
         minutes = int(block.setting("timeout_minutes", TIMEOUT_MINUTES))
+        options: dict[str, Any] = {
+            "system": system, "model": str(block.setting("model", MODEL)),
+            "effort": str(block.setting("effort", EFFORT)), "tools": FILE_TOOLS,
+            "max_turns": int(block.setting("max_turns", MAX_TURNS)), "workdir": root,
+        }  # fmt: skip
+        uses: list[dict[str, Any]] = []
+        tokens = 0
         try:
-            call = self.claude(minutes * 60).call(
-                system=system, prompt=prompt, model=str(block.setting("model", MODEL)),
-                effort=str(block.setting("effort", EFFORT)), tools=FILE_TOOLS,
-                schema=Learned.model_json_schema(),
-                max_turns=int(block.setting("max_turns", MAX_TURNS)), workdir=root,
-            )  # fmt: skip
+            schema = Learned.model_json_schema()
+            call = self.claude(minutes * 60).call(prompt=prompt, schema=schema, **options)
+            uses, tokens = list(call.tool_uses), int(call.tokens or 0)
+            result = Learned.model_validate(call.structured)
+            words = knowledge_words(root, KNOWLEDGE_DIR)
+            if words > limit:  # one request to shorten; what is still over goes to the report
+                short = self.claude(minutes * 60).call(
+                    prompt=(f"The knowledge folder `{KNOWLEDGE_DIR}` now has {words} words; the "
+                            f"limit is {limit}. Bring it within the limit: merge, condense, drop "
+                            "what is weakest or said twice. Keep every principle that carries "
+                            "weight."),
+                    schema=Shortened.model_json_schema(), **options,
+                )  # fmt: skip
+                uses += list(short.tool_uses)
+                tokens += int(short.tokens or 0)
+                done = Shortened.model_validate(short.structured)
+                result.reworked += done.reworked
+                result.delete += done.delete
         except SubscriptionLimit as exc:  # not a fault: the next round tries again
             self._discard(root, before, block, folder)
             return f"waiting: {exc}"
         except ClaudeCodeError:
             self._discard(root, before, block, folder)
             raise
+        except ValidationError as exc:  # without a report nobody could follow the changes
+            self._discard(root, before, block, folder)
+            wrote = _written(root, uses)
+            for rel in changed_since(before, git_changes(root)):
+                if rel in wrote:
+                    _undo(root, rel, tracked=self._tracked(root, rel))
+            raise RuntimeError(f"the answer did not match the expected format: {exc}") from exc
+        for rel in result.delete:  # files it merged away; only inside its places
+            path = self.vault.resolve(rel) if rel.strip() else None
+            if path is not None and path.is_file() and may_write(block, rel, folder):
+                path.unlink()
         # Other processes write to the vault while a run lasts (a new application, a review
         # round). Only what the agent itself wrote is judged: its own places, and the files
         # its write tools named.
-        wrote = _written(root, call.tool_uses)
+        wrote = _written(root, uses)
         touched = changed_since(before, git_changes(root))
         changed = [rel for rel in touched if may_write(block, rel, folder)]
         refused = [rel for rel in touched if rel not in changed and rel in wrote]
         for rel in refused:
             _undo(root, rel, tracked=self._tracked(root, rel))
-        try:
-            result = Learned.model_validate(call.structured)
-        except ValidationError as exc:
-            for rel in changed:  # without a report nobody could follow the changes
-                _undo(root, rel, tracked=self._tracked(root, rel))
-            raise RuntimeError(f"the answer did not match the expected format: {exc}") from exc
+        words = knowledge_words(root, KNOWLEDGE_DIR)
+        over = (f"The knowledge folder has {words} words, above its limit of {limit}."
+                if words > limit else "")  # fmt: skip
 
         learned_rel = f"{folder}/{LEARNED_FILE}"
         write_atomic(self.vault.resolve(learned_rel),
-                     learned_markdown(name, result, changed, refused))  # fmt: skip
+                     learned_markdown(name, result, changed, refused, mode, over))  # fmt: skip
         if self.commit:
             message = f"agent({AGENT}): learned from {name}\n\n{result.summary.strip()}\n"
             self.commit([*changed, learned_rel], message)
@@ -234,13 +323,16 @@ class Learning:
             "knowledge": changed,
             "lessons": len(result.lessons),
             "refused": refused or None,
-            "tokens": call.tokens,
+            "tokens": tokens,
+            "mode": mode,
+            "words": words,
         }
         state = self.room.learned(ticket, fields)
         issue_id = str(entry.get("issue_id") or "")
         if self.comment and issue_id:
             try:
-                self.comment(issue_id, self._report(result, changed, refused, learned_rel))
+                self.comment(issue_id, self._report(result, changed, refused, learned_rel,
+                                                    mode, over))  # fmt: skip
             except Exception:  # the learning is done; a missing comment does not undo it
                 log.exception("the learning report for ticket %s could not be posted", ticket)
         return (f"{len(result.lessons)} lesson(s), {len(changed)} knowledge file(s) changed; "
@@ -261,13 +353,23 @@ class Learning:
                 _undo(root, rel, tracked=self._tracked(root, rel))
 
     @staticmethod
-    def _report(result: Learned, changed: list[str], refused: list[str], learned: str) -> str:
+    def _report(result: Learned, changed: list[str], refused: list[str], learned: str,
+                mode: str = REWORK, over: str = "") -> str:  # fmt: skip
         lines = ["🎓 **Learned from this application**", "", result.summary.strip()]
+        if mode == REDERIVE:
+            lines += ["", "This time the knowledge was written anew from every sent application "
+                      "and every comment."]  # fmt: skip
         general = [i for i in result.lessons if i.scope != "here"]
+        here = [i for i in result.lessons if i.scope == "here"]
         if general:
-            lines += ["", "**Lessons for later applications**"]
+            lines += ["", "**Taken over for later applications**"]
             lines += [f"- {i.lesson.strip()}" + (f" (`{i.where}`)" if i.where.strip() else "")
                       for i in general]  # fmt: skip
+        if here:
+            lines += ["", "**Kept for this application only**"]
+            lines += [f"- {i.lesson.strip()}" for i in here]
+        if over:
+            lines += ["", over]
         if changed:
             lines += ["", "**Knowledge files changed:** " + ", ".join(f"`{c}`" for c in changed)]
         for title, items in (("**For the master CV (please confirm)**", result.master_cv),
