@@ -2,23 +2,22 @@
 room: contract
 id: manager
 code: A3
-label: Reviewer's judgement
+label: Fresh read
 process: applications
 sender: manager
 receiver: writer
-summary: The reviewer's decision and its points for the writer.
-trigger: Written when a run starts (who begins), after the review (accepted, or back once), and when the run ends.
+summary: The reviewer's version of the letter and the head of the CV, its judgement, and what happens next.
+trigger: Written when a run starts (who begins), when the fixed checks send the draft back to the writer once, and when the reviewer has read and rewritten it.
 deadline_minutes:
 repair: resume-run
 fix: Press "Resume the run at this agent". The reviewer runs again.
 fields:
   - {key: decision, label: Decision, required: true}
   - {key: round, label: Round, required: true}
-  - {key: scores, label: Assessment per agent, required: false}
-  - {key: points, label: Points for the writer (at most five), required: false}
   - {key: judgement, label: Judgement, required: false, reference: true}
-  - {key: goal, label: "Judgement: defensible, as good as the sent ones, invite", required: false}
-  - {key: rubrics, label: Rubrics used (state), required: false}
+  - {key: goal, label: "Would have invited the first draft, and why", required: false}
+  - {key: cv, label: CV after the fresh read, required: false, reference: true}
+  - {key: letter, label: Cover letter after the fresh read, required: false, reference: true}
   - {key: definitions, label: Agent definitions used (state), required: false}
   - {key: comments, label: Owner's comments and who took them, required: false}
   - {key: open, label: Fixed checks still open, required: false}
@@ -37,37 +36,30 @@ criteria:
     fix: The writer could not close these in two attempts and one revision. Read what is open (field "Fixed checks still open"), say in a comment how to resolve it, and move the ticket to Active.
     repair: restart-circle
 ---
-# A3 · Reviewer's judgement
+# A3 · Fresh read
 
 ## Meaning
 
-What the reviewer decided and what it gave the writer to work on. It is the one contract that
-goes against the direction of the ring: from the middle back to the writer.
+What the reviewer made of the draft: it read posting, CV and cover letter with fresh eyes and
+wrote the cover letter and the head of the CV again, so that the owner is invited. It holds
+its version, its judgement, and what happens next.
 
 ## When it is written
 
 Per run, inside the [[Application circle]]:
 
 - at the start of a run: who begins, and how the owner's comments were routed
-- after the review of the first draft: "accepted" with no point, or "back to Writer once" with
-  the points
-- at the end: "revised once: to the owner", or why the run stopped
-
-## What it holds
-
-- the **points** for the writer, at most five: document, place, problem, change
-- **defensible**: whether the owner can defend every claim in an interview
-- scores per agent against the rubrics in [[A1 Research notes]] and [[A2 Draft]]
-- which state of the rubrics and of the agents' definitions was used
-- the stop limits: revisions done, money spent
+- when the writer's draft still fails a fixed check or left a comment of the owner open:
+  "back to Writer once"
+- after the fresh read: "read with fresh eyes and rewritten: to the owner", or, when its
+  version failed the fixed checks, the writer's draft goes to the owner
+- when the run stops: why
 
 ## Colours
 
-- **Green:** the reviewer decided and the run goes on or ends as planned.
-- **Red:** the run stopped: the budget was reached before the revision, fixed checks still
-  failed after it, or the reviewer broke.
-
-The scores do not make this contract red. They inform the owner.
+- **Green:** the run goes on or ends as planned.
+- **Red:** the run stopped: the budget was reached before the revision, the fixed checks
+  still failed after it, or the reviewer broke.
 
 ## How to repair
 

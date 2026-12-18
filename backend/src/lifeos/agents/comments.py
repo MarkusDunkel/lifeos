@@ -123,6 +123,15 @@ DEFAULT_TEXTS: dict[str, str] = {
     "review_sent_link": "[Open the review]({url})",
     "review_region": "area on page {page}",  # a comment on an area of the PDF
     # the agent's answer per review comment in its report
+    "report_circle_edited": (
+        "**Application circle:** written, then read with fresh eyes and rewritten (cover "
+        "letter, headline, profile) · the reader would have invited the first draft "
+        "{interview}/5"
+    ),
+    "report_circle_kept": (
+        "**Application circle:** written; the version of the fresh read failed the fixed "
+        "checks, so the writer's draft is here · the reader would have invited it {interview}/5"
+    ),
     "report_circle_passed": (
         "**Application circle:** the reviewer had no point to change · would invite "
         "{interview}/5 · as good as the sent ones {quality}/5"

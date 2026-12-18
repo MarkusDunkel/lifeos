@@ -75,8 +75,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     for name in ("cv", "letter"):
         assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",
                                                          "master"}  # fmt: skip
-    assert placeholders(prompts["manager", "main"]) == {"rules", "agent", "knowledge", "master",
-                                                        "rubrics"}  # fmt: skip
+    assert placeholders(prompts["manager", "main"]) == set()  # it reads with fresh eyes
     assert placeholders(prompts["learning", "main"]) == {"knowledge", "places", "application"}
     assert placeholders(prompts["research", "main"]) == {"searches"}
     assert placeholders(prompts["assessment", "research"]) == {"searches"}

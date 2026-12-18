@@ -74,8 +74,27 @@ class Point(BaseModel):
     )
 
 
+class FreshRead(BaseModel):
+    """The reviewer's work since 2026-12-18: it reads the application with fresh eyes, only
+    the posting and the two documents in front of it, and makes it the one it would invite.
+    It rewrites the cover letter and the head of the CV (headline and profile); the rest of
+    the CV stays as the writer chose it from the master CV."""
+
+    invite: int = Field(
+        ge=1, le=5,
+        description="the documents as you got them: would you have invited? 5 certainly, "
+        "4 likely, 3 open, 2 unlikely, 1 no",
+    )  # fmt: skip
+    judgement: str = Field(description="two or three sentences for the owner: what you saw "
+                           "and what you changed")  # fmt: skip
+    headline: str = Field(description="the line under the name on the CV")
+    profile: str = Field(description="the profile text at the top of the CV")
+    letter: Letter
+
+
 class Review(BaseModel):
-    """The reviewer's judgement of a draft: the few changes that matter most."""
+    """The reviewer's judgement of a draft until 2026-12-18: the few changes that matter
+    most. Kept so that runs of that time can still be read."""
 
     defensible: bool = Field(
         description="can the owner defend every claim of both documents in an interview?"

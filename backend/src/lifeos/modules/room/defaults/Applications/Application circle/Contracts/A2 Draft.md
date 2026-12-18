@@ -7,7 +7,7 @@ process: applications
 sender: writer
 receiver: manager
 summary: The writer hands CV and cover letter to the reviewer.
-trigger: Written when the writer finishes a step of a run (the first draft, or the one revision), and again when the reviewer takes the draft over and has judged it.
+trigger: Written when the writer finishes a step of a run (the first draft, or the one revision), and again when the reviewer takes the draft over.
 deadline_minutes:
 repair: resume-run
 fix: Press "Resume the run at this agent". The writer runs again and the run goes on from there.
@@ -21,7 +21,6 @@ fields:
   - {key: entries, label: Entries chosen from the master CV, required: true}
   - {key: master_updates, label: Master CV updates from the owner's comments, required: false}
   - {key: comments, label: Owner's comments taken, required: false}
-  - {key: assessment, label: Reviewer's assessment, required: false}
 criteria:
   - id: field-cv
     text: The CV of this step is stored.
@@ -58,12 +57,6 @@ criteria:
     check: taken
     side: read
     text: The reviewer took the draft over.
-  - id: reviewer-score
-    check: reviewer_score
-    side: read
-    params: {min: 4}
-    text: The reviewer scores the draft at least {min} of 5 against the rubric below.
-    fix: Read the reviewer's points in its contract (A3). The writer revises once by itself. What is still open after that goes to you; comment on the review page and move the ticket to Active.
 ---
 # A2 · Draft: CV and cover letter
 
@@ -79,15 +72,13 @@ Per run and per step, inside the [[Application circle]]:
 
 - when the [[Writer]] finishes the first draft, and again when it finishes the revision
 - when the [[Reviewer]] starts: "taken over by Reviewer"
-- when the reviewer has judged: its score and findings
 - when research runs again, this contract turns grey: the draft built on older notes
 
 ## Colours
 
 - **Grey:** the writer has not run in this run, or its draft is no longer valid.
 - **Green:** both documents are stored and every fixed check passed.
-- **Red:** a fixed check still fails after the writer's own corrections, the writer broke, or
-  the reviewer scored the draft below the minimum.
+- **Red:** a fixed check still fails after the writer's own corrections, or the writer broke.
 
 The fixed checks are code, not opinion. Their thresholds are the `params` in the front matter
 of this file: change them here.
@@ -96,29 +87,3 @@ of this file: change them here.
 
 A technical fault: "Resume the run at this agent". A quality fault after the revision goes to
 the owner: comment on the review page or the ticket and move the ticket to Active.
-
-## Rubric
-
-The reviewer scores the draft against these points, from 1 to 5. Change them freely; the
-reviewer's contract shows which state of this file it used.
-
-Read both documents next to the posting. The owner's standard is the quality bar in the
-knowledge folder of the applications; the points below are its short form. 4 means: the owner
-would send it as it is.
-
-- After the first paragraph it is clear why this person fits this role at this company.
-- The letter argues, it does not list: the two or three things the posting stresses most,
-  each with the owner's strongest evidence, concrete. The strongest evidence for the core
-  requirement comes early.
-- What it says about the company is what the knowledge folder allows, and no praise.
-- The letter reads as written in one go: no sentence that was patched in, none that repeats
-  the wording of a comment.
-- It does not retell the CV, and both documents name the same thing with the same words.
-- Nothing points at a weakness the story does not need.
-- Every sentence reads easily on the first pass; the tone is factual and formal, not stiff.
-  No phrase that could stand in any letter.
-- The CV answers the posting at a glance: headline and profile carry the thread.
-- Every claim is in the master CV or in a comment of the owner.
-- It does not repeat a mistake the lessons name.
-
-Words, pages and how full the second CV page is are checked by the code.

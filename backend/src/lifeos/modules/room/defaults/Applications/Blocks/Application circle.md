@@ -6,7 +6,7 @@ kind: process
 process: applications
 order: 4
 layout: ring
-summary: Research, a writer and a reviewer make the CV and the cover letter.
+summary: Research and a writer make the CV and the cover letter; a reviewer reads them with fresh eyes and rewrites the letter and the head of the CV.
 agent: application-writer
 revisions: 1
 budget_eur: 5.0
@@ -33,12 +33,15 @@ Three agents make one application. They are the inside of this block: click it t
 2. [[Writer]] writes the CV, then the cover letter, from the notes, the master CV and the
    knowledge folder of the applications. It may look into every other application. It
    corrects what the fixed checks find.
-3. [[Reviewer]] reads the draft twice, with the owner's standard and as the person who hires.
-   It names at most five problems, never the wording.
+3. [[Reviewer]] reads the result with fresh eyes, as a stranger: only the posting, the CV,
+   the cover letter and the owner's comments on this application, no knowledge, no rules.
+   It writes the cover letter and the head of the CV (headline, profile) again, so that the
+   owner is invited.
 
-The writer revises once (`revisions`): it writes the document again as a whole. Then the
-application goes to the owner. Without a point it goes to him at once. There is no second
-review: the owner decides.
+A draft that still fails a fixed check, or left a comment of the owner open, goes back to the
+writer once (`revisions`) before the reviewer reads it. The reviewer's version passes the
+same fixed checks, or the writer's goes to the owner. There is no second round: the owner
+decides.
 
 ## Where it works in the vault
 
@@ -48,12 +51,12 @@ reads and changes; each agent's block says it for that agent. The control room s
 The agents get no rules from anywhere else: to change how applications are written, change
 the knowledge folder. After an application was sent, [[Learning]] reworks it.
 
-It is drawn as a ring because the work can come back: after the review the writer, or research
-and the writer, run again.
+It is drawn as a ring because the work can come back: when the fixed checks fail, the writer
+runs again.
 
 ## Limits
 
-- `revisions`: how often the writer revises after a review.
+- `revisions`: how often the writer revises when the fixed checks fail.
 - `budget_eur`: what one run may cost at list price. The budget is checked before a revision
   starts, so a run can end a little above it.
 

@@ -75,17 +75,16 @@ def test_a_reported_fault_without_a_criterion_is_not_lost() -> None:
     assert outcome(named, "C4", fulfilled=False)["unknown-check"]["detail"] == "it failed"
 
 
-def test_the_reviewers_score_is_the_receivers_side() -> None:
-    judged = {"score": 2, "passed": False, "findings": ["only the industry"]}
-    fields = {"notes": {"path": "n.md", "rev": "1"}, "sources": 2, "assessment": judged}
+def test_a_judgement_on_the_receivers_side_is_not_lost() -> None:
+    # since 2026-12-18 the reviewer scores nobody; a red read side still shows why
+    fields = {"notes": {"path": "n.md", "rev": "1"}, "sources": 2}
     read = Check(RED, "Reviewer: only the industry")
     state = State("research", 7, written=Check(GREEN), read=read, fields=fields)
     found = outcome(state, "research", fulfilled=True)
-    assert state.status == RED and state.fault == "quality"
-    score = found["reviewer-score"]
-    assert (score["status"], score["side"], score["value"]) == (FAILED, "read", "score 2 of 5")
-    assert score["detail"] == "only the industry" and found["sources"]["value"] == "2"
-    assert "reported-read" not in found  # the criterion names it
+    assert state.status == RED and "reviewer-score" not in found
+    assert found["reported-read"]["status"] == FAILED
+    assert found["reported-read"]["detail"] == "Reviewer: only the industry"
+    assert found["sources"]["value"] == "2"
 
 
 def test_a_version_from_before_criteria_were_stored(vault_root: Path) -> None:
