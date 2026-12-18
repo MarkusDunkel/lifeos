@@ -4,7 +4,7 @@ When an application is sent, ``sent.yaml`` in its folder records the facts (comp
 position, contact, date) and the documents: the frozen letter and CV, the version of the
 project sheet and the certificates of that day. The PDFs live in the file store, never in
 the vault. The download puts them into a ZIP with one folder, split into files by one of
-three modes (see ``MODES``). The mode belongs to the application (``download:`` in
+the modes (see ``MODES``). The mode belongs to the application (``download:`` in
 ``sent.yaml``): it is the form the company's portal asks for.
 """
 
@@ -40,6 +40,9 @@ DEFAULT_MODE = "bundle"
 MODES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     # the application in one PDF, the certificates in a second one
     "bundle": [("application", ("letter", "cv", "sheet")), ("certificates", ("certificates",))],
+    # like bundle, but the CV as a PDF of its own
+    "bundle_cv": [("application", ("letter", "sheet")), ("cv", ("cv",)),
+                  ("certificates", ("certificates",))],
     # everything in one PDF
     "single": [("application", ("letter", "cv", "sheet", "certificates"))],
     # every document as its own PDF

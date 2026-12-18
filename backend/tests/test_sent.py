@@ -270,6 +270,11 @@ def test_download_modes(apps: Applications, vault: Vault, files: FileStore) -> N
         f"{folder}/Erika Muster – Application.pdf": 4,  # letter 1 + CV 2 + sheet 1
         f"{folder}/Erika Muster – Certificates.pdf": 3,
     }
+    assert names_and_pages(service.download(SENT_APP, "bundle_cv")[1]) == {
+        f"{folder}/Erika Muster – Application.pdf": 2,  # letter 1 + sheet 1
+        f"{folder}/Erika Muster – CV.pdf": 2,
+        f"{folder}/Erika Muster – Certificates.pdf": 3,
+    }
     assert names_and_pages(service.download(SENT_APP, "single")[1]) == {
         f"{folder}/Erika Muster – Application.pdf": 7
     }
@@ -342,7 +347,8 @@ def test_migration_moves_pdfs_out_of_the_vault(
 def test_api(client: TestClient, vault: Vault, settings) -> None:
     assert client.get("/api/sheets").json()[0]["slug"] == "ai"
     assert client.get("/api/sent").json() == {
-        "items": [], "certificates": {"present": False}, "modes": ["bundle", "single", "separate"],
+        "items": [], "certificates": {"present": False},
+        "modes": ["bundle", "bundle_cv", "single", "separate"],
     }  # fmt: skip
     bad = client.put("/api/sent/certificates", content=b"hello")
     assert bad.status_code == 422

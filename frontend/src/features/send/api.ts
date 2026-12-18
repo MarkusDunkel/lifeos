@@ -2,9 +2,10 @@ import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError, qs } from "../../lib/api";
 
 /** How the download splits the documents into PDF files. */
-export type Mode = "bundle" | "single" | "separate";
+export type Mode = "bundle" | "bundle_cv" | "single" | "separate";
 export const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "bundle", label: "Application + certificates", hint: "Cover letter, CV and project sheet in one PDF; the certificates in a second one" },
+  { id: "bundle_cv", label: "Application + CV + certificates", hint: "Cover letter and project sheet in one PDF; the CV and the certificates as a PDF each" },
   { id: "single", label: "One PDF", hint: "Everything in a single PDF, the certificates at the end" },
   { id: "separate", label: "Separate PDFs", hint: "Cover letter, CV, project sheet and certificates as one PDF each" },
 ];
@@ -13,6 +14,7 @@ export type Part = "letter" | "cv" | "sheet" | "certificates";
 const PART_LABEL: Record<Part, string> = { letter: "cover letter", cv: "CV", sheet: "project sheet", certificates: "certificates" };
 const FILES: Record<Mode, Part[][]> = {
   bundle: [["letter", "cv", "sheet"], ["certificates"]],
+  bundle_cv: [["letter", "sheet"], ["cv"], ["certificates"]],
   single: [["letter", "cv", "sheet", "certificates"]],
   separate: [["letter"], ["cv"], ["sheet"], ["certificates"]],
 };

@@ -16,6 +16,7 @@ describe("contents", () => {
   it("lists the PDF files of each mode", () => {
     const all = ["letter", "cv", "sheet", "certificates"] as const;
     expect(contents("bundle", [...all])).toEqual(["cover letter + CV + project sheet", "certificates"]);
+    expect(contents("bundle_cv", [...all])).toEqual(["cover letter + project sheet", "CV", "certificates"]);
     expect(contents("single", [...all])).toEqual(["cover letter + CV + project sheet + certificates"]);
     expect(contents("separate", [...all])).toHaveLength(4);
   });
