@@ -109,8 +109,8 @@ def marks(llm: Script, kind: str) -> list[str]:
 
 
 def both() -> Script:
-    """Each pair's editor writes a letter of its own."""
-    return Script(FreshRead=[fresh(word="Eins"), fresh(word="Zwei")])
+    """Each pair's writer revises into a letter of its own."""
+    return Script(Revision=[fresh(word="Eins"), fresh(word="Zwei")])
 
 
 # -- pairs ------------------------------------------------------------------------------------
@@ -163,7 +163,7 @@ def test_two_pairs_write_two_candidates_and_nothing_tells_them_apart(world: Worl
     assert llm.kinds == TWO  # research once, then each pair's writer and its editor
     assert marks(llm, "CvPart") == ["PAIR-1", "PAIR-2"]
     assert marks(llm, "WriterLetter") == ["PAIR-1", "PAIR-2"]
-    assert marks(llm, "FreshRead") == ["PAIR-1", "PAIR-2"]
+    assert marks(llm, "ReviewNotes") == ["PAIR-1", "PAIR-2"]
     # each writer reads what is shared and what is its pair's, never the other pair's
     first, second = (c[1] for c in llm.calls if c[0] == "WriterLetter")
     assert "Write concretely." in first and "Write concretely." in second
@@ -257,7 +257,7 @@ def test_an_application_begun_before_is_finished_as_one(
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
     llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])])
     world.run(llm)
-    assert llm.kinds == ["Brief", "CvPart", "WriterLetter", "FreshRead"]
+    assert llm.kinds == ["Brief", "CvPart", "WriterLetter", "ReviewNotes", "Revision"]
     assert marks(llm, "WriterLetter") == ["PAIR-1"]  # the first pair is the state of before
     assert not vault.resolve(f"{FOLDER}/{CHOICE_FILE}").exists()
 
@@ -265,7 +265,7 @@ def test_an_application_begun_before_is_finished_as_one(
 def test_a_candidate_that_cannot_be_shown_leaves_the_other_alone(world: World) -> None:
     broken = cv()
     broken.cv.positions[0].id = "gone"  # not in the master CV: the CV cannot be rendered
-    llm = Script(CvPart=[cv(), broken], FreshRead=[fresh(word="Eins")])
+    llm = Script(CvPart=[cv(), broken], Revision=[fresh(word="Eins")])
     world.run(llm)
     assert marks(llm, "CvPart")[:2] == ["PAIR-1", "PAIR-2"]
     vault = world.vault  # noqa: F811
@@ -353,9 +353,9 @@ def test_after_the_choice_only_the_winning_pair_revises(world: World) -> None:
     world.again()
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
     llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])],
-                 FreshRead=[fresh(word="Neu")])  # fmt: skip
+                 Revision=[fresh(word="Neu")])  # fmt: skip
     world.run(llm)
-    assert llm.kinds == ["Brief", "CvPart", "WriterLetter", "FreshRead"]
+    assert llm.kinds == ["Brief", "CvPart", "WriterLetter", "ReviewNotes", "Revision"]
     assert marks(llm, "WriterLetter") == ["PAIR-2"]
     given = llm.prompts("WriterLetter")[0]
     assert "<previous_draft>" in given and "Zwei Zwei" in given  # what he chose, as it lies
@@ -375,7 +375,7 @@ def test_before_the_choice_both_pairs_revise_their_own_draft(
     world.again()
     brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
     llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])],
-                 FreshRead=[fresh(word="Drei"), fresh(word="Vier")])  # fmt: skip
+                 Revision=[fresh(word="Drei"), fresh(word="Vier")])  # fmt: skip
     world.run(llm)
     assert llm.kinds == ["Brief", *ONE_PASS[1:], *ONE_PASS[1:]]
     assert marks(llm, "WriterLetter") == ["PAIR-1", "PAIR-2"]
@@ -409,14 +409,14 @@ def test_each_pair_decides_whether_the_project_sheet_goes_out(world: World) -> N
     sheet(vault, "agents", "Agents as teammates")
     with_sheet = letter().model_copy(update={"project_sheet": "agents"})
     without = letter().model_copy(update={"project_sheet": "none"})
-    llm = Script(WriterLetter=[with_sheet, without], FreshRead=[fresh(word="Eins"),
+    llm = Script(WriterLetter=[with_sheet, without], Revision=[fresh(word="Eins"),
                                                                 fresh(word="Zwei")])  # fmt: skip
     world.run(llm)
     asked = llm.prompts("WriterLetter")[0]
     assert '<sheet slug="agents" title="Agents as teammates">' in asked
     assert "set `project_sheet` to its slug" in asked
-    one, two = llm.prompts("FreshRead")
-    assert "<project_sheet>\n# Agents as teammates" in one  # the editor reads what goes out
+    one, two = llm.prompts("ReviewNotes")
+    assert "<project_sheet>\n# Agents as teammates" in one  # the reviewer reads what goes out
     assert "<project_sheet>" not in two and "No project sheet goes out" in two
     named = read_choice(vault, FOLDER)["candidates"]
     assert (named["1"]["sheet"], named["2"]["sheet"]) == ("agents", "none")
@@ -430,12 +430,12 @@ def test_each_pair_decides_whether_the_project_sheet_goes_out(world: World) -> N
     assert "project_sheet: agents" in text(vault, f"{FOLDER}/Application.md")
 
 
-def test_the_editor_can_send_it_without_the_sheet(vault: Vault, tmp_path: Path) -> None:  # noqa: F811
+def test_after_the_review_the_writer_can_drop_the_sheet(vault: Vault, tmp_path: Path) -> None:  # noqa: F811
     sheet(vault, "agents", "Agents as teammates")
     world = World(vault, tmp_path)  # noqa: F811
     with_sheet = letter().model_copy(update={"project_sheet": "agents"})
-    dropped = fresh().model_copy(update={"project_sheet": False})
-    world.run(Script(WriterLetter=[with_sheet], FreshRead=[dropped]))
+    dropped = fresh(sheet="none")
+    world.run(Script(WriterLetter=[with_sheet], Revision=[dropped]))
     assert "project_sheet: none" in text(vault, f"{FOLDER}/Application.md")
 
 
@@ -528,3 +528,12 @@ def test_an_application_without_candidates_has_nothing_to_compare(
     assert candidates_of(state) == [] and state["compare"] is False and state["chosen"] is None
     with pytest.raises(CandidateError, match="not an application folder"):
         Candidates(vault).state("ready/knowledge/Career")
+
+
+def test_each_candidate_keeps_the_review_and_the_writers_answers(world: World) -> None:
+    world.run(both())
+    for key in ("1", "2"):
+        review = text(world.vault, candidate_rel(FOLDER, key, "review.md"))
+        assert "Would invite the draft: 3 of 5" in review
+        assert "1. Einstieg konkreter Why: der Leser stolpert" in review
+        assert "→ taken: stimmt, der Einstieg war allgemein" in review

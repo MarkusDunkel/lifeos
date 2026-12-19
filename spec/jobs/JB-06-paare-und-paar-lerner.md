@@ -10,13 +10,17 @@ welche besser ist; die schwächere wird schrittweise verbessert, die bessere ble
 stehen.
 
 ## Verhalten
-- Ein Paar ist ein Schreiber und ein Editor mit je eigenem Kontext: eigener Prompt, eigenes Modell, eigene
+- Ein Paar ist ein Schreiber und ein Reviewer mit je eigenem Kontext: eigener Prompt, eigenes Modell, eigene
   Grundsätze. Die vier Kontexte werden nie über Kreuz gemischt.
 - Gemeinsam sind: das Wissen über den Betreiber, der Master-Lebenslauf, die Projektblätter.
 - Die Paare liegen im Vault (`Career/Applications/Pairs/<Name>/`), mit Versionsnummer und Änderungsprotokoll.
-- Beide Editoren beginnen ohne Kontext: Sie sehen nur Inserat, Lebenslauf und Anschreiben.
+- Seit 2026-12-19 (v4) schreibt der Reviewer nichts um: Er gibt Punkte, und derselbe Schreiber wägt sie im
+  selben Gespräch ab, in dem er geschrieben hat, übernimmt oder verwirft jeden mit einem Satz Begründung und
+  hat das letzte Wort. Die Punkte und Antworten stehen je Kandidat in `review.md`.
+- Die Paare unterscheiden sich darin, was ihr Reviewer weiß: der eine liest als Fremder, der andere kennt
+  das Wissen über den Betreiber.
 - Das Modell gehört zum Paar.
-- Der Kreis (JB-03) recherchiert einmal und lässt dann Schreiber und Editor je Paar laufen. Scheitert ein
+- Der Kreis (JB-03) recherchiert einmal und lässt dann Schreiber und Reviewer je Paar laufen. Scheitert ein
   Kandidat an den festen Prüfungen auch nach der einen Überarbeitung, wird nur der andere gezeigt.
 - Maßstab ist die Wahl des Betreibers zwischen den Endfassungen (FN-02.03). Die Note für den Entwurf des
   Schreibers ist kein Vergleich. Woran eine verlorene Wahl liegt, findet der Lerner selbst heraus.

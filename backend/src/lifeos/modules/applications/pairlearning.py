@@ -4,9 +4,9 @@ Every application is written by two pairs, and the owner chooses one candidate
 (:mod:`lifeos.modules.applications.candidates`). His choices are the measure. This module
 counts them for the versions the pairs have now, and when one pair clearly loses, an agent
 with file tools (Claude Code, working in the vault) reads the votes, the candidates and the
-pair's own files, and makes **one** change to that pair: to its writer, its editor or its
-knowledge. The pair gets a new version number and starts at zero again; the other pair is
-never touched, so there is always a known state to compare with.
+pair's own files, and makes **one** change to that pair: to its writer, its reviewer
+(``Editor.md``) or its knowledge. The pair gets a new version number and starts at zero
+again; the other pair is never touched, so there is always a known state to compare with.
 
 When it runs (the limits are settings of the block ``pair-learning``):
 
@@ -76,8 +76,8 @@ class Change(BaseModel):
         "edits explains why this pair loses"
     )
     stage: Literal["writer", "editor", "knowledge", "none"] = Field(
-        description="where you made the one change; `none` when the votes do not carry a "
-        "change yet (then you changed no file)"
+        description="where you made the one change (`editor` is the reviewer, `Editor.md`); "
+        "`none` when the votes do not carry a change yet (then you changed no file)"
     )
     change: str = Field(description="the change in one sentence; empty for `none`")
     reason: str = Field(description="why this change, in one sentence, with the evidence")
@@ -149,7 +149,7 @@ def _vote_lines(vault: Vault, vote: dict[str, Any]) -> list[str]:
         note = f' "{mark.get("note")}"' if mark.get("note") else ""
         marked = f"writer's draft marked {mark.get('score')}/5{note}" if mark else "no mark"
         kept = entry.get("kept")
-        share = f"; the editor kept {round(float(kept) * 100)} % of the letter" \
+        share = f"; the revision kept {round(float(kept) * 100)} % of the draft letter" \
             if isinstance(kept, int | float) else ""  # fmt: skip
         sheet = f"; project sheet: {entry.get('sheet')}" if entry.get("sheet") else ""
         won = f" – CHOSEN, {margin} better.{reason}" if key == chosen else ""
@@ -256,8 +256,9 @@ class PairLearning:
             f"Pair {other.key} (`{other.folder}/`, \"{other.label}\") is not changed.",
             "",
             "The choices between these two versions, oldest first. Every folder holds "
-            "`choice.yaml`, the posting, and per candidate the writer's draft and the "
-            "editor's version as text (`candidates/<n>/draft-letter.md`, `final-letter.md`, "
+            "`choice.yaml`, the posting, and per candidate the writer's draft, the "
+            "reviewer's points with the writer's answers and the final version as text "
+            "(`candidates/<n>/draft-letter.md`, `review.md`, `final-letter.md`, "
             "`draft-cv.md`, `final-cv.md`):",
             "",
             *(line for vote in stand["votes"] for line in _vote_lines(self.vault, vote)),

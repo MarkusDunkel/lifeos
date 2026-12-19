@@ -128,10 +128,29 @@ def store(vault: Vault, folder: str, key: str, stage: str, draft: Draft, master:
     return paths
 
 
+REVIEW_FILE = "review.md"  # per candidate: the reviewer's points and the writer's answers
+
+
+def store_review(vault: Vault, folder: str, key: str, invite: Any, judgement: str,
+                 points: list[dict[str, Any]], answers: list[dict[str, Any]]) -> str:  # fmt: skip
+    """Keep what the reviewer said about a candidate's draft and how its writer answered."""
+    said = {int(a["point"]): a for a in answers if "point" in a}
+    lines = ["# Review", "", f"Would invite the draft: {invite or '–'} of 5", "", judgement]
+    if points:
+        lines += ["", "## Points and answers", ""]
+    for i, p in enumerate(points, 1):
+        lines.append(f"{i}. {p.get('point', '')} Why: {p.get('why', '')}")
+        a = said.get(i)
+        if a:
+            lines.append(f"   → {'taken' if a.get('taken') else 'declined'}: {a.get('why', '')}")
+    rel = candidate_rel(folder, key, REVIEW_FILE)
+    write_atomic(vault.resolve(rel), "\n".join(lines).rstrip() + "\n")
+    return rel
+
+
 def kept_share(draft: Letter, final: Letter) -> float:
-    """How much of the writer's letter is still in the editor's: the share of its words,
-    in order. The step from draft to final version; a pair whose editor rewrites nearly
-    everything, or nearly nothing, does not fit together."""
+    """How much of the writer's draft letter is still in the final one: the share of its
+    words, in order. The step the review caused, from draft to final version."""
     before = " ".join(draft.paragraphs).split()
     after = " ".join(final.paragraphs).split()
     if not before:

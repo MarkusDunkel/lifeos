@@ -79,26 +79,46 @@ class Point(BaseModel):
     )
 
 
-class FreshRead(BaseModel):
-    """The reviewer's work since 2026-12-18: it reads the application with fresh eyes, only
-    the posting and the two documents in front of it, and makes it the one it would invite.
-    It rewrites the cover letter and the head of the CV (headline and profile); the rest of
-    the CV stays as the writer chose it from the master CV."""
+class ReviewPoint(BaseModel):
+    point: str = Field(description="what stands in the way of the invitation, and where")
+    why: str = Field(description="why it matters to the person who hires, in a sentence")
+
+
+class ReviewNotes(BaseModel):
+    """The reviewer's work since 2026-12-19: it reads the application and gives the writer
+    points. It changes nothing itself; the writer decides what to take, with its reasons."""
 
     invite: int = Field(
         ge=1, le=5,
-        description="the documents as you got them: would you have invited? 5 certainly, "
+        description="the documents as you got them: would you invite? 5 certainly, "
         "4 likely, 3 open, 2 unlikely, 1 no",
     )  # fmt: skip
-    judgement: str = Field(description="two or three sentences for the owner: what you saw "
-                           "and what you changed")  # fmt: skip
-    headline: str = Field(description="the line under the name on the CV")
-    profile: str = Field(description="the profile text at the top of the CV")
+    judgement: str = Field(description="two or three sentences for the owner: what you saw")
+    points: list[ReviewPoint] = Field(
+        default_factory=list[ReviewPoint],
+        description="what would make the invitation more likely, the most important first; "
+        "empty when you would change nothing",
+    )
+
+
+class Answer(BaseModel):
+    point: int = Field(description="the number of the reviewer's point")
+    taken: bool = Field(description="true if you worked it in")
+    why: str = Field(description="one sentence: why you took it, or why not")
+
+
+class Revision(BaseModel):
+    """The writer's answer to the review, in the same conversation as its letter: what it
+    took and why, and the final cover letter and head of the CV."""
+
+    answers: list[Answer] = Field(description="one per point of the reviewer")
+    headline: str = Field(description="the line under the name on the CV, as it goes out")
+    profile: str = Field(description="the profile text at the top of the CV, as it goes out")
     letter: Letter
-    project_sheet: bool = Field(
-        default=True,
-        description="only when <project_sheet> is given: false if it should not go out with "
-        "this application",
+    project_sheet: str = Field(
+        default="",
+        description='the slug of the project sheet that goes out, "none", or empty to keep '
+        "your earlier choice",
     )
 
 

@@ -105,11 +105,15 @@ class ClaudeCode:
         max_turns: int | None = None,
         workdir: Path | None = None,
         unrestricted: bool = False,
+        session: str | None = None,
+        resume: bool = False,
     ) -> CallResult:
         """One call. ``workdir`` is where file tools work (default: an empty directory);
         Claude Code does not edit files outside its working directory without a prompt,
         which a non-interactive call never answers. ``unrestricted`` skips all permission
-        prompts (``bypassPermissions``): every given tool may do anything the process may."""
+        prompts (``bypassPermissions``): every given tool may do anything the process may.
+        ``session``: the call is kept as this conversation (a UUID); with ``resume`` it goes on
+        where the last call of that conversation ended, with everything said before."""
         with tempfile.TemporaryDirectory(
             prefix="lifeos-claude-", ignore_cleanup_errors=True
         ) as tmp:
@@ -123,7 +127,10 @@ class ClaudeCode:
                 "-p",
                 "--output-format", "stream-json",
                 "--verbose",
-                "--no-session-persistence",
+                *(
+                    ["--resume" if resume else "--session-id", session]
+                    if session else ["--no-session-persistence"]
+                ),
                 "--setting-sources", "",
                 "--strict-mcp-config",
                 "--model", model,

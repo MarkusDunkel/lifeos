@@ -10,10 +10,11 @@ import base64
 import logging
 import shlex
 import tempfile
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
@@ -67,6 +68,16 @@ class Usage:
         )
 
 
+@dataclass
+class Conversation:
+    """A conversation that goes on: the next ``parse`` with it continues where the last one
+    ended, and the model keeps what it said and thought before. Lives as long as the run."""
+
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    messages: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])  # Messages API
+    turns: int = 0  # calls made in it
+
+
 class Llm(Protocol):
     def research(
         self, system: str, prompt: str, max_searches: int, effort: str
@@ -79,6 +90,8 @@ class Llm(Protocol):
         effort: str,
         images: list[bytes] | None = None,  # pictures the model looks at (PNG, JPEG, WebP, GIF)
         documents: list[bytes] | None = None,  # PDFs the model reads, e.g. a scanned handout
+        *,
+        conversation: Conversation | None = None,  # go on in this conversation
     ) -> tuple[Any, Usage]: ...
 
 
@@ -170,6 +183,8 @@ class AnthropicLlm:
         effort: str,
         images: list[bytes] | None = None,
         documents: list[bytes] | None = None,
+        *,
+        conversation: Conversation | None = None,
     ) -> tuple[Any, Usage]:
         content: Any = prompt
         if images or documents:
@@ -182,12 +197,14 @@ class AnthropicLlm:
                                              "data": base64.b64encode(image).decode("ascii")}}
                 for image in images or []
             ] + [{"type": "text", "text": prompt}]  # fmt: skip
+        earlier = conversation.messages if conversation is not None else []
+        messages: list[dict[str, Any]] = [*earlier, {"role": "user", "content": content}]
         # streamed: long structured answers exceed the SDK's non-streaming time limit
         with self.client.beta.messages.stream(
             model=self.model,
             max_tokens=64000,
             system=self._system(system),
-            messages=[{"role": "user", "content": content}],
+            messages=cast(Any, messages),
             output_format=schema,
             output_config={"effort": effort},
             betas=self.BETAS,
@@ -200,6 +217,9 @@ class AnthropicLlm:
             raise RuntimeError("the answer was cut off (max_tokens)")
         if response.parsed_output is None:
             raise RuntimeError("the answer did not match the expected format")
+        if conversation is not None:  # the answer as given, thinking included, goes on with it
+            conversation.messages = [*messages, {"role": "assistant", "content": response.content}]
+            conversation.turns += 1
         return response.parsed_output, _booked(self.model, response.usage)
 
 
@@ -259,9 +279,11 @@ class ClaudeCodeLlm:
         tools: Sequence[str] = (),
         workdir: Path | None = None,
         max_turns: int | None = None,
+        conversation: Conversation | None = None,
     ) -> tuple[Any, Usage]:
         """``tools`` with ``workdir``: the call may use these (read-only) file tools there
-        before it answers. Not together with images, which need the working directory."""
+        before it answers. Not together with images, which need the working directory.
+        ``conversation``: Claude Code keeps the session and the next call resumes it."""
         with tempfile.TemporaryDirectory(prefix="lifeos-images-") as tmp:
             extra: dict[str, Any] = {}
             if tools and workdir is not None and not (images or documents):
@@ -289,15 +311,17 @@ class ClaudeCodeLlm:
                 )
                 extra = {"tools": ("Read",), "workdir": Path(tmp),
                          "max_turns": len(names) + 4}  # fmt: skip
-            return self._parse(system, prompt, schema, effort, extra)
+            return self._parse(system, prompt, schema, effort, extra, conversation)
 
     def _parse(
         self, system: str, prompt: str, schema: type[BaseModel], effort: str,
-        extra: dict[str, Any],
+        extra: dict[str, Any], conversation: Conversation | None = None,
     ) -> tuple[Any, Usage]:  # fmt: skip
         total = Usage()
         ask = prompt
         for attempt in range(self.RETRIES + 1):
+            if conversation is not None:
+                extra = extra | {"session": conversation.id, "resume": conversation.turns > 0}
             result = self._call(
                 system=system,
                 prompt=ask,
@@ -305,6 +329,8 @@ class ClaudeCodeLlm:
                 schema=schema.model_json_schema(),
                 **extra,
             )
+            if conversation is not None:  # the session exists now, whatever the answer was
+                conversation.turns += 1
             total += self._usage(result)
             try:
                 if result.structured is None:

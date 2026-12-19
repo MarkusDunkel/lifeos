@@ -9,8 +9,9 @@ Der heutige Writer wird in einzelne Agenten mit eigenen Contracts aufgeteilt, da
 prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet, nicht nur neu dargestellt.
 
 ## Verhalten
-- Seit 2026-12-19 schreibt der Kreis jede Bewerbung zweimal, mit zwei Paaren aus Schreiber und Editor
-  (JB-06): eine Recherche, dann je Paar Schreiber und Editor. Der Betreiber wählt blind zwischen den zwei
+- Seit 2026-12-19 schreibt der Kreis jede Bewerbung zweimal, mit zwei Paaren aus Schreiber und Reviewer
+  (JB-06): eine Recherche, dann je Paar Schreiber und Reviewer; der Reviewer gibt Punkte, die der Schreiber
+  im selben Gespräch abwägt. Der Betreiber wählt blind zwischen den zwei
   Kandidaten (FN-02.03). Ohne zwei gültige Paare gilt das Folgende unverändert für eine Bewerbung.
 - Seit r45 liest der Kreis Prompts, Modelle, Aufwand und Grenzen seiner Agenten aus ihren
   Baustein-Dateien im Vault und Revisionen und Budget aus dem Baustein „Application circle“; Wortgrenzen,

@@ -1,7 +1,9 @@
 """Pairs: two complete contexts that write every application side by side.
 
-A pair is a writer and an editor that belong together: what the writer reads and is asked to
-do, and what the editor is asked to make of its draft. The two stages of a pair are tuned to
+A pair is a writer and a reviewer that belong together: what the writer reads and is asked
+to do, and what the reviewer (``Editor.md``, the name kept from when it rewrote the draft)
+looks for in the draft. The reviewer gives points; the same writer weighs them in its own
+conversation and has the last word. The two stages of a pair are tuned to
 each other and are never mixed with the stages of another pair. Every application is written
 by two pairs; the owner sees two candidates, blind, and chooses one
 (:mod:`lifeos.modules.applications.candidates`). A pair that loses more often is changed by

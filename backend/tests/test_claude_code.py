@@ -17,6 +17,7 @@ from lifeos.agents.claude_code import (
     SubscriptionLimit,
     clean_env,
 )
+from lifeos.agents.llm import Conversation
 from lifeos.agents.team import AgentBlocked
 from lifeos.modules.applications.writer import ClaudeCodeLlm
 
@@ -163,6 +164,19 @@ def test_llm_parse_retries_an_invalid_answer(fake):
     assert usage.usd == 0 and usage.tokens == 200 and usage.list_usd == 1.0
     calls = fake.calls()
     assert len(calls) == 2 and "did not match the required format" in calls[1]["prompt"]
+
+
+def test_a_conversation_goes_on_in_the_same_session(fake):
+    llm = ClaudeCodeLlm("m", fake("structured", FAKE_ANSWERS='[{"value": 1}, {"value": 2}]'))
+    talk = Conversation()
+    llm.parse("s", "first", Answer, "high", conversation=talk)
+    llm.parse("s", "points", Answer, "high", conversation=talk)
+    first, second = (c["args"] for c in fake.calls())
+    assert first[first.index("--session-id") + 1] == talk.id and "--resume" not in first
+    assert second[second.index("--resume") + 1] == talk.id and "--session-id" not in second
+    assert "--no-session-persistence" not in first + second and talk.turns == 2
+    llm.parse("s", "alone", Answer, "high")
+    assert "--no-session-persistence" in fake.calls()[2]["args"]  # one call, nothing kept
 
 
 def test_llm_parse_gives_up(fake):

@@ -437,12 +437,19 @@ draft, comments and sent text and reworks `Knowledge/`. Changes outside its `acc
 are taken back; the run ends with one commit, `Learned.md` in the application's folder and a
 comment on the ticket. A green C5 closes the application.
 
-**Two pairs, two candidates.** A pair is a writer and an editor that belong together
+**Two pairs, two candidates.** A pair is a writer and a reviewer that belong together
 (`Career/Applications/Pairs/<name>/`: `Pair.md` with `pair`, `version` and the change log,
-`Writer.md`, `Editor.md`, the pair's own knowledge; `modules/applications/pairs.py`). The
+`Writer.md`, `Editor.md` (the reviewer), the pair's own knowledge;
+`modules/applications/pairs.py`). The
 stages of a pair are never mixed with those of another. When the vault holds two valid
-pairs, the circle runs the research once and then writer and editor once per pair
-(`circle.py`: the plan in the run's state, one candidate after the other, resumable). Which
+pairs, the circle runs the research once and then writer and reviewer once per pair
+(`circle.py`: the plan in the run's state, one candidate after the other, resumable). The
+reviewer gives points and changes nothing; the points go back to the same writer in the
+conversation it wrote the letter in (`agents/llm.py` `Conversation`: Claude Code resumes its
+session with `--session-id`/`--resume`, the API sends the earlier messages again). The
+writer takes or declines each point with one sentence why and returns the letter and the
+head of the CV whole; after a restart the conversation is gone and it gets its task and its
+own version once more. The points and answers are kept in `candidates/<n>/review.md`. Which
 pair writes candidate 1 is drawn by lot. Each candidate is stored in the application's
 folder (`candidates/<n>/draft.json|final.json` and both as text), `choice.yaml` holds the
 mapping, the job matcher's fit for the posting (`fit`, so that wins can be read by fit) and
@@ -468,7 +475,7 @@ The worker job `pair-learning` (`modules/applications/pairlearning.py`, block
 at most every `every_days` days and only after `min_new_votes` new choices. When the two
 versions met in at least `min_votes` choices and one pair won less than `weak_share` of them,
 an agent with file tools reads the votes, the candidates and that pair's files and makes one
-change to it (writer, editor or knowledge). The code takes back what it changed outside the
+change to it (writer, reviewer or knowledge). The code takes back what it changed outside the
 pair's folder, checks that the pair still loads, counts its version up and notes the change
 in `Pair.md` and `Pairs/Learning.md`; one commit `agent(pair-learning): …`. The other pair is
 never changed. The learning agent (C5) keeps what both pairs share, the knowledge about the

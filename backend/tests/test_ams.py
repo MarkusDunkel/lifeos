@@ -576,7 +576,8 @@ def test_a_run_keeps_what_others_wrote_to_the_master_meanwhile(
     master = vault.resolve(MASTER_FILE)
 
     class Meanwhile(Script):
-        def parse(self, system: str, prompt: str, schema: type, effort: str, images=None):
+        def parse(self, system: str, prompt: str, schema: type, effort: str, images=None,
+                  conversation=None):  # fmt: skip
             if schema.__name__ == "WriterLetter" and "acme-meanwhile" not in master.read_text(
                 encoding="utf-8"
             ):
@@ -586,7 +587,7 @@ def test_a_run_keeps_what_others_wrote_to_the_master_meanwhile(
                     1,
                 )
                 master.write_text(text, encoding="utf-8")
-            return super().parse(system, prompt, schema, effort, images)
+            return super().parse(system, prompt, schema, effort, images, conversation)
 
     llm = Meanwhile(Brief=[brief], CvPart=[cv_with("acme-kafka", True)],
                     WriterLetter=[letter(feedback=[read_as(True)])])  # fmt: skip
