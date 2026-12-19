@@ -111,6 +111,11 @@ How to read the votes.
   lacked.
 - The outcome (invited, rejected, no answer) is worth a thought, never a conclusion: one
   invitation proves nothing.
+- `fit` is how well the posting fitted him, as the job matcher judged it before the
+  application (0 to 100). The two pairs may each be better at another kind of posting: one
+  where his own path carries the letter, one where the letter has to find what fits. Look
+  whether a pair wins or loses mainly at one end of the fit; then a change that makes it
+  more like the other pair may cost it the postings it wins.
 - Applications the employment service assigned count for the writing like any other. They
   say nothing about what kind of job he wants; take nothing about him from them.
 Read the candidates themselves, not only the numbers: for every vote the writer's draft and

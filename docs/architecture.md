@@ -445,7 +445,8 @@ pairs, the circle runs the research once and then writer and editor once per pai
 (`circle.py`: the plan in the run's state, one candidate after the other, resumable). Which
 pair writes candidate 1 is drawn by lot. Each candidate is stored in the application's
 folder (`candidates/<n>/draft.json|final.json` and both as text), `choice.yaml` holds the
-mapping and what the owner said (`modules/applications/candidates.py`). The owner reads
+mapping, the job matcher's fit for the posting (`fit`, so that wins can be read by fit) and
+what the owner said (`modules/applications/candidates.py`). The owner reads
 them blind on the review page: he marks each writer's draft from 1 to 5 against one question
 (not a comparison), then chooses one final version, clearly or closely
 (`GET /api/applications/candidates`, `…/candidates/view`, `PUT …/candidates/rating`,

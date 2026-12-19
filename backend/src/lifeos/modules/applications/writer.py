@@ -398,21 +398,42 @@ def lessons_report(lessons: list[tuple[str, str]]) -> str:
     return "\n".join(lines + [f"- {text}" for text, _ in lessons])
 
 
-def fit_assessment(ctx: RunContext) -> str:
-    """The job matcher's assessment of the posting behind this application, as text for the
-    writer: recommendation, strengths, gaps. Empty when there is none (manual posting)."""
+def _assessment(ctx: RunContext) -> tuple[dict[str, Any] | None, bool]:
+    """The job matcher's stored assessment of the posting behind this application, and
+    whether the posting was assigned by the employment service. None when there is none."""
     from lifeos.modules.ams.service import assigned_assessment
     from lifeos.modules.career.matcher import stored_assessment
     from lifeos.modules.jobsearch.model import is_assigned
 
-    assigned = False
     try:
         index = json.loads(ctx.vault.resolve(INDEX_FILE).read_text(encoding="utf-8"))
         key = str(index[str(ctx.ticket.number)]["posting"])
         assigned = is_assigned(key)
         a = assigned_assessment(ctx.vault, key) if assigned else stored_assessment(ctx.vault, key)
     except (OSError, ValueError, KeyError, TypeError):
-        return ""
+        return None, False
+    return (a or None), assigned
+
+
+def fit_of(ctx: RunContext) -> dict[str, Any] | None:
+    """How well the posting fits the owner, as the job matcher judged it: ``fit`` (0 to 100)
+    and ``recommendation`` (none for an assigned posting). Kept with the owner's choice
+    between the pairs, so that their wins can be read by fit."""
+    a, assigned = _assessment(ctx)
+    if not a or a.get("fit") is None:
+        return None
+    try:
+        fit = int(a["fit"])
+    except (TypeError, ValueError):
+        return None
+    recommendation = None if assigned else (str(a.get("recommendation") or "") or None)
+    return {"fit": fit, "recommendation": recommendation}
+
+
+def fit_assessment(ctx: RunContext) -> str:
+    """The job matcher's assessment of the posting behind this application, as text for the
+    writer: recommendation, strengths, gaps. Empty when there is none (manual posting)."""
+    a, assigned = _assessment(ctx)
     if not a:
         return ""
     # an assigned posting is applied to in any case: there is no recommendation to follow

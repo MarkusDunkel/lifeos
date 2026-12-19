@@ -120,13 +120,29 @@ def standing_text(stand: dict[str, Any], pairs: list[Pair]) -> str:
     return f"{names}: {score} of {stand['total']} choice(s)"
 
 
+def _fit_text(fit: Any) -> str:
+    """How well the posting fitted, as the job matcher judged it before the application."""
+    if not isinstance(fit, dict) or (cast(dict[str, Any], fit)).get("fit") is None:
+        return ""
+    found = cast(dict[str, Any], fit)
+    advice = f", matcher's advice: {found['recommendation']}" if found.get("recommendation") else ""
+    return f"fit {found['fit']} of 100{advice}"
+
+
 def _vote_lines(vault: Vault, vote: dict[str, Any]) -> list[str]:
     folder = str(vote["folder"])
     chosen = str(vote["chosen"])
     margin = "clearly" if vote.get("margin") == cand.CLEAR else "slightly"
     reason = f' His reason: "{vote["reason"]}"' if vote["reason"] else ""
-    lines = [f"- `{folder}`" + (" (assigned by the employment service)" if vote["assigned"]
-                                else "")]  # fmt: skip
+    about = [
+        s
+        for s in (
+            _fit_text(vote.get("fit")),
+            "assigned by the employment service" if vote["assigned"] else "",
+        )
+        if s
+    ]
+    lines = [f"- `{folder}`" + (f" ({'; '.join(about)})" if about else "")]  # fmt: skip
     for key, entry in sorted(vote["candidates"].items(), key=lambda kv: str(kv[1].get("pair"))):
         ratings: dict[str, Any] = vote["ratings"] or {}
         mark: dict[str, Any] = ratings.get(key) or {}

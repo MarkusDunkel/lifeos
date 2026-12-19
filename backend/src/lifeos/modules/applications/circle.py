@@ -228,6 +228,7 @@ class Circle:
         # the owner's comments of earlier rounds on this application, as the last run left them
         self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
         self.fit = w.fit_assessment(ctx)
+        self.fit_score = w.fit_of(ctx)  # kept with the owner's choice
         # assigned by the employment service: only what the owner asks to keep is kept
         self.assigned = is_assigned_folder(self.folder)
         self.name = self.folder.rsplit("/", 1)[-1]
@@ -1218,6 +1219,7 @@ class Circle:
         choice: dict[str, Any] = {
             "ticket": self.ticket, "run": self.run_no, "created": date.today().isoformat(),
             "assigned": self.assigned,
+            "fit": self.fit_score,
             # a vote for the pair learning only when two full candidates stood side by side
             "counts": both and len(done) > 1,
             "candidates": {

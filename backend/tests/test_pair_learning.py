@@ -39,7 +39,8 @@ CHANGE = {
 
 
 def vote(vault: Vault, name: str, winner: str, versions: tuple[int, int] = (1, 1),  # noqa: F811
-         assigned: bool = False, counts: bool = True) -> str:  # fmt: skip
+         assigned: bool = False, counts: bool = True,
+         fit: dict[str, Any] | None = None) -> str:  # fmt: skip
     """A sent application with two candidates; candidate n was written by pair n."""
     folder = f"{ASSIGNED_STAGES[1] if assigned else SENT_DIR}/{name}"
     choice: dict[str, Any] = {
@@ -52,6 +53,8 @@ def vote(vault: Vault, name: str, winner: str, versions: tuple[int, int] = (1, 1
         "chosen": winner, "margin": "clear", "reason": "reads clearer",
         "chosen_at": f"2026-12-21T10:00:00 {name}",
     }  # fmt: skip
+    if fit is not None:
+        choice["fit"] = fit
     write(vault, f"{folder}/{CHOICE_FILE}", yaml.safe_dump(choice))
     return folder
 
@@ -156,8 +159,9 @@ def test_while_no_pair_clearly_loses_only_the_standing_is_noted(lab: Lab) -> Non
 
 
 def test_the_pair_that_clearly_loses_gets_one_change_and_a_new_version(lab: Lab) -> None:
-    many(lab.vault, 6, 1)
-    vote(lab.vault, "assigned-one", "1", assigned=True)  # counts like any other
+    many(lab.vault, 5, 1)
+    vote(lab.vault, "assigned-one", "1", assigned=True, fit={"fit": 55, "recommendation": None})
+    vote(lab.vault, "good-fit", "1", fit={"fit": 82, "recommendation": "apply"})
     lab.start()
 
     def touch(root: Path) -> None:
@@ -185,7 +189,8 @@ def test_the_pair_that_clearly_loses_gets_one_change_and_a_new_version(lab: Lab)
     # the agent was told who loses and saw every choice, the assigned one marked
     call = claude.calls[0]
     assert "Pair 2 (`" in call["prompt"] and "clearly loses" in call["prompt"]
-    assert "(assigned by the employment service)" in call["prompt"]
+    assert "(fit 55 of 100; assigned by the employment service)" in call["prompt"]
+    assert "/good-fit` (fit 82 of 100, matcher's advice: apply)" in call["prompt"]
     assert 'writer\'s draft marked 2/5 "not my path"' in call["prompt"]
     assert call["model"] == "claude-fable-5-2" and call["effort"] == "high"
     # the new version starts at zero

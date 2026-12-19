@@ -265,6 +265,7 @@ def votes(vault: Vault, today: date | None = None) -> list[dict[str, Any]]:
                 "folder": folder,
                 "created": str(choice.get("created") or ""),
                 "assigned": is_assigned_folder(folder),
+                "fit": choice.get("fit") if isinstance(choice.get("fit"), dict) else None,
                 "counts": bool(choice.get("counts")) and chosen in candidates
                 and len(candidates) > 1,
                 "candidates": candidates,

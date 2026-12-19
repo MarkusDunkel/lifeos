@@ -202,6 +202,23 @@ def test_two_pairs_write_two_candidates_and_nothing_tells_them_apart(world: Worl
     assert world.kinds().count("candidate_done") == 2
 
 
+def test_the_choice_keeps_how_well_the_posting_fits(world: World) -> None:
+    from lifeos.modules.applications.service import INDEX_FILE
+    from lifeos.modules.career.matcher import save_record
+
+    vault = world.vault
+    index = vault.resolve(INDEX_FILE)
+    data = json.loads(index.read_text(encoding="utf-8"))
+    data["1"]["posting"] = "devjobs:abc"
+    index.write_text(json.dumps(data), encoding="utf-8")
+    record = {"assessment": {"recommendation": "maybe", "fit": 62, "summary": "KI-Rolle.",
+                             "strengths": [], "gaps": [], "red_flags": []}}  # fmt: skip
+    save_record(JobStore(vault), "devjobs:abc", record)
+    world.run(both())
+    assert read_choice(vault, FOLDER)["fit"] == {"fit": 62, "recommendation": "maybe"}
+    assert [v["fit"] for v in votes(vault)] == [{"fit": 62, "recommendation": "maybe"}]
+
+
 def test_the_lot_decides_which_pair_is_which_candidate(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
