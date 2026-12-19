@@ -45,16 +45,20 @@ def emit(event):
 if scenario == "crash":
     print("boom", file=sys.stderr)
     sys.exit(3)
-source = "ANTHROPIC_API_KEY" if scenario == "api_key" else "none"
+on_api = "ANTHROPIC_API_KEY" in os.environ  # only an API call gets the key
+source = "ANTHROPIC_API_KEY" if scenario == "api_key" or on_api else "none"
 emit({"type": "system", "subtype": "init", "apiKeySource": source})
+# sub_limit: the subscription refuses, the API answers; no_credits: the other way round
+refused = (scenario == "sub_limit" and not on_api) or (scenario == "no_credits" and on_api)
 if scenario == "slow":
     time.sleep(30)
-status = "rejected" if scenario == "limit" else "allowed"
+status = "rejected" if scenario == "limit" or (refused and not on_api) else "allowed"
 emit({"type": "rate_limit_event", "rate_limit_info": {"status": status, "resetsAt": 1800000000,
       "unifiedWindows": {"five_hour": {"utilization": 0.4}, "seven_day": {"utilization": 0.2}}}})
-emit({"type": "assistant", "message": {"content": [
-    {"type": "tool_use", "name": "WebSearch", "input": {"query": "q"}},
-    {"type": "tool_use", "name": "WebFetch", "input": {"url": "u"}}]}})
+if not refused:
+    emit({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "WebSearch", "input": {"query": "q"}},
+        {"type": "tool_use", "name": "WebFetch", "input": {"url": "u"}}]}})
 result = {"type": "result", "subtype": "success", "is_error": False, "result": "notes",
           "stop_reason": "end_turn", "credential_expires_at": "2027-01-01T00:00:00Z",
           "modelUsage": {"m": {"inputTokens": 10, "outputTokens": 20,
@@ -63,6 +67,10 @@ result = {"type": "result", "subtype": "success", "is_error": False, "result": "
 if scenario in ("limit", "error"):
     result.update(is_error=True, subtype="error_during_execution", result="it failed",
                   api_error_status=429 if scenario == "limit" else 500)
+if refused:
+    result.update(is_error=True, subtype="error_during_execution",
+                  result="Credit balance is too low" if on_api else "limit reached",
+                  api_error_status=400 if on_api else 429)
 if scenario == "structured":
     answers = json.loads(os.environ["FAKE_ANSWERS"])
     result["structured_output"] = answers[min(len(calls), len(answers)) - 1]
@@ -212,3 +220,82 @@ def test_llm_parse_shows_images_through_the_read_tool_only(fake):
     llm.parse("s", "p", Answer, "high")  # without images: no tools, as before
     args = fake.calls()[1]["args"]
     assert args[args.index("--tools") + 1] == ""
+
+
+# -- the way a call goes: subscription or the plan's API credits -------------------------------
+
+
+@pytest.fixture
+def credits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """100 $ of API credits in a period that began a day ago (so they are not behind the
+    even spread), a ledger and a billing state."""
+    from datetime import timedelta
+
+    from lifeos.agents import billing
+    from lifeos.core import tokens
+
+    monkeypatch.setattr(
+        billing, "period", lambda now, day: (now - timedelta(days=1), now + timedelta(days=29))
+    )
+    monkeypatch.setitem(billing._config, "state", tmp_path / "billing.json")  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setitem(
+        billing._config, "plan", billing.Plan(budget_usd=100.0, refresh_day=26, slack_usd=50.0)
+    )  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setitem(tokens._config, "path", tmp_path / "tokens.jsonl")  # pyright: ignore[reportPrivateUsage]
+    return billing
+
+
+def test_fallback_to_the_api_after_the_limit(fake, credits):
+    result = fake("sub_limit").call(system="s", prompt="p", model="m", effort="low")
+    first, again = fake.calls()
+    assert "ANTHROPIC_API_KEY" not in first["env"]  # the subscription first ...
+    assert again["env"] == ["ANTHROPIC_API_KEY"]  # ... then the key, without the oauth token
+    assert result.billing == "api" and result.usd == 0.5 and result.list_usd == 0.0
+    assert result.route == "subscription at its limit"
+    # the next call goes to the API directly: the subscription is known to be at its limit
+    fake("ok").call(system="s", prompt="p", model="m", effort="low")
+    assert fake.calls()[2]["env"] == ["ANTHROPIC_API_KEY"]
+    ledger = [json.loads(x) for x in (credits._config["state"].parent / "tokens.jsonl")  # pyright: ignore[reportPrivateUsage]
+              .read_text(encoding="utf-8").splitlines()]  # fmt: skip
+    assert [x["billing"] for x in ledger] == ["subscription", "api", "api"]
+    assert ledger[1]["usd"] == 0.5
+
+
+def test_no_fallback_once_the_credits_are_spent(fake, credits):
+    from lifeos.core import tokens
+
+    tokens.record(10, "m", "api", 100.0)
+    with pytest.raises(SubscriptionLimit):
+        fake("sub_limit").call(system="s", prompt="p", model="m", effort="low")
+    assert len(fake.calls()) == 1
+
+
+def test_no_fallback_after_a_tool_was_used(fake, credits):
+    with pytest.raises(SubscriptionLimit):  # the limit came after the tools: nothing twice
+        fake("limit").call(system="s", prompt="p", model="m", effort="low")
+    assert len(fake.calls()) == 1
+
+
+def test_used_up_credits_send_the_call_back_to_the_subscription(fake, credits):
+    from lifeos.agents.billing import note_subscription
+
+    note_subscription({"five_hour": 0.95}, False, None)  # busy: relief goes to the API
+    result = fake("no_credits").call(system="s", prompt="p", model="m", effort="low")
+    first, again = fake.calls()
+    assert first["env"] == ["ANTHROPIC_API_KEY"] and again["env"] == ["CLAUDE_CODE_OAUTH_TOKEN"]
+    assert result.billing == "subscription"
+    state = json.loads(credits._config["state"].read_text(encoding="utf-8"))  # pyright: ignore[reportPrivateUsage]
+    assert state["credits_gone_until"]  # no more API calls this period
+    fake("ok").call(system="s", prompt="p", model="m", effort="low")
+    assert fake.calls()[2]["env"] == ["CLAUDE_CODE_OAUTH_TOKEN"]
+
+
+def test_without_credits_configured_the_key_never_reaches_claude(fake):
+    fake("ok").call(system="s", prompt="p", model="m", effort="low")
+    assert fake.calls()[0]["env"] == ["CLAUDE_CODE_OAUTH_TOKEN"]
+
+
+def test_llm_books_the_api_price_as_cost(fake, credits):
+    llm = ClaudeCodeLlm("m", fake("sub_limit"))
+    _, used = llm.research("s", "p", 2, "low")
+    assert used.usd == 0.5 and used.list_usd == 0.0

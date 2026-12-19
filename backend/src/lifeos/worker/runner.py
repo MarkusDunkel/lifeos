@@ -15,6 +15,8 @@ import signal
 import threading
 from pathlib import Path
 
+from lifeos.agents import billing
+from lifeos.agents.workflows import billing_plan
 from lifeos.core import tokens
 from lifeos.core.config import Settings, get_settings
 from lifeos.core.git_sync import git_sync_for
@@ -47,6 +49,7 @@ def run_worker(
         signal.signal(signal.SIGINT, _stop)
 
     tokens.configure(settings.state_dir, "worker", tokens.AUTO)
+    billing.configure(settings.state_dir, billing_plan(settings))
     jobs = build_jobs(settings, git_sync_for(settings))
     if not jobs:
         log.info("no jobs configured (LIFEOS_MOODLE_SYNC_AT, LIFEOS_GIT_SYNC_INTERVAL); idle")

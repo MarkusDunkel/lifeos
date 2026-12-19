@@ -267,6 +267,33 @@ class Settings(BaseSettings):
         description="Exchange rate for the cost shown in agent reports (API prices are in USD).",
     )
 
+    api_credit_usd: float = Field(
+        default=0.0,
+        ge=0,
+        description=(
+            "Monthly API credits that come with the owner's Claude plan (USD). With them and "
+            "ANTHROPIC_API_KEY (a key of the Console organization the plan is linked to), "
+            "agents with `billing: subscription` also use the API: when the subscription is "
+            "at its limit, when it is busier than LIFEOS_API_RELIEF_AT, and to use the "
+            "credits up before they refresh. 0 = subscription only."
+        ),
+    )
+    api_credit_day: int = Field(
+        default=1,
+        ge=1,
+        le=31,
+        description="Day of the month the plan is paid and its API credits refresh.",
+    )
+    api_relief_at: float = Field(
+        default=0.8,
+        gt=0,
+        le=1,
+        description=(
+            "Share of any subscription usage window (5 hours, week, per model) above which "
+            "agents move to the API credits, so the owner's own sessions keep room."
+        ),
+    )
+
     claude_command: str = Field(
         default="claude",
         description=(

@@ -40,6 +40,7 @@ from lifeos.agents import comments
 from lifeos.agents.claude_code import (
     ALL_TOOLS,
     FILE_TOOLS,
+    ApiRefused,
     CallResult,
     ClaudeCode,
     SubscriptionLimit,
@@ -331,10 +332,11 @@ def make_assistant_workflow(
 def _call(cli: ClaudeCode, ctx: RunContext, settings: LlmSettings, **kw: Any) -> CallResult:
     try:
         result = cli.call(**kw)
-    except SubscriptionLimit as exc:
+    except (SubscriptionLimit, ApiRefused) as exc:
         raise AgentBlocked(str(exc)) from exc
     ctx.spend.tokens = result.tokens
     ctx.spend.list_eur = result.list_usd * settings.eur_per_usd
+    ctx.spend.cost_eur = result.usd * settings.eur_per_usd  # on the API credits
     if result.rate_limit:
         ctx.spend.limits = dict(result.rate_limit.utilization)
     ctx.spend.credential_expires_at = result.credential_expires_at

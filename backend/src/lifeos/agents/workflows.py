@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from lifeos.agents.billing import Plan
 from lifeos.agents.config import AgentDef
 from lifeos.agents.llm import Llm, LlmSettings, default_llm
 from lifeos.agents.releases import AppRepo, DeployQueue
@@ -26,6 +27,15 @@ def llm_settings(settings: Settings) -> LlmSettings:
         claude_command=settings.claude_command,
         claude_timeout=settings.claude_timeout,
         public_url=settings.public_url,
+    )
+
+
+def billing_plan(settings: Settings) -> Plan:
+    """The plan's API credits, for :func:`lifeos.agents.billing.configure`."""
+    return Plan(
+        budget_usd=settings.api_credit_usd,
+        refresh_day=settings.api_credit_day,
+        relief_at=settings.api_relief_at,
     )
 
 

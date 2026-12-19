@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 from lifeos.agents.claude_code import (
     DEFAULT_TIMEOUT,
     WEB_TOOLS,
+    ApiRefused,
     CallResult,
     ClaudeCode,
     Refused,
@@ -224,10 +225,12 @@ class AnthropicLlm:
 
 
 class ClaudeCodeLlm:
-    """The same calls through Claude Code, billed to the owner's subscription.
+    """The same calls through Claude Code, on the owner's subscription or the plan's API
+    credits (:mod:`lifeos.agents.billing` picks per call).
 
     Research may use only web search and fetch; writing and reviewing get no tools and a
-    JSON schema. A subscription limit blocks the ticket instead of failing it.
+    JSON schema. When neither the subscription nor the credits answer, the ticket is blocked
+    instead of failed.
     """
 
     RETRIES = 1  # extra attempts when the structured answer does not validate
@@ -240,7 +243,7 @@ class ClaudeCodeLlm:
     def _call(self, **kwargs: Any) -> CallResult:
         try:
             return self.cli.call(model=self.model, **kwargs)
-        except SubscriptionLimit as exc:
+        except (SubscriptionLimit, ApiRefused) as exc:
             raise AgentBlocked(str(exc)) from exc
         except Refused as exc:
             raise ModelRefused(str(exc)) from exc
@@ -248,7 +251,7 @@ class ClaudeCodeLlm:
     @staticmethod
     def _usage(result: CallResult) -> Usage:
         return Usage(
-            0.0,
+            result.usd,  # billed only when the call went to the API credits
             result.searches,
             result.tokens,
             result.list_usd,

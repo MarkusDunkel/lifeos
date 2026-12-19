@@ -643,8 +643,20 @@ are paid; the workflow is the same:
   only use web search and fetch, writing and reviewing get no tools and a JSON schema. The
   call removes every other `ANTHROPIC_*`/`CLAUDE*` variable and stops as soon as Claude
   Code reports a credential other than the subscription, so it never bills an API key.
-  Reports show tokens, the API price of the same calls and the plan's usage; a reached
-  usage limit blocks the ticket, and the report warns two weeks before the token expires.
+  Reports show tokens, the API price of the same calls and the plan's usage, and the
+  report warns two weeks before the token expires.
+- **Subscription and the plan's API credits** (`agents/billing.py`). With
+  `LIFEOS_API_CREDIT_USD` (the monthly credits of the plan) and `ANTHROPIC_API_KEY`, every
+  `claude -p` call is routed before it starts: to the API credits when the subscription is
+  at its limit, when one of its usage windows is above `LIFEOS_API_RELIEF_AT` (room for the
+  owner's own sessions), or when less was spent than an even spread over the credit period
+  (`LIFEOS_API_CREDIT_DAY` to the next one) – so the credits are used up before they expire.
+  An API call gets the key instead of the subscription token and must report that key. A
+  call the subscription refuses at its limit is made again on the API, and an API call
+  refused for lack of credits again on the subscription, both only when the refused call
+  had not used a tool yet. Spending comes from the token ledger (`usd` of `api` lines since
+  the period began); the last usage figures, a reached limit and used-up credits are kept in
+  `state/billing.json`. Only when neither way answers is the ticket blocked.
   The image pins the Claude Code version (`CLAUDE_CODE_VERSION` in the Dockerfile).
 
 A ticket left at `running` for 30 minutes (worker restarted mid-run) becomes `blocked`.

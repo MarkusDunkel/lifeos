@@ -12,8 +12,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from lifeos import __version__
+from lifeos.agents import billing
 from lifeos.agents.admin import AgentAdmin
 from lifeos.agents.router import build_router as agents_router
+from lifeos.agents.workflows import billing_plan
 from lifeos.connectors.github.client import GitHubClient, GitHubError
 from lifeos.connectors.google.auth import GoogleError
 from lifeos.connectors.google.setup import build_calendar
@@ -117,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # model calls the web app makes were started by the owner (a click, a chat message)
     tokens.configure(settings.state_dir, "web", tokens.SEMI)
+    billing.configure(settings.state_dir, billing_plan(settings))
     room_holder: list[ApplicationRoom] = []  # filled below; the lifespan reads it
     app = FastAPI(title="LifeOS", version=__version__, lifespan=lifespan)
     app.add_middleware(auth.AuthMiddleware, settings=settings)
