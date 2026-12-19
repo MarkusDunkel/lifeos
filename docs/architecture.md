@@ -95,6 +95,7 @@ Future writers (OneDrive, tickets, study progress, agents) follow the same patte
 | `calendar-sync` | every N seconds: input calendars → mirrors in "LifeOS", queue a re-plan when appointments in the horizon changed | `LIFEOS_CALENDAR_SYNC_INTERVAL` |
 | `planner-queue` | every minute (with the calendar sync): run the day planner for queued wishes, "plan again", changed goals or appointments | `LIFEOS_CALENDAR_SYNC_INTERVAL` |
 | `calendar-planner` | daily at a local time: re-plan the next 7 days | `LIFEOS_PLANNER_AT=17:30` |
+| `pair-learning` | hourly check; a run at most once a week and only after new choices of the owner (block `pair-learning`) | with `LIFEOS_APPLICATIONS_INTERVAL` |
 | `git-sync` | every N seconds | `LIFEOS_GIT_SYNC_INTERVAL` |
 | `control-report` | every N seconds: the AI supervisor explains yellow and red processes (calls the model only when the problems change) | `LIFEOS_CONTROL_REPORT_INTERVAL` |
 | `lifeos-manager` | every N seconds: the watch of the LifeOS manager (code only); a repair run for unexplained lights and other events (cooldown), a daily ideas run | `LIFEOS_MANAGER_INTERVAL=120` |
@@ -435,6 +436,42 @@ learning agent (`modules/applications/learning.py`, block `learning`), which com
 draft, comments and sent text and reworks `Knowledge/`. Changes outside its `access.write`
 are taken back; the run ends with one commit, `Learned.md` in the application's folder and a
 comment on the ticket. A green C5 closes the application.
+
+**Two pairs, two candidates.** A pair is a writer and an editor that belong together
+(`Career/Applications/Pairs/<name>/`: `Pair.md` with `pair`, `version` and the change log,
+`Writer.md`, `Editor.md`, the pair's own knowledge; `modules/applications/pairs.py`). The
+stages of a pair are never mixed with those of another. When the vault holds two valid
+pairs, the circle runs the research once and then writer and editor once per pair
+(`circle.py`: the plan in the run's state, one candidate after the other, resumable). Which
+pair writes candidate 1 is drawn by lot. Each candidate is stored in the application's
+folder (`candidates/<n>/draft.json|final.json` and both as text), `choice.yaml` holds the
+mapping and what the owner said (`modules/applications/candidates.py`). The owner reads
+them blind on the review page: he marks each writer's draft from 1 to 5 against one question
+(not a comparison), then chooses one final version, clearly or closely
+(`GET /api/applications/candidates`, `…/candidates/view`, `PUT …/candidates/rating`,
+`PUT …/candidates/choice`). The chosen candidate becomes the application's documents; from
+there everything works as before. He can change the choice until the application is sent;
+his edits stay with their candidate. Before the choice a comment is worked in by both pairs,
+after it only by the chosen one. An application is not frozen before a candidate is chosen
+(C4 says so). Applications the employment service assigned are written the same way. Without
+two valid pairs, and for an application that was started before the pairs, the circle writes
+one application as before.
+
+How an application ended is kept in `Application.md` (`outcome`: invited, rejected,
+no_answer): from the board (an interview column or later means invited, Rejected means
+rejected; a rejection after an invitation stays an invitation), or set on the review page
+(`PUT /api/applications/outcome`). Six weeks after sending without a word count as no answer.
+
+The worker job `pair-learning` (`modules/applications/pairlearning.py`, block
+`pair-learning`) counts the owner's choices between the versions the pairs have now. It runs
+at most every `every_days` days and only after `min_new_votes` new choices. When the two
+versions met in at least `min_votes` choices and one pair won less than `weak_share` of them,
+an agent with file tools reads the votes, the candidates and that pair's files and makes one
+change to it (writer, editor or knowledge). The code takes back what it changed outside the
+pair's folder, checks that the pair still loads, counts its version up and notes the change
+in `Pair.md` and `Pairs/Learning.md`; one commit `agent(pair-learning): …`. The other pair is
+never changed. The learning agent (C5) keeps what both pairs share, the knowledge about the
+owner, and never changes a pair.
 
 The worker job `applications-board` (`LIFEOS_APPLICATIONS_INTERVAL`) polls the board for the
 mechanical consequences of the user's moves (state in `.lifeos/applications/board.json`):

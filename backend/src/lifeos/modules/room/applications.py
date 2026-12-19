@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from typing import Any, cast
 
 import yaml
@@ -23,13 +24,14 @@ import yaml
 from lifeos.core.files import FileStore
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.board import CLOSING, NEW, SENT, BoardItem
+from lifeos.modules.applications.candidates import INVITED, REJECTED, outcome_of, set_outcome
 from lifeos.modules.applications.profile import (
     COMMENTS_FILE,
     is_application_folder,
     is_assigned_folder,
     is_sent_folder,
 )
-from lifeos.modules.applications.service import Applications
+from lifeos.modules.applications.service import NOT_CHOSEN, Applications
 from lifeos.modules.room.contracts import (
     C5,
     GREEN,
@@ -224,11 +226,42 @@ class ApplicationRoom:
         if note == NOTHING_TO_FREEZE:
             self.room.archived(number, due, reason="freezing failed: no review package")
             return note
+        if note == NOT_CHOSEN:
+            self.room.archived(number, due, reason="freezing failed: choose one of the two "
+                               "candidates on the review page first, then move the ticket to "
+                               "Sent again")  # fmt: skip
+            return note
         state = self.room.archived(number, self._archive_fields(number, entry))
         learning = self.room.store.current(C5, number)
         if state.status == GREEN and (learning is None or learning.status == GREY):
             self.learn_due(number)
         return note
+
+    # -- how it ended ---------------------------------------------------------------------------
+
+    def invited(self, item: BoardItem) -> str | None:
+        """Board handler for the interview columns and beyond: the application did what it
+        was written for."""
+        return self._outcome(item, INVITED)
+
+    def rejected(self, item: BoardItem) -> str | None:
+        """Board handler for "Rejected". A rejection after an interview stays an invitation:
+        the documents got the owner invited."""
+        return self._outcome(item, REJECTED)
+
+    def _outcome(self, item: BoardItem, outcome: str) -> str | None:
+        entry = self.applications.index().get(str(item.number)) or {}
+        folder = str(entry.get("folder") or "")
+        if not folder or not self.vault.resolve(folder).is_dir():
+            return None
+        if outcome_of(self.vault, folder)["outcome"] == INVITED:
+            return None
+        day = datetime.now(self.applications.tz).date().isoformat()
+        rel = set_outcome(self.vault, folder, outcome, day)
+        if rel and self.applications.committer:
+            name = folder.rsplit("/", 1)[-1]
+            self.applications.committer([rel], f"application: outcome {outcome} – {name}\n")
+        return f"outcome {outcome}" if rel else None
 
     # -- C5 -----------------------------------------------------------------------------------
 

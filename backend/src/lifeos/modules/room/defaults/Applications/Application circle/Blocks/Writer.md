@@ -52,6 +52,13 @@ that serves the whole.
 After the review it revises once: only the document the reviewer's points name is written
 again.
 
+## Pairs
+
+When the vault holds two pairs (`Career/Applications/Pairs/<name>/Writer.md`), each pair's
+writer works with its own prompts, models and places instead of the ones below; the prompts
+there use the same placeholders. This file then applies only to an application that is
+written without pairs, and names what a pair leaves open.
+
 ## Where it works in the vault
 
 The front matter says it under `access`, and the control room shows it:

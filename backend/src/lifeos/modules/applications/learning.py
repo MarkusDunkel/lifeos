@@ -125,7 +125,7 @@ def knowledge_words(root: Path, folder: str) -> int:
     return sum(len(p.read_text(encoding="utf-8").split()) for p in sorted(base.rglob("*.md")))
 
 
-def _undo(root: Path, rel: str, tracked: bool) -> None:
+def undo(root: Path, rel: str, tracked: bool) -> None:
     """Take one change of the agent back: a tracked file to its committed state, a new file
     away."""
     if tracked:
@@ -135,7 +135,7 @@ def _undo(root: Path, rel: str, tracked: bool) -> None:
         (root / rel).unlink(missing_ok=True)
 
 
-def _written(root: Path, uses: list[dict[str, Any]]) -> set[str]:
+def written(root: Path, uses: list[dict[str, Any]]) -> set[str]:
     """The vault paths the agent's write tools named in this run."""
     out: set[str] = set()
     base = root.resolve()
@@ -152,6 +152,13 @@ def _written(root: Path, uses: list[dict[str, Any]]) -> set[str]:
         except ValueError:  # outside the vault: Claude Code refused it anyway
             continue
     return out
+
+
+def tracked(root: Path, rel: str) -> bool:
+    """Is the file known to git (then a change is taken back from the commit)?"""
+    proc = subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel],
+                          capture_output=True, check=False)  # fmt: skip
+    return proc.returncode == 0
 
 
 def learned_markdown(name: str, result: Learned, changed: list[str], refused: list[str],
@@ -241,7 +248,7 @@ class Learning:
         # the knowledge: take it back, so this run starts from the committed state.
         for rel in git_changes(root):
             if may_write(block, rel):
-                _undo(root, rel, tracked=self._tracked(root, rel))
+                undo(root, rel, tracked=tracked(root, rel))
         files = sorted(p.name for p in self.vault.resolve(folder).iterdir() if p.is_file())
         system = self.room.definitions.prompt(BLOCK).format(
             knowledge=knowledge_text(self.vault, block),
@@ -290,10 +297,10 @@ class Learning:
             raise
         except ValidationError as exc:  # without a report nobody could follow the changes
             self._discard(root, before, block, folder)
-            wrote = _written(root, uses)
+            wrote = written(root, uses)
             for rel in changed_since(before, git_changes(root)):
                 if rel in wrote:
-                    _undo(root, rel, tracked=self._tracked(root, rel))
+                    undo(root, rel, tracked=tracked(root, rel))
             raise RuntimeError(f"the answer did not match the expected format: {exc}") from exc
         for rel in result.delete:  # files it merged away; only inside its places
             path = self.vault.resolve(rel) if rel.strip() else None
@@ -302,12 +309,12 @@ class Learning:
         # Other processes write to the vault while a run lasts (a new application, a review
         # round). Only what the agent itself wrote is judged: its own places, and the files
         # its write tools named.
-        wrote = _written(root, uses)
+        wrote = written(root, uses)
         touched = changed_since(before, git_changes(root))
         changed = [rel for rel in touched if may_write(block, rel, folder)]
         refused = [rel for rel in touched if rel not in changed and rel in wrote]
         for rel in refused:
-            _undo(root, rel, tracked=self._tracked(root, rel))
+            undo(root, rel, tracked=tracked(root, rel))
         words = knowledge_words(root, KNOWLEDGE_DIR)
         over = (f"The knowledge folder has {words} words, above its limit of {limit}."
                 if words > limit else "")  # fmt: skip
@@ -338,19 +345,13 @@ class Learning:
         return (f"{len(result.lessons)} lesson(s), {len(changed)} knowledge file(s) changed; "
                 f"C5 is {state.status}")  # fmt: skip
 
-    @staticmethod
-    def _tracked(root: Path, rel: str) -> bool:
-        proc = subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel],
-                              capture_output=True, check=False)  # fmt: skip
-        return proc.returncode == 0
-
     def _discard(self, root: Path, before: dict[str, str | None], block: BlockDef,
                  folder: str) -> None:  # fmt: skip
         """A run that broke leaves nothing behind in its places: half a rework is worse than
         none. What changed elsewhere meanwhile is not its work and stays."""
         for rel in changed_since(before, git_changes(root)):
             if may_write(block, rel, folder):
-                _undo(root, rel, tracked=self._tracked(root, rel))
+                undo(root, rel, tracked=tracked(root, rel))
 
     @staticmethod
     def _report(result: Learned, changed: list[str], refused: list[str], learned: str,

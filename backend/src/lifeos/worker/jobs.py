@@ -13,7 +13,7 @@ from lifeos.connectors.moodle.sync import MoodleSync, SyncReport
 from lifeos.core.config import Settings
 from lifeos.core.git_sync import GitError, GitSync, file_list
 from lifeos.core.vault import KNOWLEDGE, Vault
-from lifeos.modules.control.catalog import LEARNING_INTERVAL
+from lifeos.modules.control.catalog import LEARNING_INTERVAL, PAIR_LEARNING_INTERVAL
 from lifeos.modules.study.bank import STUDY_DIR
 from lifeos.modules.study.progress import PROGRESS_FILE
 from lifeos.modules.study.service import plural
@@ -191,6 +191,8 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
     from lifeos.core.git_sync import background_committer
     from lifeos.modules.applications.board import (
         ACTIVE,
+        INVITED_COLUMNS,
+        REJECTED,
         SENT,
         BoardError,
         BoardItem,
@@ -232,7 +234,10 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
             watcher = BoardWatcher(
                 gh, gh.project(owner, number), vault.resolve(BOARD_STATE_FILE),
                 # Sent: freeze the PDFs of what went out; Active: the order for the circle
-                handlers={SENT: rooms.sent, ACTIVE: rooms.active},
+                # an interview column says the application did its job, Rejected that it
+                # did not: the pair learning reads that
+                handlers={SENT: rooms.sent, ACTIVE: rooms.active, REJECTED: rooms.rejected}
+                | dict.fromkeys(INVITED_COLUMNS, rooms.invited),
             )  # fmt: skip
 
             def order(item: BoardItem) -> list[dict[str, Any]]:
@@ -289,6 +294,34 @@ def applications_learning_job(settings: Settings, git: GitSync) -> Callable[[], 
         if failed:
             return JobResult("error", "; ".join(events))
         return JobResult("ok", "; ".join(events) if events else "nothing waits to be learned from")
+
+    return run
+
+
+def pair_learning_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """The pair learning: counts which pair's candidate the owner chooses and, when one pair
+    clearly loses, lets an agent make one change to it. It decides itself when a run is due."""
+    from lifeos.agents.assistant_work import default_claude
+    from lifeos.agents.workflows import llm_settings
+    from lifeos.modules.applications.pairlearning import PairLearning
+    from lifeos.modules.room.definitions import Definitions
+
+    vault = Vault.open(settings.vault_root)
+    model = llm_settings(settings)
+
+    def commit(paths: list[str], message: str) -> None:
+        if git.commit_paths(paths, message):
+            git.run()
+
+    learning = PairLearning(
+        vault, Definitions(vault), lambda seconds: default_claude(model, seconds), commit=commit
+    )
+
+    def run() -> JobResult:
+        events = learning.run_due()
+        if any(" failed: " in e for e in events):
+            return JobResult("error", "; ".join(events))
+        return JobResult("ok", "; ".join(events) if events else "no run is due")
 
     return run
 
@@ -823,6 +856,9 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
                 applications_learning_job(settings, git))
         )  # fmt: skip
         jobs.append(Job("job-learning", Every(LEARNING_INTERVAL), job_learning_job(settings, git)))
+        jobs.append(
+            Job("pair-learning", Every(PAIR_LEARNING_INTERVAL), pair_learning_job(settings, git))
+        )
     if settings.talk_gardener_at:
         jobs.append(
             Job(

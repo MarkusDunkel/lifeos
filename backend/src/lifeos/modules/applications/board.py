@@ -37,6 +37,8 @@ COLUMNS = [
     OFFER, ACCEPTED, REJECTED, DECLINED,
 ]  # fmt: skip
 CLOSING = {ACCEPTED, REJECTED, DECLINED}
+# a ticket here says the application got the owner invited
+INVITED_COLUMNS = (INTERVIEW_1, INTERVIEW_2, INTERVIEW_3, OFFER, ACCEPTED)
 ROUND_FIELD = "Interview round"
 COMPANY_FIELD = "Company"
 POSTING_FIELD = "Posting"

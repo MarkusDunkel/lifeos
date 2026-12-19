@@ -38,6 +38,16 @@ Three agents make one application. They are the inside of this block: click it t
    It writes the cover letter and the head of the CV (headline, profile) again, so that the
    owner is invited.
 
+**Two candidates.** When the vault holds two pairs (`Career/Applications/Pairs/`), the
+research runs once and then writer and reviewer run twice: once with the prompts, the model
+and the knowledge of each pair. Which pair writes candidate 1 is drawn by lot. Both
+candidates go to the owner, who reads them blind, marks each writer's draft and chooses one
+final version; only then the page says which pair wrote which. A comment of the owner before
+his choice is worked in by both pairs, after it only by the pair he chose. If one candidate
+cannot be shown, the other is the application and the comparison does not count. Without two
+valid pairs the circle writes one application with the prompts of [[Writer]] and
+[[Reviewer]]. See [[Pair learning]].
+
 A draft that still fails a fixed check, or left a comment of the owner open, goes back to the
 writer once (`revisions`) before the reviewer reads it. The reviewer's version passes the
 same fixed checks, or the writer's goes to the owner. There is no second round: the owner

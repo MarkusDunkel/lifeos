@@ -19,7 +19,9 @@ import {
   ticketUrl,
   viewUrl,
 } from "./api";
-import { buttonClass, Loading, Select } from "../../components/ui";
+import { buttonClass, Loading, Segmented, Select } from "../../components/ui";
+import { CandidateCompare, OutcomeChoice } from "./CandidateCompare";
+import { candidatesQuery, isApplicationFolder, startMode } from "./candidates";
 import {
   applicationAddressQuery,
   applicationSheetQuery,
@@ -125,6 +127,9 @@ export function ReviewPage({ path }: { path: string }) {
   const queryClient = useQueryClient();
   const [active, setActive] = useState(0);
   const [sent, setSent] = useState<SendResult | null>(null);
+  // two pairs wrote this application: compare the candidates, then work on the chosen one
+  const candidates = useQuery({ ...candidatesQuery(path), enabled: isApplicationFolder(path) });
+  const [picked, setPicked] = useState<"compare" | "edit" | null>(null);
   const send = useMutation({
     mutationFn: () => sendFeedback(path),
     onSuccess: (result) => setSent(result),
@@ -132,8 +137,11 @@ export function ReviewPage({ path }: { path: string }) {
   });
   if (pkg.isError) return <p className="p-6 text-slate-500">This review package does not exist (anymore).</p>;
   if (!pkg.data) return <Loading className="p-6" />;
+  if (isApplicationFolder(path) && candidates.isPending) return <Loading className="p-6" />;
   const docs = pkg.data.documents;
   const doc = docs[Math.min(active, docs.length - 1)];
+  const both = candidates.data?.compare ? candidates.data : null;
+  const mode = both ? (picked ?? startMode(both)) : "edit";
   const ticket = pkg.data.ticket ? ticketUrl(pkg.data.ticket) : null;
   const pending = pendingComments(docs);
   const confirmSend = () => {
@@ -156,6 +164,23 @@ export function ReviewPage({ path }: { path: string }) {
             {pkg.data.ticket} <ExternalLink className="size-3.5" />
           </a>
         )}
+        {both && (
+          <Segmented
+            label="View"
+            value={mode}
+            onChange={setPicked}
+            options={[
+              { id: "compare", label: "Compare" },
+              {
+                id: "edit",
+                label: "Edit",
+                disabled: !both.chosen,
+                title: both.chosen ? `Work on candidate ${both.chosen}` : "Choose a candidate first",
+              },
+            ]}
+          />
+        )}
+        {candidates.data?.sent && <OutcomeChoice state={candidates.data} />}
         {isApplication(path) && <AddressChoice folder={path} />}
         {isApplication(path) && <SheetChoice folder={path} />}
         {pkg.data.frozen && (
@@ -196,7 +221,7 @@ export function ReviewPage({ path }: { path: string }) {
             </button>
           </div>
         )}
-        <nav className="flex w-full gap-1 overflow-x-auto" role="tablist">
+        <nav className={`flex w-full gap-1 overflow-x-auto ${mode === "compare" ? "hidden" : ""}`} role="tablist">
           {docs.map((d) => (
             <button
               key={d.index}
@@ -216,7 +241,11 @@ export function ReviewPage({ path }: { path: string }) {
         </nav>
       </div>
       <div className="min-h-0 flex-1">
-        <DocumentReview key={`${path}#${doc.index}`} path={path} doc={doc} />
+        {both && mode === "compare" ? (
+          <CandidateCompare key={path} state={both} onChosen={() => setPicked("edit")} />
+        ) : (
+          <DocumentReview key={`${path}#${doc.index}`} path={path} doc={doc} />
+        )}
       </div>
     </div>
   );

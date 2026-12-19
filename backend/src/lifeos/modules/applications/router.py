@@ -2,10 +2,31 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from collections.abc import Callable
+from typing import Any
 
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from lifeos.modules.applications.candidates import CandidateError, Candidates
 from lifeos.modules.applications.service import Applications, ManualPosting
+
+
+class RatingRequest(BaseModel):
+    candidate: str
+    score: int = Field(ge=1, le=5)  # how far the writer's draft is the owner
+    note: str = Field(default="", max_length=2000)
+
+
+class ChoiceRequest(BaseModel):
+    candidate: str
+    margin: str  # "clear" or "close"
+    reason: str = Field(default="", max_length=2000)
+
+
+class OutcomeRequest(BaseModel):
+    outcome: str | None = None  # invited, rejected, no_answer; None takes it back
 
 
 class SheetRequest(BaseModel):
@@ -21,8 +42,42 @@ class StartRequest(BaseModel):
     manual: ManualPosting | None = None
 
 
-def build_router(service: Applications) -> APIRouter:
+def build_router(service: Applications, candidates: Candidates | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/applications", tags=["applications"])
+    found = candidates or Candidates(service.vault)
+
+    def guarded[T](call: Callable[[], T]) -> T:
+        try:
+            return call()
+        except CandidateError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+
+    @router.get("/candidates")
+    def candidate_state(folder: str = Query(...)) -> dict[str, Any]:
+        return guarded(lambda: found.state(folder))
+
+    @router.get("/candidates/view")
+    def candidate_view(
+        folder: str = Query(...),
+        candidate: str = Query(...),
+        stage: str = Query(...),
+        document: str = Query(...),
+    ) -> Response:
+        pdf = guarded(lambda: found.view(folder, candidate, stage, document))
+        headers = {"Content-Disposition": "inline", "Cache-Control": "no-store"}
+        return Response(pdf, media_type="application/pdf", headers=headers)
+
+    @router.put("/candidates/rating")
+    def rate(body: RatingRequest, folder: str = Query(...)) -> dict[str, Any]:
+        return guarded(lambda: found.rate(folder, body.candidate, body.score, body.note))
+
+    @router.put("/candidates/choice")
+    def choose(body: ChoiceRequest, folder: str = Query(...)) -> dict[str, Any]:
+        return guarded(lambda: found.choose(folder, body.candidate, body.margin, body.reason))
+
+    @router.put("/outcome")
+    def outcome(body: OutcomeRequest, folder: str = Query(...)) -> dict[str, Any]:
+        return guarded(lambda: found.outcome(folder, body.outcome))
 
     @router.get("")
     def overview() -> dict:

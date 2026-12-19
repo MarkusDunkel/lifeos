@@ -34,6 +34,7 @@ from lifeos.mcp_server.server import build_mcp
 from lifeos.mcp_server.talk import build_talk_mcp
 from lifeos.modules.ams.router import build_router as ams_router
 from lifeos.modules.ams.service import AmsError, AmsService
+from lifeos.modules.applications.candidates import Candidates
 from lifeos.modules.applications.router import build_router as applications_router
 from lifeos.modules.applications.service import ApplicationError, Applications
 from lifeos.modules.calendar.router import build_router as calendar_router
@@ -225,7 +226,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         files=files,
         sheets=sheets,
     )
-    app.include_router(applications_router(applications))
+    app.include_router(applications_router(applications, Candidates(
+        vault, committer=background_committer(git), timezone=settings.timezone)))  # fmt: skip
     app.include_router(ams_router(AmsService(
         vault, files, applications, committer=background_committer(git),
         timezone=settings.timezone,

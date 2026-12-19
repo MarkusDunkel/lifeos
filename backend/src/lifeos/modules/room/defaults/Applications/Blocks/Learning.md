@@ -23,6 +23,7 @@ access:
     - {path: Career/Applications/Drafts/, note: "applications in work, with the owner's comments so far"}
     - {path: Career/Applications/Archive/, note: "abandoned applications; the owner's comments there still say what he wants"}
     - {path: Career/Applications/AMS/, note: "applications the employment service assigned; only what he asked to keep for good counts"}
+    - {path: Career/Applications/Pairs/, note: "the two pairs that write every application; never changed by it"}
   write:
     - {path: Career/Applications/Knowledge/, note: "rewrites, moves, merges and deletes: whatever makes the knowledge better"}
     - {path: Career/Applications/START.md, note: "when the layout of the knowledge changes"}
@@ -41,7 +42,8 @@ and the documents that went out. It decides which comment holds beyond this appl
 which was about this posting only. Then it maintains the knowledge folder.
 
 The knowledge is **context, not a rulebook**: who the owner is, what he wants an application
-to achieve, and a few principles with their reasons. No prohibitions, no templates, no
+to achieve, and what he decided, each with its reason. It is what both pairs share (see
+[[Pair learning]]); how a letter or a CV is written belongs to each pair and is not kept here. No prohibitions, no templates, no
 "use letter X for role type Y". The sent applications themselves are the examples of his
 taste; the knowledge does not copy them.
 
@@ -108,6 +110,17 @@ for that judgement, not a rulebook:
 - what he wants an application to achieve and how he likes it to read;
 - a few principles, each with the reason behind it, so that a writer can apply the reason to
   a case the principle never named.
+Every application is written by two pairs (`Career/Applications/Pairs/`), each a writer and
+an editor with their own prompts and their own principles of writing. The owner compares
+their candidates and chooses one; a separate agent, the pair learning, changes a pair when it
+clearly loses. The pairs are not yours: you never change a file under `Pairs/`. Your
+knowledge is what both pairs share, and that is the owner: who he is, what he wants, what he
+can defend, how he sounds, what he decided. Do not keep principles of how to write a letter
+or a CV (structure, length, what the letter is for) in the knowledge folder: both pairs read
+it, and it would pull them to the same text. A comment of that kind stays with its
+application: report it as a lesson with scope `here` and say that it is about the writing;
+the pair learning reads the comments and your report itself.
+
 It holds no prohibitions and no lists of forbidden words, no templates, no mapping from a kind
 of role to a model letter or to what carries the letter, no word count for the letter (the
 writer chooses the length for the company), no sentences to reuse, and no "bad/better"
@@ -139,7 +152,7 @@ directory.
      as it is now is material that may help you find things, not a text to preserve.
    The whole folder stays within the word limit the task names. A short folder the writer
    reads completely is worth more than a long one it skims. Use as few files as serve the
-   reader (for example one about the owner and one with the principles); name files you merged
+   reader (for example one about the owner and one for what is new); name files you merged
    away in `delete`. Write in the language of the knowledge files (German). Keep START.md in
    step with the layout.
 4. Answer with the report: the comments with their scope and evidence, what you reworked, facts

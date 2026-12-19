@@ -21,6 +21,7 @@ from lifeos.core.config import Settings
 MIN = 60
 HOUR = 3600
 LEARNING_INTERVAL = 300  # how often the learning agent looks for a sent application
+PAIR_LEARNING_INTERVAL = 3600  # how often the pair learning checks whether a run is due
 DAY = 86400
 
 SERVER = "server"  # worker job on the server
@@ -99,6 +100,8 @@ REFS: dict[str, int] = {
     "kb-learning": 67, "talk-gardener": 68,
     # the job learning: what the started applications show (control room v2, J8)
     "job-learning": 69,
+    # the pair learning: which pair's candidate the owner chooses
+    "pair-learning": 70,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
@@ -587,6 +590,18 @@ def build_catalog(s: Settings) -> Catalog:
             description="After an application to a posting of the pool was started: compares "
             "the choice with the other suggestions of its living scenario and rewrites the "
             "section of the wishes that holds what the choices show. One application per round.",
+        ),  # fmt: skip
+        _job(
+            "pair-learning",
+            "Improve the pair that loses",
+            PAIR_LEARNING_INTERVAL if s.applications_interval > 0 else 0,
+            enabled=bool(s.applications_project),
+            inputs=("applications",),
+            outputs=("applications",),
+            moved_to=ROOM_APPLICATIONS,
+            description="Every application is written by two pairs (writer and editor) and the "
+            "owner chooses one candidate. Counts his choices and, when one pair clearly loses, "
+            "lets an agent make one change to it. Runs at most once a week.",
         ),  # fmt: skip
         _daily(
             "talk-gardener",

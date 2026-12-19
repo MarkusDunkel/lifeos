@@ -8,7 +8,7 @@ sender: applications-circle
 receiver: review-and-send
 summary: The circle handed CV and cover letter to the owner for review.
 trigger: Becomes due when a run of the circle starts; written when the run ends.
-deadline_minutes: 60
+deadline_minutes: 120
 overdue: "deadline passed: no result within {minutes} minutes"
 repair: resume-run
 fix: Open the run of the circle and look where it stopped. "Resume the run at this agent" continues there; nothing that was done is done twice.

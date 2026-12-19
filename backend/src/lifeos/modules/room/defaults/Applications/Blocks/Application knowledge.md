@@ -9,7 +9,8 @@ summary: Everything the agents know about writing applications, in one folder of
 access:
   always:
     - {path: Career/Applications/START.md, note: "where everything lies and in which order to read it"}
-    - {path: Career/Applications/Knowledge/, note: "who the owner is and the principles of his applications, with their reasons: context, not rules"}
+    - {path: Career/Applications/Knowledge/, note: "who the owner is and what he decided, with the reasons: context, not rules; shared by both pairs"}
+    - {path: Career/Applications/Pairs/, note: "the two pairs that write every application: each a writer, an editor and their own principles"}
     - {path: Career/Applications/Master/, note: "the master CV and the personal data"}
   on_demand:
     - {path: Career/Applications/Sent/, note: "every application that was sent, as it went out"}
@@ -24,9 +25,12 @@ One folder of the vault holds everything about applications, and nothing about t
 anywhere else:
 
 - `START.md`: where everything lies and in which order to read it.
-- `Knowledge/`: who the applicant is, and the principles of his applications with their
-  reasons. Context for the writer's judgement, not rules; within a word limit (see
-  [[Learning]]). His sent applications are the examples; the knowledge does not copy them.
+- `Knowledge/`: who the applicant is and what he decided, with the reasons. Context for the
+  writers' judgement, not rules; within a word limit (see [[Learning]]). Both pairs read it.
+- `Pairs/`: the two pairs that write every application. A pair is a writer and an editor that
+  belong together, with their own prompts (`Writer.md`, `Editor.md`), their own principles of
+  writing and a version number (`Pair.md`). The owner compares their candidates blind and
+  chooses; see [[Pair learning]].
 - `Master/`: the master CV, the only source of facts about the applicant.
 - `Drafts/`, `Sent/`, `Archive/`: the applications themselves, one folder each. A sent one
   keeps the first draft, every comment of the owner (`Comments.md`), the text that went out
@@ -37,8 +41,9 @@ there now.
 
 ## Who reads it
 
-The [[Writer]] and the [[Reviewer]] of the [[Application circle]] get `Knowledge/` in full
-with every run. The writer also looks into the other applications when a similar one helps.
+The writer of each pair gets `Knowledge/` and its pair's own files in full with every run,
+and looks into the other applications when a similar one helps. The editors read nothing but
+the posting and the writer's documents.
 
 ## Who changes it
 
@@ -47,7 +52,8 @@ with every run. The writer also looks into the other applications when a similar
   `Knowledge/Lessons.md`.
 - [[Learning]], after an application was sent: it decides which comments hold beyond that
   application and maintains the whole folder `Knowledge/`; every few applications it writes
-  it anew from the sources.
+  it anew from the sources. It never changes a pair.
+- [[Pair learning]]: one change to the pair that clearly loses, with a new version number.
 
 Every change is a commit in the vault and can be undone there.
 

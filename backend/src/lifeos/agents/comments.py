@@ -144,6 +144,16 @@ DEFAULT_TEXTS: dict[str, str] = {
         "**Application circle:** stopped with open findings ({reason}) · would invite "
         "{interview}/5 · as good as the sent ones {quality}/5"
     ),
+    # two pairs wrote the application: the owner compares the candidates blind
+    "report_candidates": (
+        "**Application circle:** {count} candidates are written. Compare them on the review "
+        "page and choose one: first a mark for each writer's draft, then the final versions "
+        "side by side. Which pair wrote which is shown after your choice."
+    ),
+    "report_candidate_single": (
+        "Only one of the two candidates could be shown, so there is nothing to compare; "
+        "this application does not count for the comparison of the pairs."
+    ),
     "report_circle_scores": "Research {research} · Writer {writer} (of 5)",
     "report_circle_points": "**The reviewer's points** (the writer revised them once)",
     "report_circle_open": "**Still open**",

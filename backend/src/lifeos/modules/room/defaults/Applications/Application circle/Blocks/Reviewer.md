@@ -37,6 +37,12 @@ Before the first step of a run it also routes the owner's comments: each to exac
 
 It sits in the middle of the ring; its contract id is `manager` for that reason.
 
+## Pairs
+
+When the vault holds two pairs (`Career/Applications/Pairs/<name>/Editor.md`), each pair's
+editor works with its own prompt and model instead of the one below. The routing of comments
+always comes from this file.
+
 ## Where it works in the vault
 
 Nowhere: it reads only what the code gives it and changes nothing in the vault.

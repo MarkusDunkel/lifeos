@@ -37,6 +37,11 @@ class WriterLetter(LetterPart):
         "strongest evidence for the most important one. For the owner and the reviewer; "
         "it is not printed"
     )
+    project_sheet: str = Field(
+        default="",
+        description="only when <project_sheets> is given: the slug of the project sheet that "
+        'goes out with this application, or "none"',
+    )
 
 
 class Assignment(BaseModel):
@@ -90,6 +95,11 @@ class FreshRead(BaseModel):
     headline: str = Field(description="the line under the name on the CV")
     profile: str = Field(description="the profile text at the top of the CV")
     letter: Letter
+    project_sheet: bool = Field(
+        default=True,
+        description="only when <project_sheet> is given: false if it should not go out with "
+        "this application",
+    )
 
 
 class Review(BaseModel):

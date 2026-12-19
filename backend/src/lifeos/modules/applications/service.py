@@ -61,6 +61,7 @@ STATE_DIR = f"{STATE}/applications"
 INDEX_FILE = f"{STATE_DIR}/index.json"
 BOARD_STATE_FILE = f"{STATE_DIR}/board.json"
 LETTER_GENERATOR = "application-letter"  # the view of the letter in the review package
+NOT_CHOSEN = "no candidate chosen yet, nothing frozen"  # what `sent` answers before the choice
 CV_GENERATOR = "application-cv"
 
 
@@ -634,6 +635,7 @@ class Applications:
         comment of the owner, and ``Application.md`` records the date. ``draft.json`` stays
         in the folder as the structured record of what was sent.
         """
+        from lifeos.modules.applications.candidates import package_names
         from lifeos.modules.reviews.package import PACKAGE_FILE
         from lifeos.modules.reviews.service import ReviewService
         from lifeos.modules.sent.service import application_store
@@ -642,6 +644,10 @@ class Applications:
         folder = entry.get("folder")
         if not folder or not self.vault.resolve(f"{folder}/{PACKAGE_FILE}").is_file():
             return "no review package, nothing frozen"
+        names = package_names(self.vault, folder)
+        if not self.vault.resolve(f"{folder}/{names['draft']}").is_file():
+            # two candidates wait: there are no documents before the owner chose one
+            return NOT_CHOSEN
         day = datetime.now(self.tz).date().isoformat()
         notes: list[str] = []
         with self._lock:
@@ -705,6 +711,7 @@ class Applications:
 
         ``notes`` receives what could not be attached (no sheet, no certificates).
         """
+        from lifeos.modules.applications.candidates import planned, read_choice
         from lifeos.modules.reviews.service import ReviewService
         from lifeos.modules.sent.service import SENT_FILE, build_record, freeze_certificates
         from lifeos.modules.sheets.service import NONE, SheetError, stored_pdf
@@ -738,6 +745,11 @@ class Applications:
         else:
             notes.append("no certificates stored")
         record = build_record(self.vault, folder, day, documents, ticket)
+        choice = read_choice(self.vault, folder)
+        chosen = planned(choice).get(str(choice.get("chosen") or ""))
+        if chosen is not None:  # which pair wrote what went out
+            record["candidate"] = {"key": str(choice["chosen"]), "pair": chosen.get("pair"),
+                                   "version": chosen.get("version")}  # fmt: skip
         write_atomic(
             self.vault.resolve(f"{folder}/{SENT_FILE}"),
             yaml.safe_dump(record, allow_unicode=True, sort_keys=False),

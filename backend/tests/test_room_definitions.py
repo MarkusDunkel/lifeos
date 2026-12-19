@@ -68,7 +68,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     assert set(prompts) == {
         ("applications-circle", "rules"), ("research", "main"), ("research", "update"),
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
-        ("learning", "main"), ("talk-gardener", "main"),
+        ("learning", "main"), ("pair-learning", "main"), ("talk-gardener", "main"),
         ("prescreen", "main"), ("assessment", "main"), ("assessment", "research"),
         ("job-learning", "main"),
     }  # fmt: skip
@@ -77,6 +77,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
                                                          "master"}  # fmt: skip
     assert placeholders(prompts["manager", "main"]) == set()  # it reads with fresh eyes
     assert placeholders(prompts["learning", "main"]) == {"knowledge", "places", "application"}
+    assert placeholders(prompts["pair-learning", "main"]) == {"knowledge", "places"}
     assert placeholders(prompts["research", "main"]) == {"searches"}
     assert placeholders(prompts["assessment", "research"]) == {"searches"}
     assert placeholders(prompts["prescreen", "main"]) == {"wishes", "profiles", "applications"}
@@ -243,6 +244,7 @@ def test_definitions_for_the_page() -> None:
         ("on_demand", "Career/Applications/Drafts/"),
         ("on_demand", "Career/Applications/Archive/"),
         ("on_demand", "Career/Applications/AMS/"),
+        ("on_demand", "Career/Applications/Pairs/"),
         ("write", "Career/Applications/Knowledge/"),
         ("write", "Career/Applications/START.md"),
         ("write", "{application}/Learned.md"),

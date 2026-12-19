@@ -18,6 +18,14 @@ corrections, the writer's version goes to the owner. In a blind test on three ap
 this fresh read beat both the circle's draft and the sent letters. There is no second round:
 the owner decides.
 
+Since 2026-12-19 every application is written twice, by two pairs
+(``lifeos.modules.applications.pairs``): research runs once, then each pair's writer and its
+editor (the reviewer of that pair) make one candidate. Which pair writes which candidate is
+drawn by lot; the owner compares them blind and chooses one
+(``lifeos.modules.applications.candidates``). After he chose, only the winning pair revises.
+An application that was begun before, or a vault without two pairs, is written once, as
+before. Each writer also decides whether a project sheet goes out with its candidate.
+
 What holds beyond one application the learning agent works out after it was sent; only what
 the owner asks to keep for good goes to the lessons file at the end of a run.
 
@@ -34,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import random
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -47,8 +56,10 @@ from pydantic import BaseModel
 from lifeos.agents.config import AgentDef
 from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
 from lifeos.agents.team import AgentBlocked, RunContext, RunResult
+from lifeos.core.extract.text import front_matter
 from lifeos.core.files import FileStore
 from lifeos.core.vault import write_atomic
+from lifeos.modules.applications import candidates as cand
 from lifeos.modules.applications import writer as w
 from lifeos.modules.applications.circle_parts import (
     BUDGET_EUR,
@@ -67,6 +78,7 @@ from lifeos.modules.applications.circle_parts import (
 from lifeos.modules.applications.knowledge import add_lessons
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
 from lifeos.modules.applications.model import Draft, DraftError, Letter, resolve_cv
+from lifeos.modules.applications.pairs import Pair, load_pairs
 from lifeos.modules.applications.profile import (
     COMMENTS_FILE,
     MASTER_FILE,
@@ -76,8 +88,9 @@ from lifeos.modules.applications.profile import (
     load_profile,
 )
 from lifeos.modules.applications.render import MIN_FILL, Rendered, RenderError, render
-from lifeos.modules.applications.review import cv_markdown, letter_markdown
+from lifeos.modules.applications.review import cv_markdown, letter_markdown, package_yaml
 from lifeos.modules.applications.service import write_comments
+from lifeos.modules.reviews.package import PACKAGE_FILE
 from lifeos.modules.room.access import knowledge_text, places_text
 from lifeos.modules.room.checks import param
 from lifeos.modules.room.contracts import (
@@ -94,6 +107,7 @@ from lifeos.modules.room.contracts import (
     check_written,
     ref,
 )
+from lifeos.modules.room.definitions import MAIN, BlockDef
 from lifeos.modules.room.service import APPLICATIONS, CIRCLE, Room
 from lifeos.modules.room.store import Subject
 
@@ -138,17 +152,22 @@ class Circle:
         # checks in the contracts. The agent file gives the defaults for models and effort.
         self.defs = room.definitions
         blocks = {a: self.defs.block(a) for a in (RESEARCH, WRITER, MANAGER, CIRCLE)}
-        self.blocks = blocks
+        # the blocks of the control room; a pair puts its own writer and editor in their place
+        self.base_blocks: dict[str, BlockDef | None] = blocks
+        self.blocks: dict[str, BlockDef | None] = dict(blocks)
+        self.pairs, self.pair_problems = load_pairs(ctx.vault, self.defs)
+        self.pair: Pair | None = None  # whose candidate is being written
+        self.candidate = "1"
 
         def setting(block: str, key: str, default: Any) -> Any:
             found = blocks[block]
             return found.setting(key, default) if found else default
 
-        self.effort: dict[str, str] = {
+        self.effort_defaults: dict[str, str] = {
             "research": "medium", "write": "high", "review": "high",
         } | (raw.get("effort") or {})  # fmt: skip
-        for step, block in (("research", RESEARCH), ("write", WRITER), ("review", MANAGER)):
-            self.effort[step] = str(setting(block, "effort", self.effort[step]))
+        self.effort: dict[str, str] = {}
+        self._efforts()
         self.names: dict[str, str] = w.DEFAULT_FILES | (raw.get("files") or {})
         self.max_searches = int(setting(RESEARCH, "max_searches", raw.get("max_searches", 5)))
         self.models: dict[str, Any] = dict(raw.get("models") or {})
@@ -203,6 +222,8 @@ class Circle:
         self.updates: list[MasterUpdate] = []
         self.applied = apply_updates(self.master_data, [], self.origins)
         self.previous = w.read_text(ctx, f"{self.folder}/{self.names['draft']}")
+        self.first: Draft | None = None  # the writer's draft, before its editor read it
+        self.sheets = self._sheets()  # the project sheets a writer can attach
         self.research_rel = f"{self.folder}/{self.names['research']}"
         # the owner's comments of earlier rounds on this application, as the last run left them
         self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
@@ -221,6 +242,110 @@ class Circle:
             b.doc.json() for b in blocks.values() if b is not None
         ]
 
+    # -- pairs and candidates ---------------------------------------------------------------------
+
+    def _efforts(self) -> None:
+        """How hard each step thinks: what the block of its agent says, else the agent file."""
+        for step, agent in (("research", RESEARCH), ("write", WRITER), ("review", MANAGER)):
+            block = self.blocks.get(agent)
+            default = self.effort_defaults[step]
+            self.effort[step] = str(block.setting("effort", default) if block else default)
+
+    def _prompt(self, agent: str, name: str = MAIN) -> str:
+        """A prompt of ``agent``: the pair's when a pair writes, else the control room's."""
+        block = self.blocks.get(agent)
+        if block is not None and name in block.prompts:
+            return block.prompts[name]
+        return self.defs.prompt(agent, name)
+
+    @property
+    def compare(self) -> bool:
+        """Two candidates are written side by side, each kept on its own."""
+        plan: list[dict[str, Any]] = self.state.get("plan") or []
+        return len(plan) > 1
+
+    def _plan(self) -> list[dict[str, Any]]:
+        """Who writes this run. After the owner chose, only the winning pair. An application
+        begun before there were candidates is finished as one. Otherwise two pairs, by lot;
+        a second run before the choice keeps the lot, so each pair revises its own draft."""
+        by_key = {p.key: p for p in self.pairs}
+        first = self.pairs[0] if self.pairs else None
+
+        def entry(key: str, pair: Pair | None) -> dict[str, Any]:
+            return {"key": key, "pair": pair.key if pair else None,
+                    "version": pair.version if pair else None,
+                    "label": pair.label if pair else None}  # fmt: skip
+
+        choice = cand.read_choice(self.ctx.vault, self.folder)
+        named = cand.planned(choice)
+        chosen = str(choice.get("chosen") or "")
+        if chosen in named:
+            return [entry(chosen, by_key.get(str(named[chosen].get("pair"))) or first)]
+        if len(self.pairs) < 2 or (self.previous and not named):
+            return [entry("1", first)]
+        if set(named) == {"1", "2"} and all(str(named[k].get("pair")) in by_key for k in named):
+            return [entry(k, by_key[str(named[k]["pair"])]) for k in ("1", "2")]
+        drawn = random.sample(self.pairs[:2], 2)
+        return [entry("1", drawn[0]), entry("2", drawn[1])]
+
+    def _use(self, index: int) -> None:
+        """Work as the pair of candidate ``index`` of the plan from here on."""
+        plan: dict[str, Any] = self.state["plan"][index]
+        self.candidate = str(plan["key"])
+        self.pair = next((p for p in self.pairs if p.key == plan.get("pair")), None)
+        self.blocks = dict(self.base_blocks)
+        if self.pair is not None:
+            self.blocks[WRITER], self.blocks[MANAGER] = self.pair.writer, self.pair.editor
+        self._efforts()
+        self._definition_refs = [b.doc.json() for b in self.blocks.values() if b is not None]
+        if self.compare:  # each pair revises what it wrote itself
+            self.previous = w.read_text(self.ctx, cand.candidate_rel(
+                self.folder, self.candidate, f"{cand.FINAL}.json"))  # fmt: skip
+
+    def _sheets(self) -> dict[str, dict[str, str]]:
+        """The project sheets of the vault: slug -> title and text."""
+        from lifeos.modules.sheets.service import SHEETS_DIR, TEXT_FILE, Sheets
+
+        found: dict[str, dict[str, str]] = {}
+        try:
+            for sheet in Sheets(self.ctx.vault, self.files).list():
+                text = w.read_text(self.ctx, f"{SHEETS_DIR}/{sheet['slug']}/{TEXT_FILE}")
+                if text.strip():
+                    found[str(sheet["slug"])] = {"title": str(sheet["title"]), "text": text}
+        except Exception:  # a broken sheet must not stop an application
+            log.exception("the project sheets could not be read")
+        return found
+
+    def _sheet(self) -> str:
+        """What the pair decided about the project sheet: a slug, ``none``, or empty when it
+        did not say (then the application keeps what it had)."""
+        said = (self.letter.project_sheet if self.letter else "").strip()
+        return said if said == "none" or said in self.sheets else ""
+
+    def _sheet_task(self) -> list[str]:
+        """What the letter call is told about the project sheets."""
+        if not self.sheets:
+            return []
+        listed = "\n\n".join(f'<sheet slug="{slug}" title="{s["title"]}">\n{s["text"].strip()}'
+                             "\n</sheet>" for slug, s in self.sheets.items())  # fmt: skip
+        note = (
+            "<project_sheets> holds the one-page project sheets the owner can send along with "
+            "an application, as the company would read them. Decide whether one of them goes "
+            "out with this application: set `project_sheet` to its slug (in the language of "
+            'the application), or to "none" when it would not help this reader for this '
+            "posting. If none goes out, the letter does not mention a project sheet. A comment "
+            "of the owner about the project sheet decides."
+        )
+        try:
+            summary = front_matter(w.read_text(self.ctx, f"{self.folder}/Application.md"))
+        except ValueError:
+            summary = {}
+        current = str(summary.get("project_sheet") or "").strip()
+        if current and self.state.get("revision"):
+            note += (f" For this application it is `{current}` now: keep that unless a comment "
+                     "asks for something else.")  # fmt: skip
+        return [w.tag("project_sheets", listed), note]
+
     # -- model access and bookkeeping -----------------------------------------------------------
 
     def _llm(self, step: str) -> Llm:
@@ -228,7 +353,8 @@ class Circle:
         # set: a model other than the writer's reads the draft
         fallbacks = {"cv": "write", "letter": "write", "brief": "review"}
         owner = {"research": RESEARCH, "cv": WRITER, "letter": WRITER}.get(step, MANAGER)
-        block = self.blocks.get(owner)
+        # the routing of comments comes before any pair works: the control room's block
+        block = (self.base_blocks if step == "brief" else self.blocks).get(owner)
         own: Any = None
         if block is not None:  # the agent's block file names its model, per call or for all
             per_call: Any = block.setting("models", {})
@@ -387,10 +513,12 @@ class Circle:
         same = bool(old) and old.get("order") == self._order_key()
         broken = last is not None and last.outcome in ("running", "error")
         # a run of an earlier circle is not continued: it starts anew
-        current = old.get("ring") == list(AGENTS) and old.get("center") == list(CENTER)
+        current = (old.get("ring") == list(AGENTS) and old.get("center") == list(CENTER)
+                   and bool(old.get("plan")))  # fmt: skip
         if last is not None and broken and same and current and not last.data.get("fresh"):
             self.run_no, self.state = last.number, old
             store.reopen_run(last.number)
+            self._use(int(old.get("at", 0)))
             self._load(old)
             self._absorb([MasterUpdate.model_validate(u) for u in old["updates"]])
             waiting = self.state["queue"][0] if self.state["queue"] else MANAGER
@@ -408,10 +536,15 @@ class Circle:
             "revision": bool(self.previous and self.numbered),
             "spent": {"usd": 0.0, "list_usd": 0.0, "tokens": 0, "searches": 0},
             "cv": None, "letter": None, "review": None, "updates": [],
+            # who writes: one candidate, or two side by side; which one is at work; what
+            # the finished ones made
+            "plan": self._plan(), "at": 0, "done": [],
         }  # fmt: skip
+        self._use(0)
+        self.state["revision"] = bool(self.previous and self.numbered)
         self.run_no = store.start_run(CIRCLE, self.ticket, self.room.now(), {}).number
-        self._event("run_started", comments=len(self.numbered),
-                    revision=self.state["revision"])  # fmt: skip
+        self._event("run_started", comments=len(self.numbered), revision=self.state["revision"],
+                    candidates=len(self.state["plan"]))  # fmt: skip
         self.room.circle_started(self.ticket, self.run_no)
         if self.numbered:
             self._brief()
@@ -655,8 +788,8 @@ class Circle:
         mine = self._mine_line(WRITER)
         if mine:
             mine += " Facts about the owner in any comment still go into master_updates."
-        system = self.defs.prompt(WRITER, "cv").format(**self._common(WRITER),
-                                                       places=self._places("cv"))  # fmt: skip
+        system = self._prompt(WRITER, "cv").format(**self._common(WRITER),
+                                                   places=self._places("cv"))  # fmt: skip
         current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
         pages: int | None = None
         problems: list[str] = []
@@ -684,7 +817,7 @@ class Circle:
         language = {"de": "German", "en": "English"}[part.language]
         _, task = self._tasks()
         places = self._places("letter")
-        system = self.defs.prompt(WRITER, "letter").format(**self._common(WRITER), places=places)
+        system = self._prompt(WRITER, "letter").format(**self._common(WRITER), places=places)
         cv = self._cv_text(Draft(language=part.language, cv=part.cv, letter=PLACEHOLDER))
         words = (
             "Choose the length that serves this posting and this company; the letter fits on "
@@ -696,8 +829,9 @@ class Circle:
         problems: list[str] = []
         for attempt in range(RETRIES + 1):
             extra = self._rework(current, todo, checks=attempt > 0) if current else []
-            pieces = [*self._base(), w.tag("cv", cv), self._mine_line(WRITER),
-                      f"{task} Write it in {language}. {words}", *extra]  # fmt: skip
+            pieces = [*self._base(), w.tag("cv", cv), *self._sheet_task(),
+                      self._mine_line(WRITER), f"{task} Write it in {language}. {words}",
+                      *extra]  # fmt: skip
             prompt = "\n\n".join(p for p in pieces if p)
             self.letter = cast(WriterLetter, self._parse("letter", WRITER, system, prompt,
                                                          WriterLetter, files=True))  # fmt: skip
@@ -816,7 +950,9 @@ class Circle:
         self._event("step_started", MANAGER, round=self.state["round"])
         self._again(WRITER, read=Check(GREEN, f"taken over by {AGENT_LABELS[MANAGER]}"))
         rendered: Rendered | None = None
+        self.first = None
         if self.cv is not None and self.letter is not None:
+            self.first = self._writer_draft()  # what the writer made, before its editor reads
             rendered, failed = self._render(self._writer_draft())
             if rendered is None:
                 stored: dict[str, list[str]] = self.state["problems"]
@@ -848,6 +984,16 @@ class Circle:
         draft = self._writer_draft()
         parts = [w.tag("posting", self.posting), w.tag("cv", self._cv_text(draft)),
                  w.tag("letter", self._letter_text(draft))]  # fmt: skip
+        if self.sheets:
+            sheet = self._sheet()
+            if sheet in self.sheets:
+                parts += [w.tag("project_sheet", self.sheets[sheet]["text"]),
+                          "<project_sheet> goes out with this application as a third document. "
+                          "Set `project_sheet` to false if it should not go out with it; then "
+                          "your letter does not mention it."]  # fmt: skip
+            elif sheet == "none":
+                parts.append("No project sheet goes out with this application: the letter does "
+                             "not mention one.")  # fmt: skip
         said = [p for p in (w.tag("earlier_comments", self.earlier) if self.earlier else "",
                             self.owner) if p]  # fmt: skip
         if said:
@@ -858,7 +1004,7 @@ class Circle:
     def _read_fresh(self) -> str:
         """The reviewer reads the application with fresh eyes and writes the cover letter and
         the head of the CV again. Its version passes the fixed checks, or the writer's goes."""
-        system = self.defs.prompt(MANAGER).format(**self._common(MANAGER), rubrics="")
+        system = self._prompt(MANAGER).format(**self._common(MANAGER), rubrics="")
         base = self._fresh_prompt()
         cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
         prompt, read, problems = base, None, []
@@ -885,7 +1031,10 @@ class Circle:
         else:
             why, decision = EDITED, f"{EDITED}: to the owner"
             self.cv = cv.model_copy(update={"cv": chosen})
-            self.letter = letter.model_copy(update={"letter": read.letter})
+            changed: dict[str, Any] = {"letter": read.letter}
+            if not read.project_sheet and self._sheet() in self.sheets:
+                changed["project_sheet"] = "none"  # the editor sends it without the sheet
+            self.letter = letter.model_copy(update=changed)
         text = (f"# Fresh read\n\nWould have invited the documents as they came: {read.invite} "
                 f"of 5\n\n{read.judgement}\n")  # fmt: skip
         self._record({"scores": {}, "failing": [], "summary": read.judgement, "start": None,
@@ -903,7 +1052,8 @@ class Circle:
 
     def _record(self, record: dict[str, Any]) -> None:
         verdicts: list[dict[str, Any]] = self.state["verdicts"]
-        verdicts.append({"round": self.state["round"], "step": self.state["step"]} | record)
+        verdicts.append({"round": self.state["round"], "step": self.state["step"],
+                         "candidate": self.candidate} | record)  # fmt: skip
 
     def _revise(self, start: str, todo: dict[str, Todo], summary: str,
                 shown: dict[str, Any]) -> str | None:  # fmt: skip
@@ -959,9 +1109,14 @@ class Circle:
                     self._save()
                     continue
                 why = self._manage()
-                self._save()
                 if why is not None:
-                    return self._finish(why)
+                    self._keep(why)
+                    more = self._advance()
+                    self._save()
+                    if more:
+                        continue
+                    return self._finish()
+                self._save()
         except AgentBlocked:
             self.room.store.end_run(self.run_no, self.room.now(), "blocked", "question to the "
                                     "owner", self.cost_eur)  # fmt: skip
@@ -987,8 +1142,115 @@ class Circle:
         except Exception:  # the original error matters, not a second one while recording it
             log.exception("recording the failure of run %s failed", self.run_no)
 
-    def _finish(self, why: str) -> RunResult:
-        passed = why in PASSED
+    # -- candidates: keeping one, going on to the next --------------------------------------------
+
+    def _keep(self, why: str) -> None:
+        """The candidate is done: remember what its writer made, what its editor made of it,
+        and how it ended, before the next pair starts from nothing."""
+        final = self._writer_draft() if self.cv is not None and self.letter is not None else None
+        first = self.first or final
+        usable = final is not None and self._render(final)[0] is not None
+        verdicts: list[dict[str, Any]] = self.state["verdicts"]
+        nothing: dict[str, Any] = {}
+        last = next((v for v in reversed(verdicts) if v.get("candidate") == self.candidate),
+                    nothing)  # fmt: skip
+        plan: dict[str, Any] = self.state["plan"][int(self.state["at"])]
+        entry: dict[str, Any] = plan | {
+            "why": why,
+            "passed": why in PASSED,
+            "usable": usable,
+            "draft": first.model_dump() if first else None,
+            "final": final.model_dump() if final else None,
+            "cv": self.cv.model_dump() if self.cv else None,
+            "letter": self.letter.model_dump() if self.letter else None,
+            "taken": dict(cast("dict[str, Any]", self.state["taken"])),
+            "invite": last.get("interview"),
+            "summary": last.get("summary") or "",
+            "sheet": self._sheet() or None,
+        }
+        if first is not None and final is not None:
+            entry["kept"] = cand.kept_share(first.letter, final.letter)
+            entry["words"] = {"draft": count_words(first.letter),
+                              "final": count_words(final.letter)}  # fmt: skip
+        cast("list[dict[str, Any]]", self.state["done"]).append(entry)
+        self._event("candidate_done", MANAGER, candidate=self.candidate, outcome=why,
+                    usable=usable)  # fmt: skip
+
+    def _advance(self) -> bool:
+        """Go on to the next candidate of the plan: its pair starts at the writer, with the
+        same research and the same comments. False when all are written."""
+        plan: list[dict[str, Any]] = self.state["plan"]
+        if int(self.state["at"]) + 1 >= len(plan):
+            return False
+        self.state["at"] = int(self.state["at"]) + 1
+        self.cv = self.letter = self.review = self.first = None
+        self.state["round"] = 1
+        self.state["queue"] = [WRITER]
+        self.state["todo"] = {}
+        cast("dict[str, Any]", self.state["problems"]).pop(WRITER, None)
+        cast("dict[str, Any]", self.state["taken"]).pop(WRITER, None)
+        self._use(int(self.state["at"]))
+        self.state["revision"] = bool(self.previous and self.numbered)
+        self._event("candidate_started", WRITER, candidate=self.candidate)
+        self.ctx.step(f"circle: candidate {self.candidate} of {len(plan)} begins")
+        return True
+
+    def _restore(self, entry: dict[str, Any]) -> None:
+        """Work on a finished candidate again: its documents and how its comments were read."""
+        self.cv = w.CvPart.model_validate(entry["cv"])
+        self.letter = WriterLetter.model_validate(entry["letter"])
+        self.state["taken"] = entry["taken"]
+        self.candidate = str(entry["key"])
+
+    def _write_candidates(self, usable: list[dict[str, Any]]) -> None:
+        """Two candidates stand side by side: keep each in the folder, and start the owner's
+        choice anew. When only one can be shown, it is the application's documents at once."""
+        vault, folder = self.ctx.vault, self.folder
+        done: list[dict[str, Any]] = self.state["done"]
+        for entry in usable:
+            key = str(entry["key"])
+            for stage in (cand.DRAFT, cand.FINAL):
+                cand.store(vault, folder, key, stage, Draft.model_validate(entry[stage]),
+                           self.profile.master)  # fmt: skip
+            vault.resolve(cand.candidate_rel(folder, key, f"{cand.EDITED}.json")).unlink(
+                missing_ok=True)  # fmt: skip
+        both = len(usable) == len(done) and all(c["passed"] for c in done)
+        choice: dict[str, Any] = {
+            "ticket": self.ticket, "run": self.run_no, "created": date.today().isoformat(),
+            "assigned": self.assigned,
+            # a vote for the pair learning only when two full candidates stood side by side
+            "counts": both and len(done) > 1,
+            "candidates": {
+                str(c["key"]): {k: c.get(k) for k in ("pair", "version", "label", "passed",
+                                                      "usable", "invite", "summary", "kept",
+                                                      "words", "sheet")} | {"outcome": c["why"]}
+                for c in done
+            },
+        }  # fmt: skip
+        names = {k: self.names[k] for k in ("draft", "letter_text", "cv_text")}
+        if len(usable) == 1:  # nothing to compare: the one that can be shown is taken
+            key = str(usable[0]["key"])
+            cand.adopt(vault, folder, key, names)
+            choice |= {"chosen": key, "auto": True,
+                       "chosen_at": self.room.now()}  # fmt: skip
+        else:  # the documents of an earlier round would be taken for the choice
+            for name in names.values():
+                vault.resolve(f"{folder}/{name}").unlink(missing_ok=True)
+        cand.write_choice(vault, folder, choice)
+
+    def _finish(self) -> RunResult:
+        done: list[dict[str, Any]] = self.state["done"]
+        usable = [c for c in done if c["usable"]]
+        if not usable:
+            found = [p for items in self._open_problems().values() for p in items]
+            raise RuntimeError("the draft still fails the checks: "
+                               + ("; ".join(found) or "it cannot be rendered"))  # fmt: skip
+        compare = self.compare
+        lead = usable[0]  # whose bookkeeping the report shows
+        self._restore(lead)
+        passed = all(c["passed"] for c in done)
+        failed = next((c for c in done if not c["passed"]), None)
+        why = str(lead["why"]) if failed is None else str(failed["why"])
         draft = self._writer_draft()
         rendered, problems = self._render(draft)
         if rendered is None:
@@ -1003,10 +1265,21 @@ class Circle:
         }
         for stale in (names["letter"], names["cv"]):  # PDFs of earlier runs would mislead
             ctx.vault.resolve(f"{folder}/{stale}").unlink(missing_ok=True)
-        write_atomic(ctx.vault.resolve(out["draft"]), draft.model_dump_json(indent=1) + "\n")
-        w.write_review_package(ctx, folder, names, draft, self.profile)
-        if not self.previous:
-            w.write_first_draft(ctx, folder, draft, self.profile)
+        if compare:
+            self._write_candidates(usable)
+            labels = {"letter": ctx.texts("report_letter"), "cv": ctx.texts("report_cv"),
+                      "notes": ctx.texts("review_notes"),
+                      "research": ctx.texts("review_research")}  # fmt: skip
+            write_atomic(ctx.vault.resolve(f"{folder}/{PACKAGE_FILE}"),
+                         package_yaml(ctx.ticket.title, ctx.ticket.ref, names, labels))  # fmt: skip
+        else:
+            write_atomic(ctx.vault.resolve(out["draft"]), draft.model_dump_json(indent=1) + "\n")
+            w.write_review_package(ctx, folder, names, draft, self.profile)
+            if not self.previous:
+                w.write_first_draft(ctx, folder, draft, self.profile)
+            sheet = self._sheet()
+            if sheet:  # the pair decided whether the project sheet goes out with it
+                cand.update_summary(ctx.vault, folder, {"project_sheet": sheet})
         # every comment of the owner on this application, readable next to its documents
         ticket_comments = [self.numbered[n].split("\n", 1)[-1] for n in sorted(self.numbered)
                            if n <= self.plain]  # fmt: skip
@@ -1017,20 +1290,34 @@ class Circle:
 
         # the PDFs of this run: what the circle hands over (C3)
         base = f"applications/{self.name}/runs/{self.run_no}"
-        for rel, data in ((f"{base}/{names['cv']}", rendered.cv),
-                          (f"{base}/{names['letter']}", rendered.letter)):  # fmt: skip
+        stored = [(f"{base}/{names['cv']}", rendered.cv),
+                  (f"{base}/{names['letter']}", rendered.letter)]  # fmt: skip
+        for other in usable[1:]:
+            made, _ = self._render(Draft.model_validate(other["final"]))
+            if made is not None:
+                stored += [
+                    (f"{base}/candidate-{other['key']}-{names['cv']}", made.cv),
+                    (f"{base}/candidate-{other['key']}-{names['letter']}", made.letter),
+                ]
+        for rel, data in stored:
             path = self.files.resolve(rel)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         verdicts: list[dict[str, Any]] = self.state["verdicts"]
-        last = verdicts[-1] if verdicts else {}
+        nothing: dict[str, Any] = {}
+        last = next((v for v in reversed(verdicts) if v.get("candidate") == lead["key"]),
+                    verdicts[-1] if verdicts else nothing)  # fmt: skip
         note = "" if passed else f"ended with open findings ({why})"
+        if compare and len(usable) > 1:
+            outcome = f"{len(usable)} candidates wait for the owner's choice"
+        else:
+            outcome = why if passed else f"stopped: {why}"
         self.room.result(self.ticket, self.run_no, {
             "cv_pdf": ref(f"{base}/{names['cv']}", "files", self.files.root),
             "letter_pdf": ref(f"{base}/{names['letter']}", "files", self.files.root),
             "ticket": {"number": self.ticket, "url": ctx.ticket.url,
                        "status": ctx.contract.ai.review},
-            "outcome": why if passed else f"stopped: {why}",
+            "outcome": outcome,
         }, note=note)  # fmt: skip
 
         answers = self._answers()
@@ -1038,8 +1325,15 @@ class Circle:
         plain = [a for n, a in sorted(answers.items()) if n <= self.plain]
         responses = w.answer_rounds(ctx, self.reviewed, answers)
         searches = int(self.state["spent"]["searches"])
-        report = w.build_report(ctx, out, self.research_rel, notes, None, [], [], searches, plain)
-        report += "\n\n" + self._circle_report(why, last)
+        if compare and len(usable) > 1:
+            # blind: nothing here says which pair wrote which, or what an editor thought
+            report = self._compare_report(len(usable), plain, searches)
+        else:
+            report = w.build_report(ctx, out, self.research_rel, notes, None, [], [], searches,
+                                    plain)  # fmt: skip
+            report += "\n\n" + self._circle_report(why, last)
+            if compare:
+                report += "\n\n" + ctx.texts("report_candidate_single")
         if self.reviewed:
             report += "\n\n" + w.review_answers(ctx, self.reviewed, answers)
         if self.applied.done or self.applied.rejected:
@@ -1053,6 +1347,10 @@ class Circle:
             paths += learned
         if self.assigned and len(lessons) < len(w.lessons_of(answers.values(), self.origins)):
             report += "\n\n" + w.ASSIGNED_REPORT
+        if self.pair_problems:
+            report += "\n\n" + "\n".join(
+                ["**Pairs that could not be used**", *(f"- {p}" for p in self.pair_problems)]
+            )
         if self.settings.public_url:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
@@ -1061,8 +1359,12 @@ class Circle:
                                 "edited": why == EDITED,
                                 "why": why, "rounds": int(self.state["round"]),
                                 "scores": last.get("scores") or {},
-                                "interview": last.get("interview"),
-                                "quality": last.get("quality")}  # fmt: skip
+                                "interview": None if compare else last.get("interview"),
+                                "quality": last.get("quality"),
+                                "candidates": [
+                                    {k: c.get(k) for k in ("key", "pair", "version", "why",
+                                                           "passed", "usable", "kept")}
+                                    for c in done]}  # fmt: skip
         self._save()
         self.room.store.end_run(self.run_no, self.room.now(), "passed" if passed else "red",
                                 why, self.cost_eur)  # fmt: skip
@@ -1070,6 +1372,26 @@ class Circle:
         company = ctx.ticket.title.split(" – ", 1)[0]
         return RunResult(report=report, summary=company, paths=[*paths, *responses],
                          cost_eur=ctx.cost_eur)  # fmt: skip
+
+    def _compare_report(self, count: int, plain: list[w.FeedbackItem], searches: int) -> str:
+        """The report while the owner has not chosen: where to compare, nothing that tells
+        the candidates apart."""
+        t = self.ctx.texts
+        lines = [t("report_candidates", count=count)]
+        if plain:
+            lines += ["", t("report_comments")] + [
+                t("report_comment_general" if item.general else "report_comment_this",
+                  comment=item.comment, understood=item.understood)
+                for item in plain
+            ]  # fmt: skip
+        name = self.research_rel.rsplit("/", 1)[-1]
+        lines += ["", t("report_research", searches=searches,
+                        link=f"{name} (`{self.research_rel}`)")]  # fmt: skip
+        if self.settings.public_url:
+            url = (f"{self.settings.public_url.rstrip('/')}/control-room"
+                   f"?process={CIRCLE}&run={self.run_no}")  # fmt: skip
+            lines += ["", t("report_circle_link", url=url)]
+        return "\n".join(lines)
 
     def _answers(self) -> dict[int, w.FeedbackItem]:
         """How each comment of the owner was read, by the agent that took it."""
