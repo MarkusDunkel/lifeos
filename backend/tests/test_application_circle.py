@@ -799,3 +799,34 @@ def test_without_points_the_writers_draft_goes_out_as_it_is(world: World) -> Non
     assert llm.kinds == ["research", "CvPart", "WriterLetter", "ReviewNotes"]
     assert (world.last.outcome, world.last.stop_reason) == ("passed", ACCEPTED)
     assert world.sent_draft()["cv"]["headline"] == cv().cv.headline
+
+
+def test_a_line_that_breaks_badly_is_asked_about_once_and_never_fails(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lonely = 'CV: a text breaks badly, its last line holds only "Docker" (…mit / Docker)'
+    monkeypatch.setattr(circle_module, "check_lines", lambda found: [lonely])
+    llm = Script()
+    world.run(llm)
+    assert llm.kinds == ["research", "CvPart", "CvPart", "WriterLetter", "ReviewNotes",
+                         "Revision", "Revision"]  # fmt: skip
+    assert lonely in llm.prompts("CvPart")[1] and lonely in llm.prompts("Revision")[1]
+    assert (world.last.outcome, world.last.stop_reason) == ("passed", EDITED)
+
+
+def test_the_revision_may_change_cv_points_and_names_what_it_cut(world: World) -> None:
+    first = cv().cv.positions[0]
+    point = first.bullets[0].model_copy(update={"text": "Mitarbeit an der KI-Governance"})
+    changed = first.model_copy(update={"bullets": [point, *first.bullets[1:]]})
+    revision = fresh().model_copy(
+        update={"positions": [changed], "cut": ["den SQL-Satz: Platz für den neuen Absatz"]}
+    )
+    llm = Script(Revision=[revision])
+    world.run(llm)
+    assert "<cv_selection>" in llm.prompts("Revision")[0]
+    sent = world.sent_draft()
+    assert sent["cv"]["positions"][0]["bullets"][0]["text"] == "Mitarbeit an der KI-Governance"
+    assert [p["id"] for p in sent["cv"]["positions"]] == [p.id for p in cv().cv.positions]
+    report = world.gh.comments[-1][1]
+    assert "What the writer cut without a point" in report
+    assert "- den SQL-Satz: Platz für den neuen Absatz" in report

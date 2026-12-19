@@ -449,7 +449,11 @@ conversation it wrote the letter in (`agents/llm.py` `Conversation`: Claude Code
 session with `--session-id`/`--resume`, the API sends the earlier messages again). The
 writer takes or declines each point with one sentence why and returns the letter and the
 head of the CV whole; after a restart the conversation is gone and it gets its task and its
-own version once more. The points and answers are kept in `candidates/<n>/review.md`. Which
+own version once more. In the revision the writer may also change the points of CV entries,
+and it names what it cut without a point asking (`cut`). The points, answers and cuts are kept
+in `candidates/<n>/review.md`. A CV text whose last line holds only one or two words
+(`render.lonely_ends`) is a soft check: the writer is asked once to reword it, nothing fails
+on it. Which
 pair writes candidate 1 is drawn by lot. Each candidate is stored in the application's
 folder (`candidates/<n>/draft.json|final.json` and both as text), `choice.yaml` holds the
 mapping, the job matcher's fit for the posting (`fit`, so that wins can be read by fit) and

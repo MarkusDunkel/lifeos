@@ -105,8 +105,8 @@ How to read the votes.
 - Work out yourself where a lost choice comes from. A low mark on the draft points to the
   writer or to the pair's knowledge: the material was not him. A high mark on the draft and
   a lost choice points to the review: its points pulled the letter away from him, or missed
-  what the reader needed. `candidates/<n>/review.md` holds the reviewer's points and which
-  of them the writer took or declined, with why. `kept` says how much of the draft survived
+  what the reader needed. `candidates/<n>/review.md` holds the reviewer's points, which
+  of them the writer took or declined, with why, and what it cut without a point asking. `kept` says how much of the draft survived
   the revision.
 - What he changed in the chosen version afterwards, his comments (`Comments.md`) and, once
   it was sent, what the learning agent took from it (`Learned.md`) show what even the winner

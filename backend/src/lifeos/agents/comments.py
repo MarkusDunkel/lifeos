@@ -132,6 +132,7 @@ DEFAULT_TEXTS: dict[str, str] = {
         "checks, so its draft is here · the reviewer would have invited it {interview}/5"
     ),
     "report_circle_review": "**The reviewer's points and the writer's answers**",
+    "report_circle_cut": "**What the writer cut without a point asking for it**",
     "report_circle_passed": (
         "**Application circle:** the reviewer had no point to change · would invite "
         "{interview}/5 · as good as the sent ones {quality}/5"

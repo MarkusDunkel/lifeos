@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from lifeos.modules.applications.model import Letter
+from lifeos.modules.applications.model import ChosenEducation, ChosenPosition, Letter
 from lifeos.modules.applications.render import MIN_FILL
 from lifeos.modules.applications.writer import LetterPart
 
@@ -120,6 +120,20 @@ class Revision(BaseModel):
         description='the slug of the project sheet that goes out, "none", or empty to keep '
         "your earlier choice",
     )
+    positions: list[ChosenPosition] = Field(
+        default_factory=list[ChosenPosition],
+        description="only the CV positions you change, each whole as in <cv_selection> (id, "
+        "title, all its points); empty = all stay as they are",
+    )
+    education: list[ChosenEducation] = Field(
+        default_factory=list[ChosenEducation],
+        description="only the education entries you change, each whole; empty = keep",
+    )
+    cut: list[str] = Field(
+        default_factory=list[str],
+        description="what you removed from the letter or the CV that no point asked for, each "
+        "with why in one sentence; empty if you removed nothing else",
+    )
 
 
 class Review(BaseModel):
@@ -184,6 +198,14 @@ def check_fill(pages: int | None, fill: float, least: float = MIN_FILL) -> list[
     return [f"CV: the second page is filled only {fill:.0%} down (at least {least:.0%}): "
             "choose more relevant entries or points from the master CV so that it fills, or "
             "shorten the CV to one page"]  # fmt: skip
+
+
+def check_lines(lonely: list[str]) -> list[str]:
+    """Lines of the CV that end with one or two words on their own (render.lonely_ends).
+    A soft check: the writer is asked once to reword, nothing fails on it."""
+    return [f'CV: a text breaks badly, its last line holds only "{end.split(" / ")[-1]}" '
+            f"({end}): reword that text a little, shorter or longer, so that its last line "
+            "is not one or two words; keep what it says" for end in lonely]  # fmt: skip
 
 
 def fact_of(problem: str) -> str:

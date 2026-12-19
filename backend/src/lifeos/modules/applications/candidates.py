@@ -132,7 +132,8 @@ REVIEW_FILE = "review.md"  # per candidate: the reviewer's points and the writer
 
 
 def store_review(vault: Vault, folder: str, key: str, invite: Any, judgement: str,
-                 points: list[dict[str, Any]], answers: list[dict[str, Any]]) -> str:  # fmt: skip
+                 points: list[dict[str, Any]], answers: list[dict[str, Any]],
+                 cut: list[str] | None = None) -> str:  # fmt: skip
     """Keep what the reviewer said about a candidate's draft and how its writer answered."""
     said = {int(a["point"]): a for a in answers if "point" in a}
     lines = ["# Review", "", f"Would invite the draft: {invite or '–'} of 5", "", judgement]
@@ -143,6 +144,8 @@ def store_review(vault: Vault, folder: str, key: str, invite: Any, judgement: st
         a = said.get(i)
         if a:
             lines.append(f"   → {'taken' if a.get('taken') else 'declined'}: {a.get('why', '')}")
+    if cut:
+        lines += ["", "## Cut without a point", "", *(f"- {c}" for c in cut)]
     rel = candidate_rel(folder, key, REVIEW_FILE)
     write_atomic(vault.resolve(rel), "\n".join(lines).rstrip() + "\n")
     return rel

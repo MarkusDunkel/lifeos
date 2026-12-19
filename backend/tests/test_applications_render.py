@@ -327,3 +327,16 @@ def test_no_line_of_the_contact_row_starts_with_the_separator(vault: Vault) -> N
     lines = [line.strip() for line in text.splitlines() if "|" in line or "github" in line]
     assert len(lines) > 1  # the row wraps
     assert not any(line.startswith("|") or line.endswith("|") for line in lines)
+
+
+def test_a_text_whose_last_line_holds_one_word_is_found(vault: Vault) -> None:
+    from lifeos.modules.applications.render import render
+
+    plain = render(draft(), load_profile(vault), on=date(2026, 11, 17))
+    assert plain.lonely == []  # short texts on one line each, bullet signs are no text
+    wrapped = draft()
+    wrapped.cv.headline = (
+        "Softwareentwickler – KI-Agenten, Python und REST-APIs, Betrieb mit Docker"
+    )
+    result = render(wrapped, load_profile(vault), on=date(2026, 11, 17))
+    assert result.lonely == ["…und REST-APIs, Betrieb mit / Docker"]

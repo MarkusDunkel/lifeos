@@ -74,6 +74,7 @@ from lifeos.modules.applications.circle_parts import (
     Revision,
     WriterLetter,
     check_fill,
+    check_lines,
     check_words,
     clockwise,
     count_words,
@@ -81,7 +82,7 @@ from lifeos.modules.applications.circle_parts import (
 )
 from lifeos.modules.applications.knowledge import add_lessons
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
-from lifeos.modules.applications.model import Draft, DraftError, Letter, resolve_cv
+from lifeos.modules.applications.model import CvSelection, Draft, DraftError, Letter, resolve_cv
 from lifeos.modules.applications.pairs import Pair, load_pairs
 from lifeos.modules.applications.profile import (
     COMMENTS_FILE,
@@ -149,11 +150,25 @@ REVISE = (
     "You decide. Take a point when it makes the invitation more likely and stays true to the "
     "owner; decline it when it goes against what you know about him or what he asked for, or "
     "when it would make the letter worse. Answer every point with one sentence: why you took it "
-    "or not. Then read the whole application once more, as the reader will: every sentence has "
-    "to stand on what is around it, and every reference has to point at something that is "
-    "there. Return the cover letter and the head of the CV as they go out, whole, also where "
-    "nothing changed."
+    "or not. What you change, cut or keep is yours to decide; when you remove something from the "
+    "letter or the CV that no point asked for, name it in `cut` with why, so the owner sees it. "
+    "A point may belong into the CV rather than the letter: you may change the points of the CV "
+    "entries in <cv_selection> (return only the entries you change, each whole). Then read the "
+    "whole application once more, as the reader will: every sentence has to stand on what is "
+    "around it, and every reference has to point at something that is there. Return the cover "
+    "letter and the head of the CV as they go out, whole, also where nothing changed."
 )
+
+
+def _revised(cv: CvSelection, revision: Revision) -> CvSelection:
+    """The CV after the writer's revision: its head, and the entries it changed, by id."""
+    positions = {p.id: p for p in revision.positions}
+    education = {e.id: e for e in revision.education}
+    return cv.model_copy(update={
+        "headline": revision.headline, "profile": revision.profile,
+        "positions": [positions.get(p.id, p) for p in cv.positions],
+        "education": [education.get(e.id, e) for e in cv.education],
+    })  # fmt: skip
 
 
 def _document(problem: str) -> str:
@@ -829,6 +844,7 @@ class Circle:
         current = self.cv.model_dump_json(indent=1) if self.cv and todo else ""
         pages: int | None = None
         problems: list[str] = []
+        soft = True  # lines that break badly are asked about once, nothing fails on them
         for attempt in range(RETRIES + 1):
             extra = self._rework(current, todo, checks=attempt > 0) if current else []
             prompt = "\n\n".join(p for p in [*self._base(), mine, task, *extra] if p)
@@ -842,10 +858,13 @@ class Circle:
             problems = [p for p in found if _document(p) == "cv"]
             if rendered is not None:
                 problems += check_fill(pages, rendered.fill, self.min_fill)
-            if not problems:
+            asked = check_lines(rendered.lonely) if rendered and soft and not problems else []
+            if not problems and not asked:
                 break
-            self._event("retry", WRITER, attempt=attempt + 1, document="cv", problems=problems)
-            current, todo = self.cv.model_dump_json(indent=1), problems
+            soft = soft and not asked
+            self._event("retry", WRITER, attempt=attempt + 1, document="cv",
+                        problems=problems or asked)  # fmt: skip
+            current, todo = self.cv.model_dump_json(indent=1), problems or asked
         return pages, problems
 
     def _write_letter(self, todo: list[str]) -> list[str]:
@@ -1053,19 +1072,20 @@ class Circle:
                                               ReviewNotes))  # fmt: skip
         review = [{"point": p.point, "why": p.why} for p in notes.points]
         answers: list[dict[str, Any]] = []
+        cut: list[str] = []
         problems: list[str] = []
         if not notes.points:
             why, decision = ACCEPTED, f"{ACCEPTED}: to the owner"
         else:
             revision, problems = self._answer(notes)
             answers = [a.model_dump() for a in revision.answers] if revision else []
+            cut = list(revision.cut) if revision and not problems else []
             if revision is None or problems:
                 why, decision = KEPT, f"{KEPT} ({'; '.join(problems) or 'no answer'})"
             else:
                 why, decision = EDITED, f"{EDITED}: to the owner"
                 cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
-                self.cv = cv.model_copy(update={"cv": cv.cv.model_copy(update={
-                    "headline": revision.headline, "profile": revision.profile})})  # fmt: skip
+                self.cv = cv.model_copy(update={"cv": _revised(cv.cv, revision)})
                 changed: dict[str, Any] = {"letter": revision.letter}
                 said = revision.project_sheet.strip()
                 if said == "none" or said in self.sheets:
@@ -1077,10 +1097,12 @@ class Circle:
                          + [f"{i}. {p['point']} ({p['why']})" for i, p in enumerate(review, 1)]
                          + (["", "## The writer's answers", ""] if answers else [])
                          + [f"- {a['point']}: {'taken' if a['taken'] else 'declined'} – "
-                            f"{a['why']}" for a in answers])  # fmt: skip
+                            f"{a['why']}" for a in answers]
+                         + (["", "## Cut without a point", ""] if cut else [])
+                         + [f"- {c}" for c in cut])  # fmt: skip
         self._record({"scores": {}, "failing": [], "summary": notes.judgement, "start": None,
                       "todo": {}, "interview": notes.invite, "points": [],
-                      "review": review, "answers": answers, "taken": taken,
+                      "review": review, "answers": answers, "taken": taken, "cut": cut,
                       "open": problems})  # fmt: skip
         draft = self._writer_draft()
         self._manager_contract(
@@ -1098,7 +1120,11 @@ class Circle:
         cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
         system = self._prompt(WRITER, "letter").format(**self._common(WRITER),
                                                        places=self._places("letter"))  # fmt: skip
-        ask = "\n\n".join([w.tag("review", _review_text(notes)), REVISE])
+        entries = {"positions": [p.model_dump() for p in cv.cv.positions],
+                   "education": [e.model_dump() for e in cv.cv.education]}  # fmt: skip
+        ask = "\n\n".join([w.tag("review", _review_text(notes)),
+                            w.tag("cv_selection", json.dumps(entries, ensure_ascii=False,
+                                                             indent=1)), REVISE])  # fmt: skip
         talk = self.talk
         if talk is None or talk.turns == 0:
             talk = Conversation()
@@ -1110,21 +1136,26 @@ class Circle:
                 "<your_version> is what you wrote for this task.", ask] if p)  # fmt: skip
         revision: Revision | None = None
         problems: list[str] = []
+        soft = True
+        before, _ = self._render(self._writer_draft())
+        known: set[str] = set(before.lonely) if before else set()  # asked with the CV already
         for attempt in range(RETRIES + 1):
             revision = cast(Revision, self._parse("letter", WRITER, system, ask, Revision,
                                                   files=True, conversation=talk))  # fmt: skip
-            head = cv.cv.model_copy(update={"headline": revision.headline,
-                                            "profile": revision.profile})  # fmt: skip
-            rendered, problems = self._render(Draft(language=cv.language, cv=head,
+            rendered, problems = self._render(Draft(language=cv.language,
+                                                    cv=_revised(cv.cv, revision),
                                                     letter=revision.letter))  # fmt: skip
             problems += check_words(revision.letter, self.words)
             if rendered is not None:
                 problems += check_fill(rendered.pages.get("cv"), rendered.fill, self.min_fill)
-            if not problems:
+            new = [x for x in rendered.lonely if x not in known] if rendered else []
+            asked = check_lines(new) if soft and not problems else []
+            if not problems and not asked:
                 break
+            soft = soft and not asked
             self._event("retry", WRITER, attempt=attempt + 1, document="revision",
-                        problems=problems)  # fmt: skip
-            ask = _checks_found(problems)
+                        problems=problems or asked)  # fmt: skip
+            ask = _checks_found(problems or asked)
         return revision, problems
 
     def _record(self, record: dict[str, Any]) -> None:
@@ -1245,6 +1276,7 @@ class Circle:
             "summary": last.get("summary") or "",
             "review": last.get("review") or [],
             "answers": last.get("answers") or [],
+            "cut": last.get("cut") or [],
             "sheet": self._sheet() or None,
         }
         if first is not None and final is not None:
@@ -1293,7 +1325,7 @@ class Circle:
                            self.profile.master)  # fmt: skip
             cand.store_review(vault, folder, key, entry.get("invite"),
                               str(entry.get("summary") or ""), entry.get("review") or [],
-                              entry.get("answers") or [])  # fmt: skip
+                              entry.get("answers") or [], entry.get("cut") or [])  # fmt: skip
             vault.resolve(cand.candidate_rel(folder, key, f"{cand.EDITED}.json")).unlink(
                 missing_ok=True)  # fmt: skip
         both = len(usable) == len(done) and all(c["passed"] for c in done)
@@ -1517,6 +1549,9 @@ class Circle:
                 said = (f" → {'taken' if a['taken'] else 'declined'}: {a['why']}" if a
                         else "")  # fmt: skip
                 lines.append(f"{i}. {p['point']}{said}")
+        cut: list[str] = last.get("cut") or []
+        if cut:
+            lines += ["", t("report_circle_cut")] + [f"- {c}" for c in cut]
         if points:
             lines += ["", t("report_circle_points")]
             lines += [f"- {'CV' if p['document'] == 'cv' else 'Letter'}, {p['where']}: "

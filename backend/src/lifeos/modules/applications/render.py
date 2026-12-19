@@ -34,6 +34,10 @@ MAX_SPREAD = 1.5  # at most one and a half times the normal gaps
 SPREAD_STEPS = 6  # bisection steps: precise to about 1 %
 IMAGE_PPI = 80  # page images for the reviewer: readable, small
 MIN_FILL = 0.5  # a second CV page is filled at least this far down
+LONELY_WORDS = 2  # a text whose last line holds at most this many words breaks badly
+LONELY_CHARS = 24  # ... and at most this many characters
+LONG_LINE = 50  # the line before it is a full one: the text did wrap
+NEXT_LINE = 16.0  # pt: the next line of the same text is at most this far below
 
 
 class RenderError(Exception):
@@ -48,6 +52,7 @@ class Rendered:
     spread: float = 1.0
     images: dict[str, list[bytes]] = field(default_factory=dict)  # PNG per page
     fill: float = 1.0  # how far down the CV's last page its text goes (see last_page_fill)
+    lonely: list[str] = field(default_factory=list)  # see lonely_ends
 
 
 def _pages(pdf: bytes) -> int:
@@ -70,6 +75,37 @@ def last_page_fill(pdf: bytes) -> float:
         return 0.0
     share = (float(box.top) - min(lows)) / float(box.height)
     return round(min(1.0, max(0.0, share)), 3)
+
+
+def _rows(page: Any) -> dict[float, list[tuple[float, str]]]:
+    """The text of a page by baseline: each piece with its x position."""
+    rows: dict[float, list[tuple[float, str]]] = {}
+
+    def visit(text: str, cm: list[float], tm: list[float], *_: Any) -> None:
+        if text.strip():
+            y = round(tm[4] * cm[1] + tm[5] * cm[3] + cm[5], 1)
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            rows.setdefault(y, []).append((x, text))
+
+    page.extract_text(visitor_text=visit)
+    return rows
+
+
+def lonely_ends(pdf: bytes) -> list[str]:
+    """Texts whose last line holds only one or two words, like a headline that wraps for
+    one word: each as the end of the full line before it and the lonely words."""
+    found: list[str] = []
+    for page in PdfReader(io.BytesIO(pdf)).pages:
+        rows = _rows(page)
+        lines = [(y, "".join(t for _, t in sorted(rows[y])).strip())
+                 for y in sorted(rows, reverse=True)]  # fmt: skip
+        for (above_y, above), (y, line) in zip(lines, lines[1:], strict=False):
+            if (any(c.isalnum() for c in line)  # a bullet sign is no text of its own
+                    and len(line.split()) <= LONELY_WORDS and len(line) <= LONELY_CHARS
+                    and len(above) >= LONG_LINE and above_y - y <= NEXT_LINE):  # fmt: skip
+                tail = " ".join(above.split()[-4:])
+                found.append(f"…{tail} / {line}")
+    return found
 
 
 def render(
@@ -135,6 +171,7 @@ def render(
                 pdfs["cv"] = compile_("cv", spread)
         out = Rendered(pdfs["letter"], pdfs["cv"], pages, spread)
         out.fill = last_page_fill(out.cv)
+        out.lonely = lonely_ends(out.cv)
         if images:
 
             def pngs(kind: str, spread: float = 1.0) -> list[bytes]:
