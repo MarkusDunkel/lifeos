@@ -40,7 +40,8 @@ Three agents make one application. They are the inside of this block: click it t
 
 **Two candidates.** When the vault holds two pairs (`Career/Applications/Pairs/`), the
 research runs once and then writer and reviewer run twice: once with the prompts, the model
-and the knowledge of each pair. Which pair writes candidate 1 is drawn by lot. Both
+and the knowledge of each pair. Which pair writes candidate 1 is drawn by
+lot, balanced: among every four comparisons each pair is candidate 1 twice. Both
 candidates go to the owner, who reads them blind, marks each writer's draft and chooses one
 final version; only then the page says which pair wrote which. A comment of the owner before
 his choice is worked in by both pairs, after it only by the pair he chose. If one candidate

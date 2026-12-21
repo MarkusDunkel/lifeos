@@ -474,7 +474,8 @@ and it names what it cut without a point asking (`cut`). The points, answers and
 in `candidates/<n>/review.md`. A CV text whose last line holds only one or two words
 (`render.lonely_ends`) is a soft check: the writer is asked once to reword it, nothing fails
 on it. Which
-pair writes candidate 1 is drawn by lot. Each candidate is stored in the application's
+pair writes candidate 1 (read first, on the left) is drawn by a balanced lot: among every four
+comparisons each pair is candidate 1 twice, in random order (`candidates.lots_left`). Each candidate is stored in the application's
 folder (`candidates/<n>/draft.json|final.json` and both as text), `choice.yaml` holds the
 mapping, the job matcher's fit for the posting (`fit`, so that wins can be read by fit) and
 what the owner said (`modules/applications/candidates.py`). The owner reads

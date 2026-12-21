@@ -323,7 +323,8 @@ class Circle:
 
     def _plan(self) -> list[dict[str, Any]]:
         """Who writes this run. After the owner chose, only the winning pair. An application
-        begun before there were candidates is finished as one. Otherwise two pairs, by lot;
+        begun before there were candidates is finished as one. Otherwise two pairs, by
+        a balanced lot (:func:`candidates.lots_left`);
         a second run before the choice keeps the lot, so each pair revises its own draft."""
         by_key = {p.key: p for p in self.pairs}
         first = self.pairs[0] if self.pairs else None
@@ -342,8 +343,10 @@ class Circle:
             return [entry("1", first)]
         if set(named) == {"1", "2"} and all(str(named[k].get("pair")) in by_key for k in named):
             return [entry(k, by_key[str(named[k]["pair"])]) for k in ("1", "2")]
-        drawn = random.sample(self.pairs[:2], 2)
-        return [entry("1", drawn[0]), entry("2", drawn[1])]
+        one, two = self.pairs[:2]
+        left = cand.lots_left(self.ctx.vault, (one.key, two.key), but=self.folder)
+        drawn = random.sample([one] * left[0] + [two] * left[1], 1)[0]
+        return [entry("1", drawn), entry("2", two if drawn is one else one)]
 
     def _use(self, index: int) -> None:
         """Work as the pair of candidate ``index`` of the plan from here on."""

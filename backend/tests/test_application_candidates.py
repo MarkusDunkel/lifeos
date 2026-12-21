@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,7 @@ from lifeos.modules.applications.candidates import (
     Candidates,
     candidate_rel,
     kept_share,
+    lots_left,
     outcome_of,
     read_choice,
     set_outcome,
@@ -226,6 +228,46 @@ def test_the_lot_decides_which_pair_is_which_candidate(
     llm = both()
     world.run(llm)
     assert marks(llm, "WriterLetter") == ["PAIR-2", "PAIR-1"]
+    named = read_choice(world.vault, FOLDER)["candidates"]
+    assert (named["1"]["pair"], named["2"]["pair"]) == ("2", "1")
+
+
+def compared(vault: Vault, number: int, first: str, **more: object) -> None:  # noqa: F811
+    """An earlier application whose candidate 1 was written by pair ``first``."""
+    second = "2" if first == "1" else "1"
+    choice = {"created": "2026-12-19", "counts": True,
+              "candidates": {"1": {"pair": first}, "2": {"pair": second}}} | more  # fmt: skip
+    write(vault, f"{FOLDER.rsplit('/', 1)[0]}/Earlier {number}/{CHOICE_FILE}", json.dumps(choice))
+
+
+def test_among_four_comparisons_each_pair_is_the_first_one_twice(pairs: Vault) -> None:
+    rng = random.Random(3)
+    drawn: list[str] = []
+    for number in range(40):
+        one, two = lots_left(pairs, ("1", "2"))
+        drawn.append(rng.choice(["1"] * one + ["2"] * two))
+        compared(pairs, number, drawn[-1])
+    blocks = [drawn[i : i + 4] for i in range(0, 40, 4)]
+    assert all(b.count("1") == 2 for b in blocks)
+    assert len({tuple(b) for b in blocks}) > 2  # balanced, but not a pattern
+
+
+def test_the_lot_counts_only_comparisons_of_these_two_pairs(pairs: Vault) -> None:
+    compared(pairs, 1, "1")
+    compared(pairs, 2, "1", counts=False)  # never stood side by side
+    compared(pairs, 3, "1", candidates={"1": {"pair": "1"}, "2": {"pair": "3"}})
+    assert lots_left(pairs, ("1", "2")) == (1, 2)
+    folder = f"{FOLDER.rsplit('/', 1)[0]}/Earlier 1"
+    assert lots_left(pairs, ("1", "2"), but=folder) == (2, 2)
+    for number in (4, 5, 6):  # out of balance, as after a removed one: it is evened out
+        compared(pairs, number, "1")
+    assert lots_left(pairs, ("1", "2")) == (0, 4)
+
+
+def test_the_circle_draws_from_the_lots_that_are_left(world: World) -> None:
+    compared(world.vault, 1, "1")
+    compared(world.vault, 2, "1")
+    world.run(both())
     named = read_choice(world.vault, FOLDER)["candidates"]
     assert (named["1"]["pair"], named["2"]["pair"]) == ("2", "1")
 

@@ -10,7 +10,9 @@ leaves a candidate in the application's folder::
     choice.yaml                        which pair is which candidate, and what the owner said
 
 The owner reads them blind: which pair wrote which candidate is drawn by lot and shown only
-after he chose. First he says of each writer's draft how far it is him (a mark from 1 to 5,
+after he chose. He reads the first one more closely, so the lot is balanced: among every four
+comparisons each pair is the first one twice.
+First he says of each writer's draft how far it is him (a mark from 1 to 5,
 not a comparison: a draft is material for the editor, and a rough one may be the right one).
 Then he chooses one final version, clearly or closely, with a reason if he likes. The chosen
 one becomes the application's documents (``draft.json`` and the texts beside it), and from
@@ -63,6 +65,7 @@ CLEAR, CLOSE = "clear", "close"
 MARGINS = (CLEAR, CLOSE)
 INVITED, REJECTED, NO_ANSWER = "invited", "rejected", "no_answer"
 OUTCOMES = (INVITED, REJECTED, NO_ANSWER)
+LOT_BLOCK = 4  # among so many comparisons each pair is candidate 1 equally often
 SILENCE_DAYS = 42  # six weeks without an answer count as no answer
 # the files of an application's documents when its review package does not name them
 DEFAULT_NAMES = {"draft": "draft.json", "letter_text": "Cover-Letter.md", "cv_text": "CV.md"}
@@ -298,6 +301,7 @@ def votes(vault: Vault, today: date | None = None) -> list[dict[str, Any]]:
                 "fit": choice.get("fit") if isinstance(choice.get("fit"), dict) else None,
                 "counts": bool(choice.get("counts")) and chosen in candidates
                 and len(candidates) > 1,
+                "compared": bool(choice.get("counts")),  # side by side, chosen or not
                 "candidates": candidates,
                 "ratings": choice.get("ratings") or {},
                 "chosen": chosen or None,
@@ -307,6 +311,24 @@ def votes(vault: Vault, today: date | None = None) -> list[dict[str, Any]]:
                 "outcome": outcome_of(vault, folder, today),
             })  # fmt: skip
     return sorted(out, key=lambda v: (v["chosen_at"] or v["created"], v["folder"]))
+
+
+def lots_left(vault: Vault, pairs: tuple[str, str], but: str = "") -> tuple[int, int]:
+    """How many lots each of the two pairs still has for candidate 1, the one read first.
+
+    Every ``LOT_BLOCK`` comparisons share a bag with as many lots of one pair as of the other.
+    What is gone is counted from the choice files, so nothing else has to be kept, and a
+    comparison that was removed is evened out by the next lots. ``but``: the folder the lot
+    is drawn for."""
+    first = {key: 0 for key in pairs}
+    for vote in votes(vault):
+        by_key = {k: str(c.get("pair")) for k, c in vote["candidates"].items()}
+        if vote["compared"] and vote["folder"] != but and set(by_key) == {"1", "2"} \
+                and set(by_key.values()) == set(pairs):  # fmt: skip
+            first[by_key["1"]] += 1
+    each = (sum(first.values()) // LOT_BLOCK + 1) * (LOT_BLOCK // 2)
+    one, two = (max(0, each - first[key]) for key in pairs)
+    return one, two
 
 
 # -- what the review page does ------------------------------------------------------------------
