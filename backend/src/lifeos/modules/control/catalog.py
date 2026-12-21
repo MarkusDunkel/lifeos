@@ -98,15 +98,16 @@ REFS: dict[str, int] = {
     "ams": 64, "ams-referrals-data": 65, "ams-referrals": 66,
     # talks about technology: the notes and the hub grown from them, and the nightly gardener
     "kb-learning": 67, "talk-gardener": 68,
-    # the job learning: what the started applications show (control room v2, J8)
-    "job-learning": 69,
     # the pair learning: which pair's candidate the owner chooses
     "pair-learning": 70,
+    # the daily picks: applications that start without the owner (control room v2, J9)
+    "daily-picks": 71,
 }  # fmt: skip
 RETIRED: tuple[int, ...] = (
     25,
     49,
     55,
+    69,
 )  # numbers of blocks that are gone: never hand them out again
 
 
@@ -579,17 +580,17 @@ def build_catalog(s: Settings) -> Catalog:
             "owner's comments and the sent documents and reworks the knowledge folder of the "
             "applications. One application per round.",
         ),  # fmt: skip
-        _job(
-            "job-learning",
-            "Learn from started applications",
-            LEARNING_INTERVAL if s.applications_interval > 0 else 0,
-            enabled=bool(s.applications_project),
+        _daily(
+            "daily-picks",
+            "Pick the next applications",
+            s.daily_picks_at if s.applications_project else None,
             inputs=("applications",),
-            outputs=("applications",),
+            outputs=("applications", "act-applications"),
+            checks=("github",),
             moved_to=ROOM_JOBS,
-            description="After an application to a posting of the pool was started: compares "
-            "the choice with the other suggestions of its living scenario and rewrites the "
-            "section of the wishes that holds what the choices show. One application per round.",
+            description="Every night: moves the applications waiting in New to Active, where "
+            "they are written, then starts applications to the next best postings (only a "
+            "verdict of apply, the living scenarios in their turn, then the fit).",
         ),  # fmt: skip
         _job(
             "pair-learning",

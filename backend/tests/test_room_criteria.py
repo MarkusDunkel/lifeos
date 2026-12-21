@@ -15,7 +15,7 @@ from lifeos.modules.room.service import Room
 from lifeos.modules.room.store import MIGRATIONS, RoomStore, Subject
 
 NOW = "2026-12-10T09:00:00+00:00"
-LATER = "2026-12-10T09:30:00+00:00"
+LATER = "2026-12-10T13:00:00+00:00"
 
 
 def kind(contract: str):
@@ -45,7 +45,7 @@ def test_a_running_deadline_and_a_missed_one() -> None:
     assert (
         missed["in-time"]["fault"] == "missing" and missed["in-time"]["repair"] == "restart-circle"
     )
-    assert "did not start within 30 minutes" in missed["in-time"]["detail"]
+    assert "did not start within 240 minutes" in missed["in-time"]["detail"]
     assert [c["id"] for c in missed.values() if c["status"] == FAILED] == ["in-time"]
 
 

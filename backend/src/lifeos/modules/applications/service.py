@@ -38,6 +38,7 @@ from lifeos.modules.applications.board import (
     NEW,
     POSTING_FIELD,
     STATUS,
+    board_items,
     split_project,
 )
 from lifeos.modules.applications.model import Address
@@ -125,7 +126,8 @@ def posting_markdown(posting: Posting, imported: str | None) -> str:
     return dump_front({k: v for k, v in front.items() if v}) + "\n" + "\n".join(body)
 
 
-def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool = False) -> str:
+def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool = False,
+               picked: str = "") -> str:  # fmt: skip
     lines = [
         f"**{posting.company}** – {posting.title}",
         "",
@@ -144,6 +146,11 @@ def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool 
         "",
         f"Move the ticket to **{ACTIVE}** and LifeOS drafts the cover letter and CV.",
     ]
+    if picked:
+        lines[-1] = (
+            f"Picked automatically ({picked}). It is written tonight; delete the ticket if you "
+            f"do not want it, or move it to **{ACTIVE}** to have it written now."
+        )
     return "\n".join(lines)
 
 
@@ -304,10 +311,11 @@ class Applications:
         return sorted(rows, key=lambda r: r.get("created", ""), reverse=True)
 
     def start(self, posting_key: str | None = None, manual: ManualPosting | None = None,
-              assigned: Assigned | None = None) -> dict[str, Any]:  # fmt: skip
+              assigned: Assigned | None = None, picked: str = "") -> dict[str, Any]:  # fmt: skip
         """Start an application to a posting of the pool, to one pasted by hand, or to one
         the employment service assigned. An assigned one goes to **Active** at once (the owner
-        has to apply anyway), as the last step: the writer must find the folder."""
+        has to apply anyway), as the last step: the writer must find the folder. ``picked``:
+        the daily picks started it, not the owner, and why."""
         if self.missing():
             raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
         if sum(x is not None for x in (posting_key, manual, assigned)) != 1:
@@ -354,6 +362,7 @@ class Applications:
                 folder,
                 address.label or address.key if address else "",
                 assigned=assigned is not None,
+                picked=picked,
             )
 
             created = datetime.now(UTC).isoformat(timespec="seconds")
@@ -374,7 +383,8 @@ class Applications:
             text = (
                 f"# Application: {posting.company} – {posting.title}\n\n"
                 f"Ticket: {issue['url']}\n\nPosting: [[Posting]]\n\n## History\n\n"
-                f"- {day}: selected for an application (column {NEW})\n"
+                f"- {day}: {f'picked automatically ({picked})' if picked else 'selected'} "
+                f"for an application (column {NEW})\n"
             )
             summary = self.vault.resolve(f"{folder}/Application.md")
             write_atomic(summary, dump_front(front) + "\n" + text)
@@ -392,6 +402,8 @@ class Applications:
             }
             if assigned is not None:
                 index[str(issue["number"])]["assigned"] = posting.source
+            if picked:
+                index[str(issue["number"])]["picked"] = picked
             write_atomic(
                 self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
             )
@@ -410,6 +422,23 @@ class Applications:
             if assigned is not None:
                 out["active"] = self._activate(issue["item_id"])
             return out
+
+    def activate_new(self) -> list[int]:
+        """Move every application that waits in New to Active; returns their tickets."""
+        if self.missing():
+            raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
+        assert self.github is not None and self.project_ref
+        gh = self.github()
+        project = gh.project(*split_project(self.project_ref))
+        known = self.index()
+        waiting = [
+            item
+            for item in board_items(gh.project_items(project.id), project.fields)
+            if item.status == NEW and item.state == "OPEN" and str(item.number) in known
+        ]
+        for item in sorted(waiting, key=lambda i: i.number):
+            gh.set_field(project.id, item.item_id, project.fields[STATUS], ACTIVE)
+        return sorted(item.number for item in waiting)
 
     def _activate(self, item_id: str) -> bool:
         """Move a ticket to Active. False when the board refused: the application exists,
@@ -781,7 +810,7 @@ class Applications:
         return target_rel
 
     def _create_ticket(self, posting: Posting, folder: str, address: str = "",
-                       assigned: bool = False) -> dict[str, Any]:  # fmt: skip
+                       assigned: bool = False, picked: str = "") -> dict[str, Any]:  # fmt: skip
         assert self.github is not None and self.repo and self.project_ref
         gh = self.github()
         meta = gh.repo(self.repo)
@@ -796,7 +825,7 @@ class Applications:
             meta.id,
             {
                 "title": f"{posting.company} – {posting.title}"[:250],
-                "body": issue_body(posting, folder, address, assigned),
+                "body": issue_body(posting, folder, address, assigned, picked),
                 "labelIds": [meta.labels[LABEL]],
             },
         )

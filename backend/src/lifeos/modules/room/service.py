@@ -234,30 +234,27 @@ class Room:
             self.store.close_subject(ticket, state.at)  # nothing follows the archive
         return state
 
-    def learn_due(self, ticket: int, fields: dict[str, Any], contract: str = "C5") -> State:
-        """A learning contract becomes due: C5 when the documents are frozen (the learning
-        agent takes them next), J8 when an application was started to a posting of the pool
-        (the job learning takes it)."""
-        kind = self.kind(contract)
-        state = State(contract, ticket, fields=fields,
+    def learn_due(self, ticket: int, fields: dict[str, Any]) -> State:
+        """C5 becomes due: the documents are frozen, the learning agent takes them next."""
+        kind = self.kind("C5")
+        state = State("C5", ticket, fields=fields,
                       deadline=self._later(kind.deadline_minutes or 0))  # fmt: skip
         return self.put(state, fulfilled=False)
 
-    def learning_due(self, contract: str = "C5") -> list[State]:
-        """The applications whose learning (``contract``) waits for its agent, oldest first."""
-        found = [self.store.current(contract, s.ticket) for s in self.store.subjects(APPLICATIONS)]
+    def learning_due(self) -> list[State]:
+        """The applications whose learning (C5) waits for its agent, oldest first."""
+        found = [self.store.current("C5", s.ticket) for s in self.store.subjects(APPLICATIONS)]
         waiting = [s for s in found if s is not None and s.status == RUNNING]
         return sorted(waiting, key=lambda s: s.at)
 
     def learned(self, ticket: int, fields: dict[str, Any], error: str = "",
-                reason: str = "", contract: str = "C5", note: str = "") -> State:  # fmt: skip
-        """A learning contract: its agent is done (or it failed, with ``error`` / ``reason``).
-        A green C5 ends the application: it leaves the pipeline. J8 ends nothing: the
-        application goes on."""
-        kind = self.kind(contract)
-        was = self.store.current(contract, ticket)
+                reason: str = "") -> State:  # fmt: skip
+        """C5: the learning agent is done (or it failed, with ``error`` / ``reason``). A green
+        C5 ends the application: it leaves the pipeline."""
+        kind = self.kind("C5")
+        was = self.store.current("C5", ticket)
         if error or reason:
-            state = State(contract, ticket, fields=fields, error=error,
+            state = State("C5", ticket, fields=fields, error=error,
                           reason=reason or "learning failed",
                           deadline=was.deadline if was else None)  # fmt: skip
             if not error:
@@ -265,10 +262,10 @@ class Room:
                 state.facts = {"learned": state.reason}
             return self.put(state, fulfilled=False)
         written = check_written(kind, fields)
-        state = State(contract, ticket, fields=fields, written=written, note=note,
+        state = State("C5", ticket, fields=fields, written=written,
                       read=Check(GREEN) if written.status == GREEN else Check())  # fmt: skip
         state = self.put(state, fulfilled=written.status == GREEN)
-        if state.status == GREEN and contract == "C5":
+        if state.status == GREEN:
             self.store.close_subject(ticket, state.at)
         return state
 
@@ -297,6 +294,8 @@ class Room:
         turned: list[State] = []
         with self._lock:
             for state in self.store.due(self.now()):
+                if self.definitions.contract(state.contract) is None:
+                    continue  # a contract that is no longer defined: nobody waits for it
                 fresh = replace(state, written=replace(state.written), read=replace(state.read))
                 turned.append(self.put(fresh, fulfilled=False))
         return turned

@@ -42,11 +42,11 @@ class Board:
 
 
 def red_order(vault_root: Path, tmp_path: Path) -> Setup:
-    """An application whose order nobody took: C2 is red after 30 minutes."""
+    """An application whose order nobody took: C2 is red after 240 minutes."""
     setup = Setup(vault_root, tmp_path, circle=True)
     setup.start()
     setup.rooms.active(item(status="Active"))
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.room.sweep()
     assert setup.room.current("C2", 7).status == RED
     return setup
@@ -61,7 +61,7 @@ def test_a_red_contract_is_reported_once_with_reason_and_link(
     assert events == ["reported C2 of #7: https://example.test/issues/1"]
     report = board.tickets[0]
     assert "C2" in report["title"] and "#7 Nordwind Analytics GmbH" in report["title"]
-    assert "30 minutes" in report["body"] and "missing: The deadline passed" in report["body"]
+    assert "240 minutes" in report["body"] and "missing: The deadline passed" in report["body"]
     assert "Restart the circle" in report["body"]  # the entry point for the repair
     assert f"{BASE}/control-room?process=applications&contract=C2&ticket=7" in report["body"]
     setup.clock.forward(5)
@@ -88,9 +88,9 @@ def test_a_closed_report_is_not_repeated_for_the_same_red_but_for_a_new_one(
     assert board.manager.run() == []
     # the order is taken, then a new order is missed again: a new red
     setup.room.circle_started(7, 1)
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.rooms.active(item(status="Active"))
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.room.sweep()
     assert setup.room.current("C2", 7).status == RED
     assert len(board.manager.run()) == 1
@@ -104,9 +104,9 @@ def test_an_open_report_covers_a_new_red_of_the_same_contract(
     board = Board(setup.room)
     board.manager.run()
     setup.room.circle_started(7, 1)
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.rooms.active(item(status="Active"))
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.room.sweep()
     assert board.manager.run() == []  # the first report is still open
     assert len(board.tickets) == 1
@@ -172,7 +172,7 @@ def test_the_report_links_the_definition_in_the_vault(vault_root: Path, tmp_path
     setup.room.definitions = Definitions(setup.vault)
     setup.start()
     setup.rooms.active(item(status="Active"))
-    setup.clock.forward(31)
+    setup.clock.forward(241)
     setup.room.sweep()
     board = Board(setup.room)
     board.manager.run()

@@ -41,14 +41,12 @@ REPAIR_FREEZE = "retry-freeze"
 REPAIR_RESTART = "restart-circle"
 REPAIR_RESUME = "resume-run"
 REPAIR_LEARN = "retry-learning"
-REPAIR_JOB_LEARN = "retry-job-learning"
 REPAIRS: dict[str, str] = {
     REPAIR_SNAPSHOT: "Recreate the posting snapshot",
     REPAIR_FREEZE: "Retry freezing the documents",
     REPAIR_RESTART: "Restart the circle",
     REPAIR_RESUME: "Resume the run at this agent",
     REPAIR_LEARN: "Run the learning again",
-    REPAIR_JOB_LEARN: "Run the job learning again",
 }
 
 # pipeline contracts of the application process

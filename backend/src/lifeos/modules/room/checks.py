@@ -64,6 +64,8 @@ CHECKS: dict[str, dict[str, type]] = {
     "suggestions_filled": {},
     "scenario_share": {"tolerance": int, "min": int},
     "source_share": {"min": int, "suggestions": int},
+    "picks_made": {"hour": int},
+    "new_moved": {"hour": int},
 }
 OWN = {FIELD, RAN, IN_TIME, TAKEN, SCORE}  # worked out here; all others are reported
 

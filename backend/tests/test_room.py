@@ -176,12 +176,12 @@ def test_order_runs_with_a_deadline_and_turns_red_when_nobody_takes_it(
     order = setup.room.current("C2", 7)
     assert order.status == RUNNING and order.deadline is not None
     assert order.fields["comments"][0]["text"] == "more weight on Python"
-    setup.clock.forward(29)
+    setup.clock.forward(239)
     assert setup.room.sweep() == []
     setup.clock.forward(2)
     turned = setup.room.sweep()
     assert [(s.contract, s.status, s.fault) for s in turned] == [("C2", RED, MISSING)]
-    assert "30 minutes" in turned[0].reason
+    assert "240 minutes" in turned[0].reason
     assert setup.room.sweep() == []  # red once, not again every minute
 
 
@@ -330,7 +330,7 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
     data = setup.room.pipeline()
     assert data["applications"] == 2
     assert [c["id"] for c in data["contracts"]] == [
-        "C1", "C2", "C3", "C4", "C5", "J7", "J8", "J1", "J2", "J3", "J4", "J5", "J6",
+        "C1", "C2", "C3", "C4", "C5", "J7", "J1", "J2", "J3", "J4", "J5", "J6", "J9",
     ]  # fmt: skip
     first = data["contracts"][0]
     assert first["counts"] == {GREEN: 1, RED: 1} and first["status"] == RED
@@ -339,14 +339,14 @@ def test_pipeline_counts_each_contract_and_shows_the_worst_light(setup: Setup) -
     assert [n["id"] for n in data["nodes"]][0] == "start"
     jobs, applications = data["rows"]
     assert [n["id"] for n in jobs["nodes"]] == [
-        "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions", "start",
-        "job-learning",
+        "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions",
+        "daily-picks", "start",
     ]  # fmt: skip
-    # the chain passes through a block of the next row and comes back to the job learning
-    assert [n.get("elsewhere", False) for n in jobs["nodes"]][-3:] == [False, True, False]
+    # the chain hands over to a block of the next row
+    assert [n.get("elsewhere", False) for n in jobs["nodes"]][-3:] == [False, False, True]
     assert jobs["links"][-2:] == [
-        {"from": "suggestions", "to": "start", "contracts": ["J7"]},
-        {"from": "start", "to": "job-learning", "contracts": ["J8"]},
+        {"from": "suggestions", "to": "daily-picks", "contracts": ["J9"]},
+        {"from": "daily-picks", "to": "start", "contracts": ["J7"]},
     ]
     assert next(k for k in jobs["links"] if k["from"] == "assessment")["contracts"] == [
         "J5", "J6",

@@ -29,10 +29,11 @@ they were made against; when the profiles change, an assessment is shown as outd
 not redone automatically – that would cost every time). Every decision of the AI stages is
 also written to the trace (``job_trace``) with the version of its inputs.
 
-Learning: the applications the owner started go into the prompts as examples, only those of
-the same living scenario (so the place the owner is drawn to never reads as a wish for a smaller
-role), and the owner's wishes are read from ``Career/Wishes.md``. The web process only reads
-and queues; the worker (job ``job-matcher``) does the model calls.
+Nothing is learned from which postings the owner applies to: the measure is what he wrote down
+himself, his job profiles and his wishes (``Career/Wishes.md``). A profile names the level the
+owner aims for; a posting clearly below it is never an "apply" (``below_level``), however well
+he covers it. The web process only reads and queues; the worker (job ``job-matcher``) does the
+model calls.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ import random
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
@@ -56,13 +57,12 @@ from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
 from lifeos.core.locks import FileLock
 from lifeos.core.vault import STATE, Vault, write_atomic
 from lifeos.modules.applications.profile import GUIDE_FILE, MASTER_FILE
-from lifeos.modules.career import wishes
 from lifeos.modules.career.prefilter import PASS_FIT, Fit, FitIndex, fit_from
 from lifeos.modules.career.profiles import OVERVIEW_FILE, CareerFiles, skill_key
 from lifeos.modules.career.scenarios import NO_ROUTE, Scenario
 from lifeos.modules.career.scenarios import shares as scenario_shares
 from lifeos.modules.career.selection import neediest, slots
-from lifeos.modules.jobsearch.decisions import DECISIONS_FILE, WISHES_FILE, Decisions, similar
+from lifeos.modules.jobsearch.decisions import DECISIONS_FILE, WISHES_FILE, Decisions
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.store import JobStore, split_key
 from lifeos.modules.room.definitions import Definitions
@@ -76,8 +76,6 @@ STATE_FILE = f"{ROOT}/matcher.json"  # runs per day
 PER_TICK = 3  # assessments per worker round, so a round stays short
 SCREEN_BATCH = 10  # postings per prescreen call
 SCREEN_CALLS = 2  # prescreen calls per worker round
-CHALLENGE_DAYS = 14  # a scenario without an application this long gets a challenger
-CHALLENGE_EVERY = 7  # at most one challenger per scenario in this many days
 SKILLS_PER_TICK = 4  # older assessments whose skills are read per round
 SAMPLE_BELOW = 15  # sample postings up to this many points under the pass mark
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}
@@ -111,6 +109,14 @@ class Assessment(BaseModel):
         "owner cannot reach, or home office ruled out where the scenario needs it"
     )
     fit: int = Field(ge=0, le=100, description="overall fit to the owner (best profile)")
+    below_level: bool = Field(
+        default=False,
+        description="true when the role is clearly below the level the best fitting profile "
+        "names (its section on the level), even if the owner meets every requirement",
+    )
+    level_note: str = Field(
+        default="", description="one sentence: how the level of the role compares to the profile's"
+    )
     best_profile: str = Field(description="slug of the best fitting profile")
     summary: str = Field(description="two or three sentences: the role and why (not) the owner")
     profiles: list[ProfileRating] = Field(description="one rating per profile in <profiles>")
@@ -230,6 +236,17 @@ def where_text(fit: Fit | None, scenario: Scenario | None = None) -> str:
     if fit.remote:
         parts.append("the posting says it is fully remote")
     return "; ".join(parts)
+
+
+def cap_below_level(assessment: Assessment) -> None:
+    """The floor of the owner's level is hard: a role below it is at most a "maybe" (he can
+    still start it himself), and the reason is among the red flags."""
+    if not assessment.below_level:
+        return
+    if assessment.recommendation == "apply":
+        assessment.recommendation = "maybe"
+    note = assessment.level_note.strip() or "the role is below the level of the profile"
+    assessment.red_flags.append(f"Below level: {note}")
 
 
 def home_office_question(assessment: Assessment, scenario: Scenario | None) -> None:
@@ -424,12 +441,15 @@ class Matcher:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def version(self) -> str:
-        """The inputs the AI stages decide under: profiles, overview and wishes. The section
-        the job learning rewrites after every application does not count: it refines the next
-        decisions, it does not make the day's prescreen void."""
-        text = wishes.without(self._text(WISHES_FILE))
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+        """The inputs the AI stages decide under: profiles, overview and wishes."""
+        digest = hashlib.sha256(self._text(WISHES_FILE).encode("utf-8")).hexdigest()[:8]
         return f"{self.signature()}.{digest}"
+
+    def basis(self) -> str:
+        """What a verdict is measured against: the active profiles and the wishes. Unlike
+        :meth:`version` it leaves out the overview, whose notes on the skills change daily."""
+        raw = self._profiles_text() + self._text(WISHES_FILE)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def plan(self) -> Plan | None:
         agent = load_config(self.vault).agents.get(AGENT)
@@ -634,8 +654,6 @@ class Matcher:
             if scenario in pool:
                 pool[scenario].append((-(r["fit"] or 0), RANK.get(r["recommendation"], 2),
                                        f"{r['source']}:{r['id']}"))  # fmt: skip
-        if sum(done.values()) < plan.suggestions:
-            added += self._challenge(today, shares, pool, done)
         available = {k: done.get(k, 0) + len(v) for k, v in pool.items()}
         targets = slots(plan.suggestions, shares, available)
         for scenario, rows in pool.items():
@@ -644,59 +662,6 @@ class Matcher:
                 self.store.add_suggestion(key, today, scenario, "regular")
                 added.append(f"suggested {key} ({scenario})")
         return added
-
-    def _challenge(self, today: str, shares: dict[str, float],
-                   pool: dict[str, list[tuple[int, int, str]]],
-                   done: dict[str, int]) -> list[str]:  # fmt: skip
-        """The challenger: a scenario with a share the owner has not applied in for
-        ``CHALLENGE_DAYS`` (while it had suggestions all that time) gets one of the day's places
-        for its best posting, at most once a week, at most one scenario a day (the longest
-        without an application). It keeps the
-        signals coming from places he has not chosen lately; it never changes a share."""
-        challenged = self.store.last_suggested("challenger")
-        if today in challenged.values():
-            return []
-        day = date.fromisoformat(today)
-        quiet = (day - timedelta(days=CHALLENGE_DAYS)).isoformat()
-        week = (day - timedelta(days=CHALLENGE_EVERY)).isoformat()
-        last = self.last_applications()
-        first = self.store.first_suggested()  # a scenario is judged after it had its chance
-        due = [k for k, share in shares.items()
-               if share > 0 and pool.get(k) and first.get(k, today) <= quiet
-               and last.get(k, "") < quiet and challenged.get(k, "") <= week]  # fmt: skip
-        if not due:
-            return []
-        scenario = min(due, key=lambda k: (last.get(k, ""), -shares[k]))
-        rows = sorted(pool[scenario])
-        key = rows[0][2]
-        since = f"since {last[scenario]}" if scenario in last else "yet"
-        self.store.add_suggestion(key, today, scenario, "challenger",
-                                  note=f"no application in this scenario {since}")  # fmt: skip
-        pool[scenario] = rows[1:]
-        done[scenario] = done.get(scenario, 0) + 1
-        return [f"suggested {key} ({scenario}, challenger)"]
-
-    def last_applications(self) -> dict[str, str]:
-        """The day of the newest application the owner started, per scenario (postings of the
-        pool only; an assigned application is not his choice)."""
-        from lifeos.modules.applications.service import INDEX_FILE
-
-        index: Any = self._read(INDEX_FILE, {})
-        entries: list[Any] = (
-            list(cast("dict[str, Any]", index).values()) if isinstance(index, dict) else []
-        )
-        out: dict[str, str] = {}
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            item = cast("dict[str, Any]", entry)
-            key, created = str(item.get("posting") or ""), str(item.get("created") or "")[:10]
-            if not key or not created or item.get("assigned") or key.startswith("manual:"):
-                continue
-            scenario = scenario_of((self.store.row(key) or {}).get("places"))
-            if scenario and created > out.get(scenario, ""):
-                out[scenario] = created
-        return out
 
     def migrate_suggestions(self, today: str) -> list[str]:
         """Once, when there are no suggestions yet: what waited in the former review (the
@@ -811,9 +776,8 @@ class Matcher:
               settings: LlmSettings, kind: str = "manual",
               note: str = "") -> dict[str, Any]:  # fmt: skip
         """Assess a posting and return the record; nothing is stored. The posting need not
-        be in the pool (a posting the employment service assigned is not). The applications
-        the owner started in the same scenario are read as examples. ``note``: what else the
-        model must know about this posting."""
+        be in the pool (a posting the employment service assigned is not). ``note``: what
+        else the model must know about this posting."""
         key = posting.key
         effort = {"research": "low", "assess": "medium"} | (agent.raw.get("effort") or {})
         searches = int(agent.raw.get("max_searches", 3))
@@ -832,8 +796,6 @@ class Matcher:
         parts = [
             tag("posting", posting_text(posting)),
             tag("research", research),
-            tag("owner_applications",
-                self.applied_text(fit.scenario if fit else None, posting.title, key)),
             f"Location: {where_text(fit, scenario)}",
         ]  # fmt: skip
         if note:
@@ -841,6 +803,7 @@ class Matcher:
         parts.append("Assess this posting for the owner.")
         assessment, used = llm.parse(system, "\n\n".join(parts), Assessment, effort["assess"])
         spent += used
+        cap_below_level(assessment)
         home_office_question(assessment, scenario)
         return {
             "key": key,
@@ -848,6 +811,7 @@ class Matcher:
             "kind": kind,
             "signature": self.signature(),
             "version": self.version(),
+            "basis": self.basis(),
             "model": agent.model,
             "billing": agent.billing,
             "usage": {
@@ -859,29 +823,6 @@ class Matcher:
             "assessment": assessment.model_dump(),
             "research": research,
         }
-
-    def applied_text(self, scenario: str | None, title: str, skip: str = "") -> str:
-        """The applications the owner started for postings of ``scenario`` (the most similar
-        titles first), as lines for a prompt; never those of other scenarios."""
-        if not scenario:
-            return "(none: the posting lies in no living scenario)"
-        rows = (
-            self.store.db.connect()
-            .execute(
-                "SELECT source, id, title, company, first_seen FROM job_postings "
-                "WHERE application IS NOT NULL AND places = ?",
-                (json.dumps([scenario], ensure_ascii=False),),
-            )
-            .fetchall()
-        )
-        records = [{"key": f"{r['source']}:{r['id']}", "title": r["title"] or "",
-                    "company": r["company"] or "", "source": r["source"],
-                    "at": r["first_seen"] or "", "reason": ""} for r in rows]  # fmt: skip
-        records = [r for r in records if r["key"] != skip]
-        if not records:
-            return "(none yet in this scenario)"
-        return "\n".join(f"- APPLIED: {r['title']} at {r['company']} [{r['source']}]"
-                         for r in similar(records, title, None))  # fmt: skip
 
     def _profiles_text(self) -> str:
         active = {e.slug for e in self.files.overview().entries if e.status == "active"}
@@ -967,10 +908,8 @@ class Matcher:
             f"Skills: {', '.join(p.skills[:15]) or '–'}\n{p.description[:700]}"
             for n, (_, p) in enumerate(postings, 1)
         )
-        scenario = scenario_of((self.store.row(postings[0][0]) or {}).get("places"))
         system = self.definitions.prompt(PRESCREEN).format(
             wishes=self._text(WISHES_FILE), profiles=self._profiles_short(),
-            applications=self.applied_text(scenario or None, postings[0][1].title),
         )  # fmt: skip
         effort = (agent.raw.get("effort") or {}).get("screen", "low")
         result, _ = llm.parse(system, tag("postings", listing), Screening, effort)

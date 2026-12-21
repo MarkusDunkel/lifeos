@@ -71,7 +71,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
         ("learning", "main"), ("pair-learning", "main"), ("talk-gardener", "main"),
         ("prescreen", "main"), ("assessment", "main"), ("assessment", "research"),
-        ("job-learning", "main"),
+        ("daily-picks", "main"),
     }  # fmt: skip
     for name in ("cv", "letter"):
         assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",
@@ -81,7 +81,7 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     assert placeholders(prompts["pair-learning", "main"]) == {"knowledge", "places"}
     assert placeholders(prompts["research", "main"]) == {"searches"}
     assert placeholders(prompts["assessment", "research"]) == {"searches"}
-    assert placeholders(prompts["prescreen", "main"]) == {"wishes", "profiles", "applications"}
+    assert placeholders(prompts["prescreen", "main"]) == {"wishes", "profiles"}
     assert placeholders(prompts["assessment", "main"]) == {
         "agent", "wishes", "guide", "master", "profiles", "overview", "skill_names",
     }  # fmt: skip
@@ -95,7 +95,7 @@ def test_the_chain_and_the_inside_come_from_the_files() -> None:
     ]  # fmt: skip
     assert [b.id for b in d.chain("jobs")] == [
         "job-boards", "prefilter", "prescreen", "selection", "assessment", "suggestions",
-        "job-learning",
+        "daily-picks",
     ]  # fmt: skip
     assert (d.block("learning").kind, d.block("knowledge").kind) == ("process", "dataset")  # type: ignore[union-attr]
     assert d.block("examples") is None
@@ -123,7 +123,7 @@ def test_the_files_are_written_once_and_never_overwritten(vault: Vault) -> None:
     folder = vault.root / DEFINITIONS_DIR
     written = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md"))
     assert written == sorted(default_files())
-    edit(vault, ORDER, "deadline_minutes: 30", "deadline_minutes: 45")
+    edit(vault, ORDER, "deadline_minutes: 240", "deadline_minutes: 45")
     assert write_defaults(vault) == []  # nothing is missing, nothing is touched
     assert "deadline_minutes: 45" in (vault.root / ORDER).read_text(encoding="utf-8")
     # a file that was renamed is still found by its id, and not created a second time
@@ -140,7 +140,7 @@ def test_the_vault_drives_the_deadline_without_a_restart(vault: Vault) -> None:
     assert room.kind("C2").doc.store == "vault"
     order = room.ordered(7, {"ticket": {"number": 7, "status": "Active"}})
     assert order.status == RUNNING and order.definition["path"] == ORDER
-    edit(vault, ORDER, "deadline_minutes: 30", "deadline_minutes: 10")
+    edit(vault, ORDER, "deadline_minutes: 240", "deadline_minutes: 10")
     clock.forward(1)
     again = room.ordered(7, {"ticket": {"number": 7, "status": "Active"}})
     clock.forward(11)
@@ -153,8 +153,8 @@ def test_the_vault_drives_the_deadline_without_a_restart(vault: Vault) -> None:
 @pytest.mark.parametrize(
     ("old", "new", "why"),
     [
-        ("deadline_minutes: 30", "deadline_minutes: [30", "not valid YAML"),
-        ("deadline_minutes: 30", "deadline_minutes: 0", "from 1 to 1440"),
+        ("deadline_minutes: 240", "deadline_minutes: [30", "not valid YAML"),
+        ("deadline_minutes: 240", "deadline_minutes: 0", "from 1 to 1440"),
         ("repair: restart-circle\nfix:", "repair: reboot\nfix:", "no repair `reboot`"),
         ("    check: taken", "    check: guessed", "no check `guessed`"),
         ("  - id: field-ticket", "  - id: field-nothing", "no field `nothing`"),
@@ -167,7 +167,7 @@ def test_a_broken_file_falls_back_and_says_why(vault: Vault, old: str, new: str,
     loaded = d.load()
     assert len(loaded.problems) == 1 and why in loaded.problems[0] and ORDER in loaded.problems[0]
     order = loaded.contracts["C2"]
-    assert order.doc.store == "code" and order.deadline_minutes == 30  # the starter version
+    assert order.doc.store == "code" and order.deadline_minutes == 240  # the starter version
     assert order.problems == loaded.problems  # said at the contract it concerns
     assert loaded.contracts["C1"].doc.store == "vault"  # every other file still counts
     assert d.contract_json(order)["problems"]
@@ -213,7 +213,7 @@ def test_definitions_for_the_page() -> None:
     shown = Definitions().to_json()
     by_id = {c["id"]: c for c in shown["contracts"]}
     assert set(by_id) == {"C1", "C2", "C3", "C4", "C5", "research", "writer", "manager",
-                          "J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8"}  # fmt: skip
+                          "J1", "J2", "J3", "J4", "J5", "J6", "J7", "J9"}  # fmt: skip
     assert by_id["J1"]["subject"] == "day" and by_id["J7"]["subject"] == "ticket"
     assert by_id["C5"]["senderLabel"] == "Learning"
     assert by_id["C5"]["receiverLabel"] == "Application knowledge"
@@ -223,7 +223,7 @@ def test_definitions_for_the_page() -> None:
     )
     assert order["summary"] and order["trigger"] and "## Colours" in order["body"]
     assert [c["id"] for c in order["criteria"]] == ["field-ticket", "taken", "ran", "in-time"]
-    assert "30 minutes" in order["criteria"][3]["text"] and order["criteria"][3]["fix"]
+    assert "240 minutes" in order["criteria"][3]["text"] and order["criteria"][3]["fix"]
     assert by_id["writer"]["parent"] == "applications-circle" and by_id["writer"]["code"] == "A2"
     blocks = {b["id"]: b for b in shown["blocks"]}
     assert blocks["applications-circle"]["inside"] is True and blocks["start"]["inside"] is False

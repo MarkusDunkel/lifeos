@@ -8,7 +8,8 @@ sender: start-writing
 receiver: applications-circle
 summary: The owner moved the ticket to Active, and the circle took the order.
 trigger: Written when the ticket arrives in Active, and again when the circle starts its run.
-deadline_minutes: 30
+# three applications may arrive in one night, and the circle takes one after the other
+deadline_minutes: 240
 overdue: "deadline passed: the circle did not start within {minutes} minutes"
 repair: restart-circle
 fix: Press "Restart the circle". It frees the ticket, and the agents begin at their next round. If it turns red again, the worker that runs the agents is down or out of its usage limit.

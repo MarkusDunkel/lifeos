@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from lifeos.agents.comments import Texts
 from lifeos.core.vault import Vault, write_atomic
 from lifeos.modules.career import curriculum, reality
+from lifeos.modules.career.dailypicks import picked_keys
 from lifeos.modules.career.profiles import (
     OVERVIEW_FILE,
     PROFILE_FILE,
@@ -52,10 +53,13 @@ class CareerService:
             "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1 AND fit >= ?",
             (reality.GOOD_FIT,),
         )
-        # the strongest evidence: the postings the owner applied to; his yes of the former
-        # review stays as history
+        # the strongest evidence: the postings the owner applied to himself (what the daily
+        # picks started is not his choice); his yes of the former review stays as history
+        automatic = picked_keys(self.vault)
         decided = {k: d for k, d in self.decisions.latest().items() if d.get("decision") == "yes"}
         for r in self.jobs.rows("source, id, title", "application IS NOT NULL"):
+            if f"{r['source']}:{r['id']}" in automatic:
+                continue
             decided[f"{r['source']}:{r['id']}"] = {"decision": "yes", "title": r["title"] or "",
                                                    "origin": "application"}  # fmt: skip
         records = self.matcher.load()

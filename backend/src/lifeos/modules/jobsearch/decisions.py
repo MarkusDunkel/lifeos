@@ -19,7 +19,6 @@ curves of the dashboard.
 from __future__ import annotations
 
 import json
-import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -100,38 +99,3 @@ class Decisions:
             answer = record.get("decision") or "withdrawn"
             self.committer([DECISIONS_FILE], f"jobs: {answer} – {record.get('title', '')}"[:120])
         return record
-
-
-def _words(text: str) -> set[str]:
-    return {w for w in re.split(r"[^\w+#]+", text.casefold()) if len(w) > 2}
-
-
-def similar(
-    records: list[dict[str, Any]], title: str, profile: str | None, limit: int = 12
-) -> list[dict[str, Any]]:
-    """The decisions most like a posting: the same profile and shared title words first,
-    then the newest. Decisions without a reason teach little and come last."""
-    words = _words(title)
-
-    def rank(record: dict[str, Any]) -> tuple[int, int, str]:
-        shared = len(words & _words(str(record.get("title", ""))))
-        same = 2 if profile and record.get("profile") == profile else 0
-        return (bool(record.get("reason")) + same + min(shared, 3), shared, record.get("at", ""))
-
-    return sorted(records, key=rank, reverse=True)[:limit]
-
-
-def examples_text(records: list[dict[str, Any]]) -> str:
-    """Decisions as lines for a prompt."""
-    lines = []
-    for r in records:
-        said = {"apply": "AI: apply", "maybe": "AI: maybe", "no": "AI: no"}.get(
-            str(r.get("verdict")), "AI: not assessed"
-        )
-        origin = "picked by the owner from the catalogue" if r.get("origin") == "missed" else said
-        reason = f" – owner: {r['reason']}" if r.get("reason") else ""
-        lines.append(
-            f"- {str(r.get('decision', '')).upper()}: {r.get('title', '')} at "
-            f"{r.get('company', '')} [{r.get('source', '')}; {origin}]{reason}"
-        )
-    return "\n".join(lines) or "(none yet)"

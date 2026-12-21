@@ -326,37 +326,55 @@ def pair_learning_job(settings: Settings, git: GitSync) -> Callable[[], JobResul
     return run
 
 
-def job_learning_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
-    """The job learning: one started application per round, as long as one waits (contract
-    J8 of the control room). It rewrites the section of the wishes that holds what the
-    owner's choices show."""
+def daily_picks_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
+    """The daily picks: move what waits in New to Active, then start the next applications
+    (block ``daily-picks`` of the control room)."""
     from lifeos.agents.workflows import llm_settings
+    from lifeos.connectors.github.client import GitHubClient
     from lifeos.core.db import Database
-    from lifeos.modules.career.joblearning import JobLearning
+    from lifeos.core.files import FileStore
+    from lifeos.core.git_sync import background_committer
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.career.dailypicks import DailyPicks
     from lifeos.modules.career.matcher import Matcher, default_llm_for
     from lifeos.modules.career.prefilter import FitIndex
     from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.room.applications import ApplicationRoom
     from lifeos.modules.room.definitions import Definitions
     from lifeos.modules.room.service import Room
     from lifeos.modules.room.store import RoomStore
 
     vault = Vault.open(settings.vault_root)
     store = JobStore(vault)
+    files = FileStore.open(settings.files_dir)
+    applications = Applications(
+        vault,
+        store,
+        (lambda: GitHubClient(settings.github_token or "")) if settings.github_token else None,
+        settings.applications_repo or next(iter(settings.github_repo_list), None),
+        settings.applications_project,
+        committer=background_committer(git),
+        timezone=settings.timezone,
+        files=files,
+    )
+    room = Room(RoomStore(Database.for_vault(vault)), circle_enabled=settings.application_circle,
+                definitions=Definitions(vault))  # fmt: skip
+    ApplicationRoom(room, vault, files, applications, repairs=False)  # a pick leaves C1 and J7
     matcher = Matcher(vault, store, FitIndex(vault, store), settings.timezone)
-    room = Room(RoomStore(Database.for_vault(vault)), definitions=Definitions(vault))
-
-    def commit(paths: list[str], message: str) -> None:
-        if git.commit_paths(paths, message):
-            git.run()
-
-    learning = JobLearning(vault, room, store, matcher, default_llm_for(llm_settings(settings)),
-                           commit=commit)  # fmt: skip
+    model = llm_settings(settings)
+    picks = DailyPicks(vault, store, matcher, applications, default_llm_for(model), model)
+    check = _jobs_room(vault, store, matcher)
 
     def run() -> JobResult:
-        events = learning.run_due()
-        if any(" failed: " in e for e in events):
-            return JobResult("error", "; ".join(events))
-        return JobResult("ok", "; ".join(events) or "no choice waits to be learned from")
+        if applications.missing():
+            return JobResult("skipped", f"not set up: {', '.join(applications.missing())}")
+        try:
+            events = picks.run()
+        except Exception as exc:  # tried again in an hour; the run goes on where it stopped
+            log.exception("daily picks failed")
+            return JobResult("error", f"daily picks: {type(exc).__name__}: {exc}")
+        check()
+        return JobResult("ok", "; ".join(events) or "nothing to move and nothing to pick")
 
     return run
 
@@ -855,7 +873,9 @@ def build_jobs(settings: Settings, git: GitSync) -> list[Job]:
             Job("applications-learning", Every(LEARNING_INTERVAL),
                 applications_learning_job(settings, git))
         )  # fmt: skip
-        jobs.append(Job("job-learning", Every(LEARNING_INTERVAL), job_learning_job(settings, git)))
+        if settings.daily_picks_at:
+            at = Daily(parse_time(settings.daily_picks_at), ZoneInfo(settings.timezone))
+            jobs.append(Job("daily-picks", at, daily_picks_job(settings, git)))
         jobs.append(
             Job("pair-learning", Every(PAIR_LEARNING_INTERVAL), pair_learning_job(settings, git))
         )

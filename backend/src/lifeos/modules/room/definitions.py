@@ -521,7 +521,7 @@ class Definitions:
                              "assessments_per_day", "screen_per_day", "suggestions_per_day",
                              "sample_slots", "pass_fit", "manual_limit", "window_days",
                              "max_words", "rederive_every", "every_days", "min_new_votes",
-                             "min_votes", "weak_share")
+                             "min_votes", "weak_share", "per_day", "company_days")
                     and v not in (None, "")}  # fmt: skip
         return {
             "id": b.id, "label": b.label, "kind": b.kind, "process": b.process,

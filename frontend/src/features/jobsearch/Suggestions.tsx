@@ -1,7 +1,7 @@
 /**
  * What the pipeline suggests: per living scenario the best postings the AI did not rule out,
- * in the proportion of the scenarios' shares. The owner's only answer is to start an
- * application; the AI learns from the applications, never from what was left out.
+ * in the proportion of the scenarios' shares. Every night the daily picks start applications to
+ * the next best ones; the owner can start one himself. Nothing is learned from either.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ExternalLink, Send } from "lucide-react";
@@ -59,7 +59,7 @@ function ApplyButton({ card }: { card: SuggestionCard }) {
 }
 
 const KIND: Record<string, { label: string; title: string }> = {
-  challenger: { label: "challenger", title: "You have not applied in this scenario for a while: its best posting, to think again" },
+  challenger: { label: "challenger", title: "An earlier version suggested it because you had not applied in this scenario for a while" },
   migrated: { label: "from the former review", title: "It waited in the former review (an AI apply or your yes)" },
 };
 
@@ -172,7 +172,8 @@ export function SuggestionsView() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
         <ScenarioSelect value={scenario} onChange={setScenario} />
         <span className="text-xs text-slate-500">
-          A suggestion stays until the posting goes offline or you start an application. The AI learns only from your applications.
+          Every night the next best "apply" postings start on their own; one you start here comes on top. A suggestion stays
+          until the posting goes offline or its application starts.
         </span>
       </div>
       {groups.size === 0 && <p className="text-sm text-slate-500">No open suggestions.</p>}

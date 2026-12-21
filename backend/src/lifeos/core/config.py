@@ -242,6 +242,15 @@ class Settings(BaseSettings):
         ge=0,
         description="Seconds between board checks of `lifeos worker` for applications; 0 = off.",
     )
+    daily_picks_at: str | None = Field(
+        default=None,
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        description=(
+            "Daily time (HH:MM, in LIFEOS_TIMEZONE) at which `lifeos worker` moves the "
+            "applications waiting in New to Active and then picks the next postings to apply to "
+            "(block `daily-picks` of the control room). Unset disables the job."
+        ),
+    )
     application_circle: bool = Field(
         default=False,
         description=(

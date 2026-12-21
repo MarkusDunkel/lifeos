@@ -333,8 +333,9 @@ and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier ve
 4. **assessment** – `assessments_per_day`; `sample_slots` of them go to postings *below* the
    cut, so the pipeline also learns what it loses; "no" only for hard knock-outs,
 5. **suggestions** – `suggestions_per_day`: per scenario the best assessed postings the AI did
-   not rule out (`job_suggestions`). The owner's only answer is to start an application; the
-   AI learns from the applications of the same scenario.
+   not rule out (`job_suggestions`). The owner may start an application himself,
+6. **daily picks** – every night applications to the next best postings start on their own
+   (below).
 
 Every stage splits its places of the day by the `share` of the living scenarios
 (`modules/career/selection.py`): the postings of a scenario only compete with each other, and
@@ -352,15 +353,20 @@ assessment; `agents/job-matcher.md` only fills in what a block leaves empty
 (`subject: day`; the room stores the day as the ticket, `yyyymmdd`): after every round of
 `job-collect` and `job-matcher` `career/jobroom.py` checks them – every board brought new
 postings, the prefilter keeps up, every scenario got screened and assessed, assessments do not
-fail, today's suggestions are filled and over seven days every scenario gets its share. J7 is
-per application: started from a posting of the pool, and whether it had been suggested. A new
-J7 makes J8 due: the job learning (`career/joblearning.py`, worker job `job-learning`, block
-`job-learning`) compares the chosen posting with the suggestions of the same scenario in the
-days before and rewrites only the section "Gelernt aus Bewerbungen" of `Career/Wishes.md`
-(`career/wishes.py`); that section does not count for the matcher's input version, so it does
-not void the day's prescreen. In the page the jobs row passes through "Start an application"
-of the applications row and comes back to the job learning. The old `/control` shows these
-processes as moved.
+fail, today's suggestions are filled and over seven days every scenario gets its share. J9 is the
+day contract of the daily picks. J7 is
+per application: started from a posting of the pool, whether it had been suggested and whether it was picked
+automatically. In the page the jobs row ends at "Start an application" of the applications row.
+The old `/control` shows these processes as moved.
+
+**Daily picks** (`career/dailypicks.py`, worker job `daily-picks` at `LIFEOS_DAILY_PICKS_AT`,
+block `daily-picks`): one run a night moves every application in New to Active and only then
+starts `per_day` new ones in New, so the owner has a day to delete a pick. Only a verdict of
+"apply" counts; the scenarios come in the turn of their `apply_order`, within a turn the fit
+decides. A verdict made under other profiles or wishes (`Matcher.basis`) is assessed again first.
+A model only leaves out candidates that are the same job as, or at the same company as, an
+application of the owner. The state (`.lifeos/applications/daily-picks.json`) makes a broken run
+go on where it stopped and keeps a posting from being picked twice.
 
 The **Jobs** page has the tabs Suggestions, AMS, Catalogue (every posting of every source),
 Map and Dashboard.
@@ -810,22 +816,19 @@ per profile, strengths, gaps, red flags, questions, what the posting says about 
 and the `requirements` – what the role asks for, with importance). The location note names the
 living scenario; home office does not influence the recommendation unless the posting rules
 it out and the scenario needs it, and what the scenario needs is added to the questions. The prompts carry the owner's
-wishes (`Career/Wishes.md`, whose section "Anspruch" only the owner writes) and the
-applications the owner started in the same living scenario as examples. Changed profiles mark
-an assessment outdated (not redone automatically).
+wishes (`Career/Wishes.md`). A profile's section on the level is a floor: a role clearly below it
+(`below_level`) is at most a "maybe". Changed profiles mark an assessment outdated; it is redone
+on request, or when the daily picks come to it.
 
-**The job loop**: the owner answers a suggestion only by starting an application. An
+**Suggestions**: the daily picks or the owner start an application. An
 application to a posting that was never suggested gets a diagnosis – at which stage it got
 stuck (reach, prefilter, quota, prescreen, assessment). The former yes/no review
-(`Career/Jobs/decisions.jsonl`) is kept as history and no longer written. Learning never moves
-the shares of the scenarios nor the owner's claim. A **challenger** keeps signals coming: a
-scenario with a share that had suggestions for 14 days but no application gets one of the
-day's places for its best posting (kind `challenger`), at most once a week per scenario and
-one scenario a day.
+(`Career/Jobs/decisions.jsonl`) is kept as history and no longer written. Nothing is learned from
+the owner's choices: the measure is his job profiles and his wishes.
 
 **The profile loop** (`modules/career/reality.py`, page `/career/<slug>`): each profile – the
 skills with the owner's share – against what postings of that profile ask for, on three
-tiers of evidence (the postings the owner applied to, plus his yes of the former review as
+tiers of evidence (the postings the owner applied to himself, plus his yes of the former review as
 history; all apply/maybe of the AI; all good-fit postings as a keyword count). Findings per skill: missing, underrated, overrated, never asked for; on fewer
 than five postings only hints. Across profiles: the weights against where the yes falls, and
 yes postings no profile fits. The owner accepts or dismisses; accepted findings are sent as

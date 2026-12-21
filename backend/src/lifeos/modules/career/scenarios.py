@@ -13,6 +13,9 @@ flat near the job, working remotely – and the owner likes these differently. E
   ``remote: true``: postings that say they are fully remote,
 - ``share`` – the percent of the places of every stage (prescreen, assessment, suggestions)
   that go to postings of this scenario (:mod:`lifeos.modules.career.selection`),
+- ``apply_order`` – the turn of the scenario when applications are picked automatically (1 first;
+  scenarios with the same number compete by fit; without one the scenario comes last, see
+  :mod:`lifeos.modules.career.dailypicks`),
 - ``homeoffice_days`` – the home office the owner wants to negotiate in the interview. It is
   **not** a condition for the recommendation: only a posting that rules home office out
   fails a scenario that needs it (the AI's part, see ``matcher.py``),
@@ -57,6 +60,7 @@ class Scenario:
     key: str
     label: str
     share: float = 0.0  # percent of the places of every stage
+    apply_order: int = 0  # turn in the automatic picks, 1 first; 0 = after all others
     home: str = ""  # label of a home: reachable by car within max_minutes
     max_minutes: float = 0.0
     states: list[str] = field(default_factory=list)
@@ -141,6 +145,7 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
                 key=str(raw["key"]),
                 label=str(raw.get("label") or raw["key"]),
                 share=_share(cast("dict[str, Any]", raw)),
+                apply_order=_apply_order(cast("dict[str, Any]", raw)),
                 home=str(raw.get("home") or ""),
                 max_minutes=float(raw.get("max_minutes") or 0),
                 states=[str(x) for x in raw.get("states") or []],
@@ -166,6 +171,10 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
 
 def _share(raw: dict[str, Any]) -> float:
     return max(float(raw.get("share") or 0.0), 0.0)
+
+
+def _apply_order(raw: dict[str, Any]) -> int:
+    return max(int(raw.get("apply_order") or 0), 0)
 
 
 def shares(scenarios: list[Scenario]) -> dict[str, float]:

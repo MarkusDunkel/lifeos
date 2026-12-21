@@ -866,6 +866,22 @@ class JobStore:
             .fetchall()
         )
 
+    def appliable(self) -> list[Any]:
+        """Postings with a verdict of "apply" that are still online and without an
+        application: the pool of the daily picks."""
+        return (
+            self._conn()
+            .execute(
+                "SELECT p.source, p.id, p.places, p.title, p.company, p.first_seen, a.fit "
+                "FROM job_assessments a "
+                "JOIN job_postings p ON p.source = a.source AND p.id = a.id "
+                "WHERE a.recommendation = 'apply' AND p.gone_at IS NULL "
+                "AND p.duplicate_of IS NULL AND p.application IS NULL AND p.reach = 1 "
+                "AND p.posting IS NOT NULL"
+            )
+            .fetchall()
+        )
+
     # -- the trace ----------------------------------------------------------------------------
 
     def trace(self, key: str, stage: str, outcome: str, score: float | None = None,

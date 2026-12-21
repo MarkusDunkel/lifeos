@@ -3,7 +3,6 @@ against what the postings ask for."""
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -273,21 +272,30 @@ def test_diagnosis_names_the_stage(vault: Vault, store: JobStore) -> None:
     assert m.diagnose("devjobs:nope")["stage"] == "collect"
 
 
-def test_applications_of_the_same_scenario_reach_the_prompts(vault, store) -> None:
-    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
+def test_what_the_owner_applied_to_never_reaches_the_prompts(vault, store) -> None:
     m = matcher(vault, store)
     m.fit.refresh(5)
     store.mark("devjobs:a2", application="https://example.org/ticket/1")
-    store.mark("board:c1", application="https://example.org/ticket/2")
     llm = FakeLlm([verdict()])
     m.assess("devjobs:a1", m_agent(vault), llm, LlmSettings())
-    prompt = llm.prompts[1]
-    assert "APPLIED: Senior Data Engineer at ACME [devjobs]" in prompt
-    assert "board Co c1" not in prompt  # an application in another scenario teaches nothing
-    assert "never conclude from them that the owner aims lower" in llm.systems[0]
+    said = llm.prompts[1] + llm.systems[0]
+    assert "Senior Data Engineer at ACME" not in said and "owner_applications" not in said
     assert "Near Home A" in llm.systems[0]  # the wishes document
-    assert m.applied_text(None, "x") == "(none: the posting lies in no living scenario)"
-    assert m.applied_text("remote", "x") == "(none yet in this scenario)"
+
+
+def test_a_role_below_the_level_is_never_an_apply(vault, store) -> None:
+    m = matcher(vault, store)
+    m.fit.refresh(5)
+    low = verdict("apply", 90)
+    low.below_level, low.level_note = True, "pure ticket work"
+    record = m.assess("devjobs:a1", m_agent(vault), FakeLlm([low]), LlmSettings())
+    assert record["assessment"]["recommendation"] == "maybe"
+    assert record["assessment"]["red_flags"] == ["Below level: pure ticket work"]
+    assert store.appliable() == []
+    before = m.basis()
+    assert record["basis"] == before
+    vault.resolve(WISHES_FILE).write_text("# Wishes\n\n- Remote.\n", encoding="utf-8")
+    assert m.basis() != before
 
 
 # -- the profile loop -------------------------------------------------------------------------
@@ -457,29 +465,3 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     assert set(ops) == {"devjobs", "board"} and "quota" not in ops["devjobs"]
     places = {p["key"]: p for p in d["funnel"]["scenarios"]}
     assert places["near-a"]["share"] == 50 and places["flat"]["share"] == 30
-
-
-def test_a_scenario_without_applications_gets_a_challenger_once_a_week(vault, store) -> None:
-    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
-    m = matcher(vault, store)
-    m.fit.refresh(5)
-    agent = m_agent(vault)
-    for key, fit in (("devjobs:a1", 80), ("devjobs:a2", 70), ("board:c1", 40)):
-        m.assess(key, agent, FakeLlm([verdict("apply", fit)]), LlmSettings(), kind="auto")
-    plan = m.plan()
-    assert plan is not None
-    # both scenarios had suggestions for three weeks; the owner applied only in near-a
-    for scenario in ("near-a", "flat"):
-        store.add_suggestion(f"old:{scenario}", "2026-11-09", scenario, "regular")
-    index = {"5": {"posting": "devjobs:a5", "created": "2026-11-28T10:00:00+00:00"}}
-    store.mark("devjobs:a5", application="https://example.org/ticket/5")
-    path = vault.resolve(".lifeos/applications/index.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(index), encoding="utf-8")
-    assert m.last_applications() == {"near-a": "2026-11-28"}
-    events = m.suggest(plan)
-    assert "suggested board:c1 (flat, challenger)" in events
-    assert len([e for e in events if e.startswith("suggested")]) == 3  # one of the day's places
-    found = store.suggestion("board:c1")
-    assert found is not None and found["note"] == "no application in this scenario yet"
-    assert m._challenge("2026-12-03", m.shares(), {"flat": [(0, 0, "board:x")]}, {}) == []

@@ -1,11 +1,11 @@
-"""The job search in control room v2: one state per day for its contracts J1 to J6.
+"""The job search in control room v2: one state per day for its contracts J1 to J6 and J9.
 
-The chain is job boards → prefilter → prescreen → selection → assessment → suggestions; the
-contracts between them are about days (``subject: day``), because the search runs every day
-whether an application is under way or not. After every round of the collector and of the
-job matcher the worker calls :meth:`JobsRoom.check`: it works out from the pool and from the
-matcher's counters of the day what each criterion of each contract finds, and the room stores
-a new version when something changed.
+The chain is job boards → prefilter → prescreen → selection → assessment → suggestions →
+daily picks; the contracts between them are about days (``subject: day``), because the search
+runs every day whether an application is under way or not. After every round of the collector and
+of the job matcher the worker calls :meth:`JobsRoom.check`: it works out from the pool and from
+the matcher's counters of the day what each criterion of each contract finds, and the room
+stores a new version when something changed.
 
 The logic of a criterion is here, its thresholds (``params``), texts and fixes are in the
 contract files of the vault. A criterion the vault no longer lists is not checked. J7 (an
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 
+from lifeos.modules.career.dailypicks import read_state
 from lifeos.modules.career.matcher import Group, Matcher, Plan, scenario_of
 from lifeos.modules.career.selection import slots
 from lifeos.modules.jobsearch.store import COUNTED, JobStore
@@ -32,8 +33,8 @@ from lifeos.modules.room.service import DAY, Room
 
 log = logging.getLogger("lifeos.room")
 
-COLLECTED, PREFILTERED, SCREENED, SELECTED, ASSESSED, SUGGESTED = (
-    "J1", "J2", "J3", "J4", "J5", "J6",
+COLLECTED, PREFILTERED, SCREENED, SELECTED, ASSESSED, SUGGESTED, PICKED = (
+    "J1", "J2", "J3", "J4", "J5", "J6", "J9",
 )  # fmt: skip
 WEEK = 7
 # what a check found: the fields to show, what failed (criterion id -> text) and a short note
@@ -81,6 +82,7 @@ class JobsRoom:
             SELECTED: self._selected,
             ASSESSED: self._assessed,
             SUGGESTED: self._suggested,
+            PICKED: self._picked,
         }
 
     def _day(self) -> Day:
@@ -285,3 +287,33 @@ class JobsRoom:
         note = f"today {on_day}/{day.plan.suggestions} · seven days {total}"
         fields = {"today": on_day, "scenarios": shares, "sources": sources}
         return fields, facts, note
+
+    # -- J9 -------------------------------------------------------------------------------------
+
+    def _picked(self, kind: ContractDef, day: Day) -> Found | None:
+        """The daily picks of last night. Nothing to check before their first night."""
+        days: dict[str, Any] = read_state(self.matcher.vault).get("days") or {}
+        if not days:
+            return None
+        night: dict[str, Any] = days.get(day.today.isoformat()) or {}
+        hour = day.now.astimezone(self.matcher.tz).hour
+        facts: dict[str, str] = {}
+        why = str(night.get("error") or "the job did not run")
+        moved_, made = _criterion(kind, "new_moved"), _criterion(kind, "picks_made")
+        if (moved_ is not None and night.get("moved") is None
+                and hour >= int(moved_.params.get("hour", 6))):  # fmt: skip
+            facts[moved_.id] = f"what waited in New was not moved: {why}"
+        if (made is not None and not night.get("done")
+                and hour >= int(made.params.get("hour", 6))):  # fmt: skip
+            facts[made.id] = f"the picks of the night are not finished: {why}"
+        if not night.get("done") and not facts:
+            return None  # the night is not over yet
+        picks: list[dict[str, Any]] = night.get("picks") or []
+        moved: list[int] = night.get("moved") or []
+        fields = {
+            "moved": [f"#{n}" for n in moved],
+            "picks": [f"#{p['ticket']} {p['title']} at {p['company']} (fit {p['fit']})"
+                      for p in picks],
+        }  # fmt: skip
+        note = f"{len(moved)} moved to Active · {len(picks)} picked"
+        return fields, facts, " · ".join(x for x in (note, str(night.get("note") or "")) if x)

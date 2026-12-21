@@ -17,10 +17,11 @@ the fit the assessment gave. A posting the AI ruled out ("no") is never suggeste
 
 ## What the owner does
 
-He starts an application to a posting he wants ("Start an application"), or he leaves it.
-There is no yes or no: what is learned comes only from the applications he starts.
+Nothing has to be done: every night the [[Daily picks]] start applications to the next best
+postings. He can start one himself at any time ("Start an application"); it comes on top.
+Nothing is learned from what he starts or leaves.
 
 ## Hands over
 
-An application started from a posting: the contract [[J7 Applied]], and with it
-[[C1 Application started]] of the application chain.
+The postings the [[Daily picks]] take from: the contract [[J9 Picked]]. An application the owner
+starts himself goes straight to [[J7 Applied]].
