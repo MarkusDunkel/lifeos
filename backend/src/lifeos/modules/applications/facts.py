@@ -214,7 +214,7 @@ def for_the_writer(facts: Facts) -> str:
 
 def _text(value: str) -> str:
     """Words from the web inside a Markdown line: no links, no markup of their own."""
-    return "".join(f"\\{c}" if c in "\\[]*_`<>|#" else c for c in _plain(value))
+    return "".join(f"\\{c}" if c in "\\[]*`<>|#" else c for c in _plain(value))
 
 
 def _link(label: str, url: str) -> str:
