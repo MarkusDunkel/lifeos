@@ -229,8 +229,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         files=files,
         sheets=sheets,
     )
+    tickets_repo = settings.applications_repo or next(iter(settings.github_repo_list), None)
+
+    def comment_on(number: int, body: str) -> None:
+        if token and tickets_repo:
+            gh = GitHubClient(token)
+            gh.add_comment(str(gh.issue(tickets_repo, number)["id"]), body)
+
     app.include_router(applications_router(applications, Candidates(
-        vault, committer=background_committer(git), timezone=settings.timezone)))  # fmt: skip
+        vault, committer=background_committer(git), timezone=settings.timezone,
+        on_choice=comment_on)))  # fmt: skip
     app.include_router(ams_router(AmsService(
         vault, files, applications, committer=background_committer(git),
         timezone=settings.timezone,

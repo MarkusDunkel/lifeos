@@ -43,6 +43,7 @@ from lifeos.modules.applications.circle_parts import (
     count_words,
     review_markdown,
 )
+from lifeos.modules.applications.facts import Facts
 from lifeos.modules.applications.model import Letter
 from lifeos.modules.applications.profile import KNOWLEDGE_DIR, LESSONS_FILE
 from lifeos.modules.applications.writer import CvPart, FeedbackItem, Usage
@@ -139,6 +140,13 @@ class Script:
         self.images: dict[str, int] = {}
         self.talks: list[tuple[str, Any]] = []
         self.usage = Usage(0.05, 0)
+        self.facts: list[Facts] = [Facts()]  # what the web holds; the last one stays
+        self.lookups: list[str] = []
+
+    def lookup(self, system: str, prompt: str, schema: type, max_searches: int, effort: str):
+        assert schema is Facts and "{" not in system
+        self.lookups.append(prompt)
+        return self.facts.pop(0) if len(self.facts) > 1 else self.facts[0], Usage()
 
     def research(self, system: str, prompt: str, max_searches: int, effort: str):
         self.calls.append(("research", system, prompt))
@@ -213,6 +221,11 @@ class World:
 
     def kinds(self) -> list[str]:
         return [e.kind for e in self.room.store.events(self.last.number)]
+
+    @property
+    def report(self) -> str:
+        """The full report, which the ticket only links."""
+        return next(self.vault.root.rglob("Notes.md")).read_text(encoding="utf-8")
 
     def sent_draft(self) -> dict[str, Any]:
         return json.loads(self.vault.resolve(f"{FOLDER}/draft.json").read_text(encoding="utf-8"))
@@ -325,7 +338,7 @@ def test_research_writes_the_reviewer_gives_points_and_the_writer_weighs_them(wo
     folder = world.vault.resolve(FOLDER)
     assert (folder / "CV.md").is_file() and (folder / "review.yaml").is_file()
     assert (folder / "first-draft-letter.md").read_text(encoding="utf-8").count("Frisch") > 0
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert "1 point(s), the writer took 1" in report and "invited the draft 3/5" in report
     assert "Der Brief ist auf die Stelle geschrieben." in report
     assert "1. Einstieg konkreter → taken: stimmt, der Einstieg war allgemein" in report
@@ -368,7 +381,7 @@ def test_a_fresh_read_that_keeps_failing_leaves_the_writers_draft(world: World) 
     assert sent["cv"]["headline"] == cv().cv.headline
     assert world.now("manager").status == GREEN
     assert "142 words" in world.now("manager").fields["decision"]
-    assert "the writer's revision failed the fixed" in world.gh.comments[-1][1]
+    assert "the writer's revision failed the fixed" in world.report
 
 
 def test_a_thin_second_page_is_corrected_by_the_writer(
@@ -403,7 +416,7 @@ def test_what_the_writer_cannot_fix_goes_back_once_and_ends_red(
     assert reviewer.status == RED and FILL in reviewer.reason
     result = world.room.current("C3", 1)
     assert result.status == GREEN and "open findings" in result.note  # handed over anyway
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert "stopped with open findings (the fixed checks still fail after the revision)" in report
     assert "**Still open**" in report and FILL in report
 
@@ -548,7 +561,7 @@ def test_a_general_comment_becomes_a_lesson_not_a_proposal(world: World) -> None
     lessons = world.vault.resolve(LESSONS_FILE).read_text(encoding="utf-8")
     assert "## Neu, noch nicht eingeordnet\n\n" in lessons
     assert f"- {lesson} (Herkunft: someone/board#1 · " in lessons
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert f"**Noted for every future application** (`{LESSONS_FILE}`)\n- {lesson}" in report
     assert "Proposals in the inbox" not in report
     assert [i["title"] for i in world.gh.issues.values()] == ["Beispiel AG – Data Engineer"]
@@ -559,7 +572,7 @@ def test_a_general_comment_becomes_a_lesson_not_a_proposal(world: World) -> None
     world.run(again)
     assert lesson in again.system("CvPart") and lesson not in again.system("ReviewNotes")
     assert world.vault.resolve(LESSONS_FILE).read_text(encoding="utf-8").count(lesson) == 1
-    assert "Noted for every future application" not in world.gh.comments[-1][1]
+    assert "Noted for every future application" not in world.report
 
 
 # -- breaking and resuming ----------------------------------------------------------------------
@@ -788,7 +801,7 @@ def test_the_writer_may_decline_a_point(world: World) -> None:
                  Revision=[fresh(370, word="Wort", taken=False)])  # fmt: skip
     world.run(llm)
     assert (world.last.outcome, world.last.stop_reason) == ("passed", EDITED)
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert "the writer took 0" in report and "1. Masterarbeit als Python-Beleg → declined" in report
     assert world.sent_draft()["letter"]["paragraphs"][0].startswith("Wort")
 
@@ -827,6 +840,6 @@ def test_the_revision_may_change_cv_points_and_names_what_it_cut(world: World) -
     sent = world.sent_draft()
     assert sent["cv"]["positions"][0]["bullets"][0]["text"] == "Mitarbeit an der KI-Governance"
     assert [p["id"] for p in sent["cv"]["positions"]] == [p.id for p in cv().cv.positions]
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert "What the writer cut without a point" in report
     assert "- den SQL-Satz: Platz für den neuen Absatz" in report

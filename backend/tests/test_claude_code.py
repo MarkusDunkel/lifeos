@@ -206,6 +206,15 @@ def test_llm_research_uses_web_tools_only(fake):
     assert text == "notes" and usage.searches == 1 and usage.usd == 0
 
 
+def test_llm_lookup_answers_in_a_format_after_looking_on_the_web(fake):
+    llm = ClaudeCodeLlm("m", fake("structured", FAKE_ANSWERS='[{"value": 3}]'))
+    answer, _ = llm.lookup("s", "p", Answer, 4, "medium")
+    args = fake.calls()[0]["args"]
+    assert answer == Answer(value=3)
+    assert args[args.index("--tools") + 1] == "WebSearch,WebFetch"
+    assert args[args.index("--max-turns") + 1] == "18"
+
+
 def test_llm_parse_shows_images_through_the_read_tool_only(fake):
     llm = ClaudeCodeLlm("m", fake("structured", FAKE_ANSWERS='[{"value": 3}]'))
     answer, _ = llm.parse("s", "check the layout", Answer, "high", images=[b"png1", b"png2"])

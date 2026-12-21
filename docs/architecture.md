@@ -437,6 +437,20 @@ draft, comments and sent text and reworks `Knowledge/`. Changes outside its `acc
 are taken back; the run ends with one commit, `Learned.md` in the application's folder and a
 comment on the ticket. A green C5 closes the application.
 
+**Where the application goes.** Before its notes, research looks up three facts (prompt `facts`
+of its block, `Llm.lookup`: web search with a structured answer): the page of the job on the
+company's own site, the postal address and the contact person. `modules/applications/facts.py`
+keeps them in `facts.yaml` in the application's folder, each with source, status (`confirmed`,
+`uncertain`, `not_found`, `owner`) and note; the code lowers a status that no page of the company
+carries. The circle puts address and salutation into every version of the letter; what the
+owner changed in the draft by hand stays, unless he commented on it. An application without
+the file starts its next run at research. The comment on the ticket holds the links, the
+three facts and at most five `heads_up` lines of the writer; the full report is `Notes.md`.
+Before the owner chose a candidate the heads-ups are left out; `Candidates.choose` then posts
+those of the chosen one (marker `application-choice`, so the window of the owner's comments does
+not move). The page **Sent** reads `facts.yaml` too and vouches only for lines that went out
+as they were found.
+
 **Two pairs, two candidates.** A pair is a writer and a reviewer that belong together
 (`Career/Applications/Pairs/<name>/`: `Pair.md` with `pair`, `version` and the change log,
 `Writer.md`, `Editor.md` (the reviewer), the pair's own knowledge;

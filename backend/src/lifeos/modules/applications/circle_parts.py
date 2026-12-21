@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from lifeos.modules.applications.facts import HEADS_UP
 from lifeos.modules.applications.model import ChosenEducation, ChosenPosition, Letter
 from lifeos.modules.applications.render import MIN_FILL
 from lifeos.modules.applications.writer import LetterPart
@@ -42,6 +43,7 @@ class WriterLetter(LetterPart):
         description="only when <project_sheets> is given: the slug of the project sheet that "
         'goes out with this application, or "none"',
     )
+    heads_up: list[str] = Field(default_factory=list[str], description=HEADS_UP)
 
 
 class Assignment(BaseModel):
@@ -134,6 +136,7 @@ class Revision(BaseModel):
         description="what you removed from the letter or the CV that no point asked for, each "
         "with why in one sentence; empty if you removed nothing else",
     )
+    heads_up: list[str] = Field(default_factory=list[str], description=HEADS_UP)
 
 
 class Review(BaseModel):

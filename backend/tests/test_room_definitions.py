@@ -66,7 +66,8 @@ def test_the_starter_version_is_valid_and_complete() -> None:
     # every prompt the code fills in is there, with the placeholders the code gives it
     prompts = {(b.id, name): text for b in base.blocks.values() for name, text in b.prompts.items()}
     assert set(prompts) == {
-        ("applications-circle", "rules"), ("research", "main"), ("research", "update"),
+        ("applications-circle", "rules"), ("research", "main"), ("research", "facts"),
+        ("research", "update"),
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
         ("learning", "main"), ("pair-learning", "main"), ("talk-gardener", "main"),
         ("prescreen", "main"), ("assessment", "main"), ("assessment", "research"),

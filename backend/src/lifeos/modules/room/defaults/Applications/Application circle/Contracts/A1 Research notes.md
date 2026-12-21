@@ -13,6 +13,7 @@ repair: resume-run
 fix: Press "Resume the run at this agent". Research runs again and the run goes on from there.
 fields:
   - {key: notes, label: Research notes, required: true, reference: true}
+  - {key: facts, label: "Application page, address, contact person: how sure", required: false}
   - {key: searches, label: Web searches, required: false}
   - {key: sources, label: Sources named, required: false}
   - {key: comments, label: Owner's comments taken, required: false}
@@ -40,7 +41,8 @@ criteria:
 ## Meaning
 
 Research looked the company up and handed its notes to the writer. The notes are about the
-company only. The cover letter may refer to nothing about the company that is not in them.
+company only. With them come three facts for sending the application, each with its source:
+the official page to apply on, the postal address and the contact person. The cover letter may refer to nothing about the company that is not in them.
 
 ## When it is written
 

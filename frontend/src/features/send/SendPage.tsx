@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Download, ExternalLink, Send, Upload } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Badge, Button, buttonClass, Card, EmptyState, Notice, Page, PageHeader, QueryState, SectionTitle, Segmented } from "../../components/ui";
-import { CERTIFICATES_URL, contents, downloadApplication, type Mode, MODES, type SentItem, type SentOverview, sentQuery, setMode, uploadCertificates } from "./api";
+import { applyLink, CERTIFICATES_URL, contents, downloadApplication, type FactStatus, type Mode, MODES, type SentFact, type SentItem, type SentOverview, sentQuery, setMode, STATUS, uploadCertificates } from "./api";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -73,6 +73,35 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function StatusBadge({ status }: { status: FactStatus }) {
+  if (!status) return null;
+  const { label, tone, title } = STATUS[status];
+  return (
+    <Badge tone={tone} title={title}>
+      {label}
+    </Badge>
+  );
+}
+
+/** A looked-up fact on its own row, in full, with the page it was taken from. */
+function SourcedFact({ label, fact }: { label: string; fact: SentFact }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="break-words">{fact.text || "–"}</span>
+        {fact.source && (
+          <a href={fact.source} target="_blank" rel="noreferrer" className="underline">
+            source
+          </a>
+        )}
+        <StatusBadge status={fact.status} />
+      </dd>
+      {fact.note && <dd className="text-xs text-slate-500">{fact.note}</dd>}
+    </div>
+  );
+}
+
 function SentCard({ item }: { item: SentItem }) {
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -94,6 +123,7 @@ function SentCard({ item }: { item: SentItem }) {
     onError: (e) => setError(errorText(e)),
   });
   const files = contents(item.mode, item.parts);
+  const apply = applyLink(item);
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">
@@ -101,6 +131,11 @@ function SentCard({ item }: { item: SentItem }) {
           <h3 className="truncate font-semibold">{item.company || item.name}</h3>
           <p className="truncate text-sm text-slate-600 dark:text-slate-300">{item.position}</p>
         </div>
+        {apply && (
+          <a href={apply.url} target="_blank" rel="noreferrer" className={buttonClass("secondary")}>
+            {apply.label} <ExternalLink className="size-3.5" />
+          </a>
+        )}
         <Button icon={Download} loading={fetchZip.isPending} disabled={choose.isPending} onClick={() => fetchZip.mutate()}>
           Download
         </Button>
@@ -120,10 +155,19 @@ function SentCard({ item }: { item: SentItem }) {
           {!item.parts.includes("certificates") && <Badge tone="warn">no certificates</Badge>}
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+      {item.to.apply && item.to.apply.status !== "confirmed" && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <StatusBadge status={item.to.apply.status} />
+          <span>{item.to.apply.note || (item.to.apply.status === "not_found" ? "This job was not found on the company's own site." : "Check that this is the right job.")}</span>
+        </p>
+      )}
+      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+        <SourcedFact label="Postal address" fact={item.to.address} />
+        <SourcedFact label="Contact person" fact={item.to.contact.text ? item.to.contact : { ...item.to.contact, text: item.salutation }} />
+      </dl>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
         <Fact label="Sent on">{item.sent}</Fact>
         <Fact label="Place">{item.place || "–"}</Fact>
-        <Fact label="Addressed to">{item.contact || item.salutation || "–"}</Fact>
         <Fact label="Project sheet">
           {item.sheet ? (
             <Link to="/sheets/$slug" params={{ slug: item.sheet.slug }} className="underline">

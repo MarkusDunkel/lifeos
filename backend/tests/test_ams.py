@@ -504,7 +504,7 @@ def test_the_writer_keeps_nothing_of_an_assigned_application_unasked(
     assert vault.resolve(f"{assigned}/Cover-Letter.md").is_file()
     assert not vault.resolve(LESSONS_FILE).exists()
     assert vault.resolve(MASTER_FILE).read_text(encoding="utf-8") == master
-    report = world.gh.comments[-1][1]
+    report = world.report
     assert "Kept only what the owner asked to keep" in report
     assert "Noted for every future application" not in report
     told = llm.prompts("WriterLetter")[0]
@@ -528,7 +528,7 @@ def test_the_writer_keeps_what_the_owner_asks_to_keep(
     assert world.last.outcome == "passed"
     assert "acme-kafka" in vault.resolve(MASTER_FILE).read_text(encoding="utf-8")
     assert LESSON in vault.resolve(LESSONS_FILE).read_text(encoding="utf-8")
-    assert "Kept only what the owner asked to keep" not in world.gh.comments[-1][1]
+    assert "Kept only what the owner asked to keep" not in world.report
     # the PDFs of the review page resolve against the written master
     shown = json.loads(vault.resolve(f"{assigned}/draft.json").read_text(encoding="utf-8"))
     resolve_cv(Draft.model_validate(shown).cv, load_profile(vault).master)

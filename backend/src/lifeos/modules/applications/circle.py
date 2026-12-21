@@ -1,6 +1,10 @@
 """The application circle: research and a writer make an application, a reviewer reads it
 and gives the writer points, and the writer decides what to take.
 
+Research first looks up what the application is addressed by: the official page to apply on, the
+postal address, the contact person (``facts.py``). The code puts them into the letter; no writer
+can change them. Then come the notes on the company.
+
 Research → writer, then the reviewer in the middle; each hands its work to the next in a
 contract of control room v2 (``lifeos.modules.room``). The writer writes the CV and then the
 cover letter. It works on its own responsibility: it gets the knowledge folder of the
@@ -63,6 +67,7 @@ from lifeos.core.extract.text import front_matter
 from lifeos.core.files import FileStore
 from lifeos.core.vault import write_atomic
 from lifeos.modules.applications import candidates as cand
+from lifeos.modules.applications import facts as fa
 from lifeos.modules.applications import writer as w
 from lifeos.modules.applications.circle_parts import (
     BUDGET_EUR,
@@ -152,6 +157,7 @@ REVISE = (
     "when it would make the letter worse. Answer every point with one sentence: why you took it "
     "or not. What you change, cut or keep is yours to decide; when you remove something from the "
     "letter or the CV that no point asked for, name it in `cut` with why, so the owner sees it. "
+    "`heads_up` is for the version as it goes out now. "
     "A point may belong into the CV rather than the letter: you may change the points of the CV "
     "entries in <cv_selection> (return only the entries you change, each whole). Then read the "
     "whole application once more, as the reader will: every sentence has to stand on what is "
@@ -214,6 +220,7 @@ class Circle:
         self._efforts()
         self.names: dict[str, str] = w.DEFAULT_FILES | (raw.get("files") or {})
         self.max_searches = int(setting(RESEARCH, "max_searches", raw.get("max_searches", 5)))
+        self.max_lookups = int(setting(RESEARCH, "max_lookups", 6))
         self.models: dict[str, Any] = dict(raw.get("models") or {})
         self.revisions = int(setting(CIRCLE, "revisions", REVISIONS))
         self.budget = float(setting(CIRCLE, "budget_eur", BUDGET_EUR))
@@ -269,6 +276,9 @@ class Circle:
         self.first: Draft | None = None  # the writer's draft, before its editor read it
         self.sheets = self._sheets()  # the project sheets a writer can attach
         self.research_rel = f"{self.folder}/{self.names['research']}"
+        # address, contact person and application page, as research found them
+        self.facts = fa.read_facts(ctx.vault, self.folder)
+        self.own: dict[str, Any] = {}  # of these, what the owner changed by hand in the draft
         # the owner's comments of earlier rounds on this application, as the last run left them
         self.earlier = w.read_text(ctx, f"{self.folder}/{COMMENTS_FILE}")
         self.fit = w.fit_assessment(ctx)
@@ -348,6 +358,8 @@ class Circle:
         if self.compare:  # each pair revises what it wrote itself
             self.previous = w.read_text(self.ctx, cand.candidate_rel(
                 self.folder, self.candidate, f"{cand.FINAL}.json"))  # fmt: skip
+        before: dict[str, Any] | None = self.state.get("facts_before")
+        self.own = fa.by_hand(fa.Facts.model_validate(before) if before else None, self.previous)
 
     def _sheets(self) -> dict[str, dict[str, str]]:
         """The project sheets of the vault: slug -> title and text."""
@@ -590,6 +602,8 @@ class Circle:
             # who writes: one candidate, or two side by side; which one is at work; what
             # the finished ones made
             "plan": self._plan(), "at": 0, "done": [],
+            # what the draft the owner read was addressed by
+            "facts_before": self.facts.model_dump() if self.facts else None,
         }  # fmt: skip
         self._use(0)
         self.state["revision"] = bool(self.previous and self.numbered)
@@ -614,7 +628,7 @@ class Circle:
             return RESEARCH
         assigned = set(cast("dict[str, str]", self.state["assign"]).values())
         start = next((a for a in AGENTS if a in assigned), WRITER)
-        if start != RESEARCH and not w.read_text(self.ctx, self.research_rel):
+        if self.facts is None or not w.read_text(self.ctx, self.research_rel):
             return RESEARCH
         return start
 
@@ -622,7 +636,8 @@ class Circle:
         """The research of an earlier run stays when a revision begins at the writer: say so
         in its contract."""
         if start == WRITER:
-            fields = {"notes": ref(self.research_rel, "vault", self.ctx.vault.root)}
+            fields = {"notes": ref(self.research_rel, "vault", self.ctx.vault.root),
+                      "facts": self._facts_field()}  # fmt: skip
             self._put(RESEARCH, fields, [], note="taken over from the previous run")
 
     # -- contracts ------------------------------------------------------------------------------
@@ -707,6 +722,8 @@ class Circle:
         previous draft only in a revision: a new run without comments writes afresh."""
         parts = [w.tag("ticket", self.ctx.ticket.body), w.tag("posting", self.posting),
                  w.tag("research", w.read_text(self.ctx, self.research_rel))]  # fmt: skip
+        if self.facts is not None:
+            parts.append(w.tag("address", fa.for_the_writer(self.facts)))
         if self.fit:
             parts.append(w.tag("fit_assessment", self.fit))
         if self.assigned:
@@ -763,7 +780,39 @@ class Circle:
 
     # -- the agents -------------------------------------------------------------------------------
 
+    def _look_up(self) -> None:
+        """Where to apply, the postal address and the contact person, before anything else.
+        Once per run: a second round of the notes does not look them up again."""
+        if self.state.get("looked_up"):
+            return
+        system = self.defs.prompt(RESEARCH, "facts").format(searches=self.max_lookups)
+        parts = [w.tag("posting", self.posting), w.tag("ticket", self.ctx.ticket.body)]
+        if self.facts is not None:
+            parts.append(w.tag("found_so_far", self.facts.model_dump_json(indent=1)))
+        if self.own:
+            parts.append(w.tag("changed_by_the_owner", json.dumps(self.own, ensure_ascii=False)))
+        parts += [p for p in (self.owner, self._mine_line(RESEARCH)) if p]
+        self._event("call_started", RESEARCH, what="facts")
+        found, used = self._llm("research").lookup(system, "\n\n".join(parts), fa.Facts,
+                                                   self.max_lookups,
+                                                   self.effort["research"])  # fmt: skip
+        self._charge(used, RESEARCH)
+        self.facts = fa.settled(cast(fa.Facts, found))
+        fa.write_facts(self.ctx.vault, self.folder, self.facts)
+        if self._mine(RESEARCH):  # his comments were taken into account: they are newer
+            self.own = {}
+            self.state["facts_before"] = None
+        self.state["looked_up"] = True
+
+    def _facts_field(self) -> dict[str, str] | None:
+        """How sure each fact is, for the contract."""
+        if self.facts is None:
+            return None
+        return {"apply": self.facts.apply.status, "address": self.facts.address.status,
+                "contact": self.facts.contact.status}  # fmt: skip
+
     def _research(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
+        self._look_up()
         existing = w.read_text(self.ctx, self.research_rel)
         found = _texts(todo)
         if existing and (self.previous or found or self.state["round"] > 1):
@@ -792,6 +841,7 @@ class Circle:
         ]  # fmt: skip
         fields = {
             "notes": self._doc(RESEARCH, text + "\n"),
+            "facts": self._facts_field(),
             "searches": used.searches,
             "sources": len(set(re.findall(r"https?://[^\s)>\]]+", text))),
             "comments": self._taken(RESEARCH, items),
@@ -898,6 +948,8 @@ class Circle:
             self.letter = cast(WriterLetter, self._parse("letter", WRITER, system, prompt,
                                                          WriterLetter, files=True,
                                                          conversation=self.talk))  # fmt: skip
+            self.letter = self.letter.model_copy(
+                update={"letter": self._addressed(self.letter.letter)})  # fmt: skip
             _, found = self._render(self._writer_draft())
             problems = [p for p in found if _document(p) == "letter"]
             problems += check_words(self.letter.letter, self.words)
@@ -907,6 +959,10 @@ class Circle:
                         problems=problems)  # fmt: skip
             todo = problems
         return problems
+
+    def _addressed(self, letter: Letter) -> Letter:
+        """Address and salutation come from research, not from the writer."""
+        return fa.addressed(letter, self.facts, cast(w.CvPart, self.cv).language, self.own)
 
     def _writer(self, todo: Todo) -> tuple[dict[str, Any], list[str]]:
         """The CV, then the cover letter that builds on it. In the revision, only the
@@ -1047,7 +1103,9 @@ class Circle:
         about the owner, its pair's block decides (``access``)."""
         draft = self._writer_draft()
         parts = [w.tag("posting", self.posting), w.tag("cv", self._cv_text(draft)),
-                 w.tag("letter", self._letter_text(draft))]  # fmt: skip
+                 w.tag("letter", self._letter_text(draft)),
+                 "Address, contact person and salutation were looked up and are set by the "
+                 "code: give no point on them."]  # fmt: skip
         if self.sheets:
             sheet = self._sheet()
             if sheet in self.sheets:
@@ -1086,7 +1144,8 @@ class Circle:
                 why, decision = EDITED, f"{EDITED}: to the owner"
                 cv, letter = cast(w.CvPart, self.cv), cast(WriterLetter, self.letter)
                 self.cv = cv.model_copy(update={"cv": _revised(cv.cv, revision)})
-                changed: dict[str, Any] = {"letter": revision.letter}
+                changed: dict[str, Any] = {"letter": revision.letter,
+                                           "heads_up": revision.heads_up}  # fmt: skip
                 said = revision.project_sheet.strip()
                 if said == "none" or said in self.sheets:
                     changed["project_sheet"] = said
@@ -1142,6 +1201,7 @@ class Circle:
         for attempt in range(RETRIES + 1):
             revision = cast(Revision, self._parse("letter", WRITER, system, ask, Revision,
                                                   files=True, conversation=talk))  # fmt: skip
+            revision = revision.model_copy(update={"letter": self._addressed(revision.letter)})
             rendered, problems = self._render(Draft(language=cv.language,
                                                     cv=_revised(cv.cv, revision),
                                                     letter=revision.letter))  # fmt: skip
@@ -1278,6 +1338,7 @@ class Circle:
             "answers": last.get("answers") or [],
             "cut": last.get("cut") or [],
             "sheet": self._sheet() or None,
+            "heads_up": fa.heads_up(self.letter.heads_up) if self.letter else [],
         }
         if first is not None and final is not None:
             entry["kept"] = cand.kept_share(first.letter, final.letter)
@@ -1338,7 +1399,8 @@ class Circle:
             "candidates": {
                 str(c["key"]): {k: c.get(k) for k in ("pair", "version", "label", "passed",
                                                       "usable", "invite", "summary", "kept",
-                                                      "words", "sheet")} | {"outcome": c["why"]}
+                                                      "words", "sheet",
+                                                      "heads_up")} | {"outcome": c["why"]}
                 for c in done
             },
         }  # fmt: skip
@@ -1470,6 +1532,8 @@ class Circle:
             url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(folder)}"
             report = ctx.texts("report_review_link", url=url) + "\n\n" + report
         write_atomic(ctx.vault.resolve(out["notes"]), report + "\n")
+        short = self._ticket_report(out, answers, why, last, lead,
+                                    blind=compare and len(usable) > 1)  # fmt: skip
         self.state["result"] = {"accepted": why == ACCEPTED, "revised": why == REVISED,
                                 "edited": why == EDITED,
                                 "why": why, "rounds": int(self.state["round"]),
@@ -1485,8 +1549,50 @@ class Circle:
                                 why, self.cost_eur)  # fmt: skip
         self._event("run_ended", outcome="passed" if passed else "red", why=why)
         company = ctx.ticket.title.split(" – ", 1)[0]
-        return RunResult(report=report, summary=company, paths=[*paths, *responses],
+        return RunResult(report=short, summary=company, paths=[*paths, *responses],
                          cost_eur=ctx.cost_eur)  # fmt: skip
+
+    def _ticket_report(self, out: dict[str, str], answers: dict[int, w.FeedbackItem], why: str,
+                       last: dict[str, Any], lead: dict[str, Any], blind: bool) -> str:  # fmt: skip
+        """What stands on the ticket: the links, where to apply and to whom, and at most five
+        things the owner has to know. Everything else is in the full report (the notes).
+        ``blind``: he has not chosen yet, so nothing about a candidate is said here."""
+        ctx, t = self.ctx, self.ctx.texts
+        lines: list[str] = []
+        if self.settings.public_url:
+            url = f"{self.settings.public_url.rstrip('/')}/reviews/{quote(self.folder)}"
+            lines += [t("report_review_link", url=url), ""]
+        if blind:
+            name, web = t("report_full"), ctx.vault_web_url
+            link = f"[{name}]({web}/blob/main/{quote(out['notes'])})" if web else \
+                f"{name} (`{out['notes']}`)"  # fmt: skip
+            lines += [t("report_candidates", count=len(self.state["done"])), "", link]
+        else:
+            lines.append(w.files_line(ctx, out, full=True))
+        if self.facts is not None:
+            lines += ["", *fa.facts_lines(self.facts, t)]
+            if "recipient" in self.own:
+                lines.append("- " + t("facts_own_address", lines=", ".join(self.own["recipient"])))
+        items: list[str] = [] if blind else list(lead.get("heads_up") or [])
+        if items:
+            lines += ["", t("report_heads_up"), *(f"- {i}" for i in items)]
+        if answers:
+            missed = [a for a in answers.values() if not a.applied]
+            lines += ["", t("report_applied", done=len(answers) - len(missed),
+                            count=len(answers))]  # fmt: skip
+            lines += [t("report_not_applied", comment=a.comment, understood=a.understood)
+                      for a in missed]  # fmt: skip
+        if not blind:
+            if why not in PASSED:
+                marks = {"interview": last.get("interview") or "–",
+                         "quality": last.get("quality") or "–"}  # fmt: skip
+                lines += ["", t("report_circle_stopped", reason=why, **marks)]
+            if self.compare:
+                lines += ["", t("report_candidate_single")]
+        if self.pair_problems:
+            lines += ["", "**Pairs that could not be used**",
+                      *(f"- {p}" for p in self.pair_problems)]  # fmt: skip
+        return "\n".join(lines)
 
     def _compare_report(self, count: int, plain: list[w.FeedbackItem], searches: int) -> str:
         """The report while the owner has not chosen: where to compare, nothing that tells

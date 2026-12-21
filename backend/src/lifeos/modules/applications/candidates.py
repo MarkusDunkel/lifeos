@@ -23,6 +23,7 @@ How an application ended (invited, rejected, no answer) is kept in ``Application
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -33,8 +34,10 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from lifeos.agents.comments import Texts, marker
 from lifeos.core.extract.text import dump_front, front_matter
 from lifeos.core.vault import Vault, write_atomic
+from lifeos.modules.applications.facts import heads_up
 from lifeos.modules.applications.model import Draft, DraftError, Letter, resolve_cv
 from lifeos.modules.applications.profile import (
     ASSIGNED_STAGES,
@@ -64,6 +67,11 @@ SILENCE_DAYS = 42  # six weeks without an answer count as no answer
 # the files of an application's documents when its review package does not name them
 DEFAULT_NAMES = {"draft": "draft.json", "letter_text": "Cover-Letter.md", "cv_text": "CV.md"}
 CACHE_SIZE = 16
+
+# not the name of the agent that writes applications: its comments mark what it has read
+CHOICE_MARKER = "application-choice"
+
+log = logging.getLogger("lifeos.applications.candidates")
 
 Committer = Callable[[list[str], str], Any]
 
@@ -308,8 +316,11 @@ class Candidates:
     """The candidates of one application for the review page: show, mark, choose."""
 
     def __init__(self, vault: Vault, committer: Committer | None = None,
-                 timezone: str = "UTC", sheets: Any = None) -> None:  # fmt: skip
+                 timezone: str = "UTC", sheets: Any = None,
+                 on_choice: Callable[[int, str], None] | None = None) -> None:  # fmt: skip
         self.vault, self.committer, self.sheets = vault, committer, sheets
+        # tells the ticket what the owner has to know about the candidate he chose
+        self.on_choice = on_choice
         self.tz = ZoneInfo(timezone)
         self._lock = threading.Lock()
         self._cache: OrderedDict[str, Any] = OrderedDict()
@@ -455,7 +466,25 @@ class Candidates:
                        "chosen_at": self._now()}  # fmt: skip
             paths.append(write_choice(self.vault, folder, choice))
         self._commit(paths, f"application: candidate {key} chosen – {_name(folder)}\n")
+        if before != key:
+            self._tell(choice, key, candidates[key])
         return self.state(folder)
+
+    def _tell(self, choice: dict[str, Any], key: str, info: dict[str, Any]) -> None:
+        """A comment on the ticket with what the chosen candidate's writer wants him to know:
+        before the choice it would have told the candidates apart. The choice stands without
+        it, so a failure is only logged."""
+        items = heads_up([str(i) for i in cast("list[Any]", info.get("heads_up") or [])])
+        number = choice.get("ticket")
+        if self.on_choice is None or not items or not isinstance(number, int):
+            return
+        try:
+            texts = Texts.load(self.vault)
+            self.on_choice(number, "\n".join([
+                marker(CHOICE_MARKER), texts("report_choice", candidate=key), "",
+                texts("report_heads_up"), *(f"- {i}" for i in items)]))  # fmt: skip
+        except Exception:
+            log.exception("the comment after the choice on ticket %s failed", number)
 
     def _leave(self, folder: str, key: str, names: dict[str, str]) -> list[str]:
         """The owner switches away from ``key``: keep his working copy with the candidate,

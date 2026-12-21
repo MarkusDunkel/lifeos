@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contents, fileName } from "./api";
+import { applyLink, contents, fileName, type SentItem } from "./api";
 
 describe("fileName", () => {
   it("prefers the UTF-8 name", () => {
@@ -22,5 +22,18 @@ describe("contents", () => {
   });
   it("leaves out what is missing", () => {
     expect(contents("bundle", ["letter", "cv"])).toEqual(["cover letter + CV"]);
+  });
+});
+
+describe("applyLink", () => {
+  const item = (apply: SentItem["to"]["apply"]) => ({ to: { apply } }) as SentItem;
+  it("says whether it leads to the job or only to the career page", () => {
+    const url = "https://www.beispiel.example/jobs/7";
+    expect(applyLink(item({ url, status: "confirmed", note: "" }))).toEqual({ url, label: "Apply on company site" });
+    expect(applyLink(item({ url, status: "not_found", note: "" }))?.label).toBe("Career page");
+  });
+  it("offers nothing when no page is known", () => {
+    expect(applyLink(item(null))).toBeNull();
+    expect(applyLink(item({ url: "", status: "not_found", note: "" }))).toBeNull();
   });
 });

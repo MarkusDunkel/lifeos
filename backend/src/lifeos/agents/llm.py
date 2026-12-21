@@ -1,7 +1,8 @@
 """Model access for agents: the Messages API or Claude Code on the owner's subscription.
 
 ``billing:`` in the agent definition chooses (see :func:`default_llm`). Both offer the same
-two calls: ``research`` (text, with web search) and ``parse`` (structured output).
+calls: ``research`` (text, with web search), ``lookup`` (structured, with web search) and
+``parse`` (structured output).
 """
 
 from __future__ import annotations
@@ -83,6 +84,9 @@ class Llm(Protocol):
     def research(
         self, system: str, prompt: str, max_searches: int, effort: str
     ) -> tuple[str, Usage]: ...  # noqa: E501
+    def lookup(
+        self, system: str, prompt: str, schema: type[BaseModel], max_searches: int, effort: str
+    ) -> tuple[Any, Usage]: ...  # a structured answer, looked up on the web
     def parse(
         self,
         system: str,
@@ -175,6 +179,16 @@ class AnthropicLlm:
         # cited passages arrive as separate text blocks of one paragraph: join without gaps
         text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text")
         return text.strip(), total
+
+    def lookup(
+        self, system: str, prompt: str, schema: type[BaseModel], max_searches: int, effort: str
+    ) -> tuple[Any, Usage]:
+        found, used = self.research(system, prompt, max_searches, effort)
+        out, more = self.parse(
+            "Put these findings into the required format. Add nothing that is not in them.",
+            found, schema, "low",
+        )  # fmt: skip
+        return out, used + more
 
     def parse(
         self,
@@ -270,6 +284,12 @@ class ClaudeCodeLlm:
             max_turns=2 * max_searches + 4,  # searches plus a few page fetches
         )
         return result.text.strip(), self._usage(result)
+
+    def lookup(
+        self, system: str, prompt: str, schema: type[BaseModel], max_searches: int, effort: str
+    ) -> tuple[Any, Usage]:
+        extra: dict[str, Any] = {"tools": WEB_TOOLS, "max_turns": 3 * max_searches + 6}
+        return self._parse(system, prompt, schema, effort, extra)
 
     def parse(
         self,

@@ -37,6 +37,19 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   so wie der Writer es bisher tat. Beide Aufrufe lernen aus den versendeten Bewerbungen mit Erstentwurf
   und den Korrekturen des Betreibers. Der rote Faden (`plan`) ist seine eigene Notiz und bindet nicht.
   Muss er nacharbeiten, schreibt er nur das Dokument neu, das die Punkte des Prüfers nennen.
+- **Angaben zur Bewerbung:** Die Recherche sucht zuerst drei Angaben, dann erst schreibt sie Notizen zur
+  Firma: die Seite dieser Stelle auf der Website der Firma, die Postanschrift und die Ansprechperson.
+  Jede Angabe trägt die Seite, von der sie stammt, und wie sicher sie ist: bestätigt, unsicher, nicht
+  gefunden oder vom Betreiber. Ohne Quelle oder mit einer Jobbörse als Quelle gilt nichts als bestätigt,
+  und eine Jobbörse ist nie die Seite zum Bewerben. Ist die Stelle bei der Firma nicht zu finden, steht
+  dort ihre Karriereseite mit „nicht gefunden“. Der Code setzt Anschrift und Anrede in den Brief, kein
+  Schreiber ändert sie; was der Betreiber von Hand geändert hat, bleibt.
+- **Kommentar am Ticket:** Er ist kurz: die Links, die drei Angaben mit Quelle, höchstens fünf Zeilen
+  „Das musst du wissen“. Der ganze Bericht steht bei der Bewerbung und ist verlinkt. Solange der
+  Betreiber nicht zwischen zwei Kandidaten gewählt hat, fehlen die Hinweise; sie kommen nach der Wahl
+  als eigener Kommentar, nur zum gewählten Kandidaten.
+- **Seite „Sent“:** Sie zeigt je Bewerbung den Link zum Bewerben, die Anschrift und die Ansprechperson
+  mit Quelle. Weicht der verschickte Brief von der Recherche ab, steht dort keine Quelle als Beleg.
 - **Seitenfüllung:** Hat der Lebenslauf zwei Seiten, misst der Code im fertigen PDF, wie weit die
   unterste Textzeile der zweiten Seite reicht. Unter der Hälfte bessert der Schreiber selbst nach: mehr
   passende Einträge oder Punkte aus dem Master wählen, oder auf eine Seite kürzen.
@@ -113,8 +126,15 @@ prüfbar ist, was jeder beigetragen hat. Er wird dabei grundlegend überarbeitet
   einmal.
 - AK-16: Angenommen, #412 wurde schon einmal geschrieben und wird ohne Kommentar wieder auf *Active*
   gezogen, dann schreibt der Schreiber frisch und sieht den früheren Entwurf nicht.
+- AK-17: Angenommen, die Recherche findet für „Nordwind Analytics GmbH“ die Anschrift im Impressum,
+  wenn der Lauf endet, dann steht genau diese Anschrift in beiden Kandidaten, und der Kommentar am Ticket
+  nennt sie mit Link zum Impressum und „bestätigt“.
 
 ## Annahmen der KI
+- A-R59.1 (offen, r59 vom 2026-12-21): Eine Ansprechperson, die nur in der Anzeige einer Jobbörse steht,
+  wird angeschrieben, aber als „unsicher“ gekennzeichnet.
+- A-R59.2 (offen, r59): Einer Bewerbung von vorher fehlen die Angaben; ihre nächste Überarbeitung beginnt
+  deshalb bei der Recherche.
 - A-R44.1 (offen, Umbau r44 vom 2026-12-08): Zwei Agenten im Ring (Recherche, Schreiber), in der Mitte
   ein Prüfer statt Lektor, Leser und Manager. Anlass: In der Probe mit r43 (#113) kam fast die ganze
   Qualität aus dem Entwurf des Schreibers. Der Lektor änderte kaum etwas. Der Leser schwankte bei

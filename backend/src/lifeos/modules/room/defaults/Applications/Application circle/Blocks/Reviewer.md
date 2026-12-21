@@ -81,7 +81,8 @@ Two agents work one after the other: research, then the writer. Give every comme
 exactly one of them.
 
 - research: questions of fact about the company that have to be looked up (an address, a
-  contact person, a product, whether something is true).
+  contact person, a product, whether something is true), and every comment on the address, the
+  contact person, the salutation or where to apply, also when the owner states it himself.
 - writer: everything else – what the CV or the cover letter says, selection, argument,
   emphasis, wording, structure, a passage to rewrite or a text the owner wrote for it; the
   CV's layout; facts about the owner for the master CV. Most comments are the writer's.

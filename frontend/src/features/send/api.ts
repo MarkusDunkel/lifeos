@@ -29,6 +29,10 @@ export function contents(mode: Mode, parts: Part[]): string[] {
 
 export type Certificates = { present: boolean; pages?: number; bytes?: number; modified?: number };
 
+/** How sure a looked-up fact is; "" when nobody looked it up (applications of before). */
+export type FactStatus = "confirmed" | "uncertain" | "not_found" | "owner" | "";
+export type SentFact = { text: string; status: FactStatus; source: string; note: string };
+
 export type SentItem = {
   folder: string;
   name: string;
@@ -43,9 +47,25 @@ export type SentItem = {
   posting_url: string;
   sheet: { slug: string; version: number } | null;
   parts: Part[];
+  /** Where to apply and to whom the letter went, with the pages this was taken from. */
+  to: { apply: { url: string; status: FactStatus; note: string } | null; address: SentFact; contact: SentFact };
   mode: Mode; // how this application's download is split
   certificates_current: boolean; // none were kept when it was sent: today's file is added
 };
+
+export const STATUS: Record<Exclude<FactStatus, "">, { label: string; tone: "ok" | "warn" | "neutral"; title: string }> = {
+  confirmed: { label: "confirmed", tone: "ok", title: "Stated on a page of the company or an official register" },
+  uncertain: { label: "uncertain", tone: "warn", title: "Found, but not confirmed by the company itself" },
+  not_found: { label: "not found", tone: "warn", title: "Research found no page that states it" },
+  owner: { label: "your own", tone: "neutral", title: "You changed or stated this yourself" },
+};
+
+/** The link to apply: the job on the company's site, else its career page. */
+export function applyLink(item: SentItem): { url: string; label: string } | null {
+  const apply = item.to.apply;
+  if (!apply?.url) return null;
+  return { url: apply.url, label: apply.status === "not_found" ? "Career page" : "Apply on company site" };
+}
 
 export type SentOverview = { items: SentItem[]; certificates: Certificates };
 

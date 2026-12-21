@@ -915,6 +915,22 @@ def write_first_draft(ctx: RunContext, folder: str, draft: Draft, profile: Any) 
         write_atomic(cv, cv_markdown(resolve_cv(draft.cv, profile.master, draft.language)))
 
 
+def files_line(ctx: RunContext, out: dict[str, str], *, full: bool = False) -> str:
+    """The line of the report that links the documents; ``full``: the full report too."""
+    t = ctx.texts
+
+    def link(label: str, rel: str, kind: str = "blob") -> str:
+        if ctx.vault_web_url:
+            return f"[{label}]({ctx.vault_web_url}/{kind}/main/{quote(rel)})"
+        return f"{label} (`{rel}`)"
+
+    links = [link(t("report_letter"), out["letter"]), link(t("report_cv"), out["cv"]),
+             link(t("report_folder"), out["letter"].rsplit("/", 1)[0], "tree")]  # fmt: skip
+    if full:
+        links.append(link(t("report_full"), out["notes"]))
+    return t("report_files", links=" · ".join(links))
+
+
 def build_report(
     ctx: RunContext,
     out: dict[str, str],
@@ -934,15 +950,7 @@ def build_report(
             return f"[{label}]({ctx.vault_web_url}/blob/main/{quote(rel)})"
         return f"{label} (`{rel}`)"
 
-    folder = out["letter"].rsplit("/", 1)[0]
-    folder_link = (
-        f"[{t('report_folder')}]({ctx.vault_web_url}/tree/main/{quote(folder)})"
-        if ctx.vault_web_url
-        else f"{t('report_folder')} (`{folder}`)"
-    )
-    lines = [t("report_files", links=" · ".join(
-        [link(t("report_letter"), out["letter"]), link(t("report_cv"), out["cv"]), folder_link]
-    ))]  # fmt: skip
+    lines = [files_line(ctx, out)]
     if feedback:
         lines += ["", t("report_comments")] + [
             t("report_comment_general" if item.general else "report_comment_this",

@@ -17,7 +17,7 @@ import re
 import zipfile
 from collections.abc import Callable
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
 import yaml
 from pypdf import PdfReader, PdfWriter
@@ -26,6 +26,7 @@ from lifeos.core.extract.text import front_matter
 from lifeos.core.files import APPLICATIONS_DIR as STORE_APPLICATIONS
 from lifeos.core.files import CERTIFICATES_DIR, FileStore, pdf_pages
 from lifeos.core.vault import Vault, write_atomic
+from lifeos.modules.applications.facts import Fact, read_facts
 from lifeos.modules.applications.profile import (
     APPLICATIONS_DIR,
     ASSIGNED_STAGES,
@@ -75,6 +76,40 @@ def contact_of(recipient: list[str]) -> str:
         if CONTACT_RE.match(line):
             return CONTACT_RE.sub("", line).strip()
     return ""
+
+
+def addressed_to(vault: Vault, record: dict[str, Any]) -> dict[str, Any]:
+    """Where the owner applies and to whom the letter went, each with its source: the letter
+    as it was sent, checked against what research had found. Where the owner changed a line by
+    hand, the source does not vouch for it (status ``owner``)."""
+    recipient = [str(line) for line in cast("list[Any]", record.get("recipient") or [])]
+    facts = read_facts(vault, record["folder"])
+    person = facts.contact.line if facts else ""
+    lines = [i for i in recipient if i != person and not CONTACT_RE.match(i)]
+    out: dict[str, Any] = {
+        "apply": None,
+        "address": {"text": ", ".join(lines), "status": "", "source": "", "note": ""},
+        "contact": {"text": str(record.get("contact") or ""), "status": "", "source": "",
+                    "note": ""},
+    }  # fmt: skip
+    if facts is None:
+        return out
+
+    def shown(fact: Fact, same: bool) -> dict[str, str]:
+        if not same:
+            return {"status": "owner", "source": "", "note": ""}
+        return {"status": fact.status, "source": fact.source, "note": fact.note}
+
+    out["apply"] = {"url": facts.apply.url, "status": facts.apply.status,
+                    "note": facts.apply.note}  # fmt: skip
+    if lines:
+        found = facts.address.status != "not_found"
+        out["address"] |= shown(facts.address, not found or lines == facts.address.lines)
+    if person and person in recipient:
+        out["contact"] |= {"text": facts.contact.name} | shown(facts.contact, True)
+    elif out["contact"]["text"]:
+        out["contact"] |= shown(facts.contact, facts.contact.status == "not_found")
+    return out
 
 
 def freeze_certificates(files: FileStore, day: str) -> dict[str, str] | None:
@@ -268,6 +303,7 @@ class SentService:
                 "posting_url": record.get("posting_url", ""),
                 "sheet": {"slug": sheet["slug"], "version": sheet["version"]} if sheet else None,
                 "parts": sorted(parts),
+                "to": addressed_to(self.vault, record),
                 "mode": mode_of(record),
                 # no certificates were kept when it was sent: the download adds today's
                 "certificates_current": parts.get("certificates") == CERTIFICATES,
