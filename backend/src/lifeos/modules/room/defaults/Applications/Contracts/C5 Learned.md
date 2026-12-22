@@ -6,7 +6,7 @@ label: Learned
 process: applications
 sender: learning
 receiver: knowledge
-summary: The learning agent worked out what the sent application teaches and reworked the knowledge folder.
+summary: What the sent application teaches is worked out and the knowledge folder kept, by a session with the owner before he sent or by the learning agent after.
 trigger: Becomes due when the sent application is frozen (C4 green); written when the learning agent is done.
 deadline_minutes: 240
 overdue: "deadline passed: nothing learned within {minutes} minutes"
@@ -15,6 +15,7 @@ fix: Press "Run the learning again". The agent takes the application at its next
 fields:
   - {key: application, label: The sent application, required: true}
   - {key: learned, label: Report (Learned.md), required: true, reference: true}
+  - {key: by, label: Learned by (session or agent), required: false}
   - {key: knowledge, label: Knowledge files changed, required: false}
   - {key: lessons, label: Lessons, required: false}
   - {key: refused, label: Changes outside its places (taken back), required: false}

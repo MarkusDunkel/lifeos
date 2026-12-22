@@ -18,7 +18,18 @@ changed elsewhere is taken back and named in the report; git keeps every earlier
 the knowledge. The run ends with one commit, the file ``Learned.md`` in the application's
 folder, a comment on the ticket and a green C5, which closes the application.
 
-The block ``learning`` of the control room holds the prompt, the model and the limits.
+The same learning can be done in a session with the owner instead (see
+``lifeos.modules.applications.session``): it leaves ``Learned.md`` in the same form, marked
+``by: session``, and the documents as they stood at its end. When the ticket then arrives in
+Sent and the documents are still those, C5 is fulfilled without the agent. When he changed
+them once more, the agent learns only from that difference and adds to the report.
+
+What only the owner can answer goes into ``Open questions.md`` of the applications folder;
+the next session asks him.
+
+The block ``learning`` of the control room holds the prompts (``main`` for the agent,
+``method`` for what both ways of learning share, ``session`` for the session), the model and
+the limits.
 """
 
 from __future__ import annotations
@@ -26,9 +37,11 @@ from __future__ import annotations
 import logging
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
+import yaml
 from pydantic import BaseModel, Field, ValidationError
 
 from lifeos.agents.assistant_work import changed_since, git_changes
@@ -36,6 +49,7 @@ from lifeos.agents.claude_code import FILE_TOOLS, ClaudeCode, ClaudeCodeError, S
 from lifeos.agents.comments import marker
 from lifeos.core.vault import Vault, write_atomic
 from lifeos.modules.applications.profile import (
+    APPLICATIONS_DIR,
     KNOWLEDGE_DIR,
     LEARNED_FILE,
     SENT_DIR,
@@ -58,6 +72,17 @@ MAX_TURNS = 200
 MAX_WORDS = 2500  # the whole knowledge folder, in words
 REDERIVE_EVERY = 5  # every n-th sent application the knowledge is written anew
 REWORK, REDERIVE = "rework", "rederive"
+METHOD = "method"  # the prompt of the block that the agent and the session share
+BY_AGENT, BY_SESSION = "agent", "session"
+SESSION_LETTER, SESSION_CV = "session-letter.md", "session-cv.md"  # as the session left them
+OPEN_FILE = f"{APPLICATIONS_DIR}/Open questions.md"  # what only the owner can answer
+OPEN_OWNER, OPEN_WRITING = "## For the owner", "## About the writing"
+OPEN_HEAD = (
+    "# Open questions\n\n"
+    "What the learning could not settle without the owner, newest last. The next session on "
+    "an application asks him the most important ones and removes what he answered. Written "
+    "by LifeOS and by the sessions.\n"
+)
 
 Claude = Callable[[int], ClaudeCode]  # a client with this timeout in seconds
 Commit = Callable[[list[str], str], Any]
@@ -80,6 +105,16 @@ class Lesson(BaseModel):
     where: str = Field(
         description="the knowledge file and section it went into; empty for scope `here`"
     )
+    source: Literal["owner-words", "owner-edit", "choice", "inference"] = Field(
+        default="inference",
+        description="what carries the lesson: owner-words (he said or wrote it; give his "
+        "words in `quote`), owner-edit (he changed the text himself), choice (which candidate "
+        "he chose, his marks), inference (your own conclusion: it changes no knowledge and "
+        "belongs into `open` as a question to him)",
+    )
+    quote: str = Field(
+        default="", description="for owner-words: his words, verbatim, in his language"
+    )
 
 
 class Learned(BaseModel):
@@ -99,8 +134,14 @@ class Learned(BaseModel):
     )
     open: list[str] = Field(
         default_factory=list[str],
-        description="what only the owner can decide: contradictions between his comments, "
-        "a lesson you are not sure holds beyond this application",
+        description="what only the owner can decide, each as a question he can answer in a "
+        "sentence: contradictions between his comments, a conclusion of yours, whether "
+        "something holds beyond this application",
+    )
+    pairs: list[str] = Field(
+        default_factory=list[str],
+        description="what this application showed about how to write a letter or a CV: for "
+        "the pairs, which are not yours; each with what shows it",
     )
     delete: list[str] = Field(
         default_factory=list[str],
@@ -161,11 +202,94 @@ def tracked(root: Path, rel: str) -> bool:
     return proc.returncode == 0
 
 
+def front_matter(by: str, mode: str = REWORK, at: str = "") -> str:
+    """The head of ``Learned.md``: who learned (``agent`` or ``session``), how and when."""
+    at = at or datetime.now(UTC).isoformat(timespec="seconds")
+    return f"---\nby: {by}\nmode: {mode}\nat: '{at}'\n---\n"
+
+
+def split_front(text: str) -> tuple[dict[str, Any], str]:
+    """The head of a ``Learned.md`` and its body; reports from before the sessions have none."""
+    if not text.startswith("---\n"):
+        return {}, text
+    head, mark, body = text[4:].partition("\n---\n")
+    if not mark:
+        return {}, text
+    try:
+        data: Any = yaml.safe_load(head)
+    except yaml.YAMLError:
+        return {}, text
+    return (cast("dict[str, Any]", data) if isinstance(data, dict) else {}), body.lstrip("\n")
+
+
+def session_record(vault: Vault, folder: str) -> dict[str, Any] | None:
+    """The head of ``Learned.md`` when a session with the owner wrote it, else None."""
+    try:
+        text = vault.resolve(f"{folder}/{LEARNED_FILE}").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    head, _ = split_front(text)
+    return head if head.get("by") == BY_SESSION and not head.get("agent_at") else None
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return (a.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+                == b.read_text(encoding="utf-8").replace("\r\n", "\n").strip())  # fmt: skip
+    except OSError:
+        return False
+
+
+def unchanged_since_session(vault: Vault, folder: str, names: dict[str, str]) -> bool:
+    """Are letter and CV still what the session left (``session-letter.md``,
+    ``session-cv.md``)? ``names`` as in ``candidates.package_names``."""
+    base = vault.resolve(folder)
+    return (_same(base / names["letter_text"], base / SESSION_LETTER)
+            and _same(base / names["cv_text"], base / SESSION_CV))  # fmt: skip
+
+
+def add_open(vault: Vault, name: str, questions: list[str], writing: list[str]) -> str | None:
+    """Append to ``Open questions.md`` what only the owner can answer (``questions``) and what
+    an application showed about the writing (``writing``), each with the application it comes
+    from. Returns the vault path when something was added."""
+    questions = [" ".join(q.split()) for q in questions if q.strip()]
+    writing = [" ".join(q.split()) for q in writing if q.strip()]
+    if not questions and not writing:
+        return None
+    path = vault.resolve(OPEN_FILE)
+    try:
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError:
+        text = ""
+    if OPEN_OWNER not in text or OPEN_WRITING not in text:
+        text = text.rstrip("\n") + "\n\n" if text.strip() else OPEN_HEAD + "\n"
+        text += f"{OPEN_OWNER}\n\n{OPEN_WRITING}\n"
+    head, _, rest = text.partition(OPEN_OWNER)
+    owner, _, about = rest.partition(OPEN_WRITING)
+
+    def more(section: str, items: list[str]) -> str:
+        lines = [x for x in section.strip("\n").split("\n") if x.strip()]
+        lines += [f"- ({name}) {item}" for item in items]
+        return "\n\n" + "\n".join(lines) + "\n\n" if lines else "\n\n"
+
+    text = (head + OPEN_OWNER + more(owner, questions)
+            + OPEN_WRITING + more(about, writing)).rstrip("\n") + "\n"  # fmt: skip
+    write_atomic(path, text)
+    return OPEN_FILE
+
+
 def learned_markdown(name: str, result: Learned, changed: list[str], refused: list[str],
-                     mode: str = REWORK, words: str = "") -> str:  # fmt: skip
+                     mode: str = REWORK, words: str = "", by: str = BY_AGENT,
+                     title: str = "") -> str:  # fmt: skip
+    """The report ``Learned.md``, the same for the agent and for a session. ``title`` replaces
+    the first heading (a report added to an earlier one)."""
     scopes = {"general": "every application", "kind": "this kind of role",
               "here": "only this application"}  # fmt: skip
-    lines = [f"# Learned from {name}", "", result.summary.strip(), ""]
+    sources = {"owner-words": "his words", "owner-edit": "his edit", "choice": "his choice",
+               "inference": "a conclusion, not his word"}  # fmt: skip
+    lines = [title or f"# Learned from {name}", "", result.summary.strip(), ""]
+    if by == BY_SESSION:
+        lines += ["Learned in a session with the owner.", ""]
     if mode == REDERIVE:
         lines += ["The knowledge was written anew from every sent application and every "
                   "comment of the owner this time.", ""]  # fmt: skip
@@ -175,6 +299,8 @@ def learned_markdown(name: str, result: Learned, changed: list[str], refused: li
     for item in result.lessons:
         where = f" → `{item.where}`" if item.where.strip() else ""
         lines += [f"- **{scopes[item.scope]}:** {item.lesson.strip()}{where}",
+                  f"  - Source: {sources[item.source]}"
+                  + (f": “{' '.join(item.quote.split())}”" if item.quote.strip() else ""),
                   f"  - Evidence: {item.evidence.strip()}"]  # fmt: skip
     if not result.lessons:
         lines.append("- none: the knowledge already said what this application shows")
@@ -183,6 +309,7 @@ def learned_markdown(name: str, result: Learned, changed: list[str], refused: li
         ("Files changed", [f"`{c}`" for c in changed]),
         ("For the master CV (not changed by the agent)", result.master_cv),
         ("For the owner to decide", result.open),
+        ("About the writing (for the pairs)", result.pairs),
         ("Changes outside the agent's places, taken back", [f"`{r}`" for r in refused]),
     ):
         if items:
@@ -244,6 +371,15 @@ class Learning:
         assert block is not None  # run_due checked it
         name = folder.rsplit("/", 1)[-1]
         root = self.vault.root
+        # A session with the owner may have learned from this application already. Then the
+        # agent has nothing to do, unless he changed the documents after the session.
+        after_session = False
+        if session_record(self.vault, folder) is not None:
+            from lifeos.modules.applications.candidates import package_names
+
+            if unchanged_since_session(self.vault, folder, package_names(self.vault, folder)):
+                return self._session_done(ticket, entry, fields, folder)
+            after_session = True
         # A run that was cut off (a deploy, a crash) may have left half a rework behind in
         # the knowledge: take it back, so this run starts from the committed state.
         for rel in git_changes(root):
@@ -254,6 +390,7 @@ class Learning:
             knowledge=knowledge_text(self.vault, block),
             places=places_text(block, folder),
             application=folder,
+            method=block.prompts.get(METHOD, ""),
         )
         mode = self.mode(block, rederive)
         limit = int(block.setting("max_words", MAX_WORDS))
@@ -261,6 +398,14 @@ class Learning:
                   + ", ".join(f"`{f}`" for f in files)
                   + f"\n\nMode: {mode}. The knowledge folder may have at most {limit} words "
                   f"(now {knowledge_words(root, KNOWLEDGE_DIR)}).")  # fmt: skip
+        if after_session:
+            prompt += (
+                "\n\nA session with the owner already learned from this application: "
+                f"`{LEARNED_FILE}` is its report. Read it first and repeat nothing of it. After "
+                f"the session he changed the documents once more: `{SESSION_LETTER}` and "
+                f"`{SESSION_CV}` are what the session left, the letter and the CV in the folder "
+                "are what he sent. Learn only from that difference."
+            )
         before = git_changes(root)
         minutes = int(block.setting("timeout_minutes", TIMEOUT_MINUTES))
         options: dict[str, Any] = {
@@ -320,11 +465,24 @@ class Learning:
                 if words > limit else "")  # fmt: skip
 
         learned_rel = f"{folder}/{LEARNED_FILE}"
-        write_atomic(self.vault.resolve(learned_rel),
-                     learned_markdown(name, result, changed, refused, mode, over))  # fmt: skip
+        learned_path = self.vault.resolve(learned_rel)
+        if after_session:  # the session's report stays; the agent's follows it
+            head, body = split_front(learned_path.read_text(encoding="utf-8"))
+            at = datetime.now(UTC).isoformat(timespec="seconds")
+            front = front_matter(BY_SESSION, str(head.get("mode") or REWORK),
+                                 str(head.get("at") or ""))  # fmt: skip
+            title = "# After the session: what the sent documents add"
+            added = learned_markdown(name, result, changed, refused, mode, over, title=title)
+            text = (front.replace("\n---\n", f"\nagent_at: '{at}'\n---\n")
+                    + "\n" + body.rstrip("\n") + "\n\n" + added)  # fmt: skip
+        else:
+            text = front_matter(BY_AGENT, mode) + "\n" + learned_markdown(
+                name, result, changed, refused, mode, over)  # fmt: skip
+        write_atomic(learned_path, text)
+        open_rel = add_open(self.vault, name, result.open, result.pairs)
         if self.commit:
             message = f"agent({AGENT}): learned from {name}\n\n{result.summary.strip()}\n"
-            self.commit([*changed, learned_rel], message)
+            self.commit([*changed, learned_rel, *([open_rel] if open_rel else [])], message)
         fields |= {
             "learned": ref(learned_rel, "vault", root),
             "knowledge": changed,
@@ -333,6 +491,7 @@ class Learning:
             "tokens": tokens,
             "mode": mode,
             "words": words,
+            "by": "session, then agent" if after_session else BY_AGENT,
         }
         state = self.room.learned(ticket, fields)
         issue_id = str(entry.get("issue_id") or "")
@@ -344,6 +503,24 @@ class Learning:
                 log.exception("the learning report for ticket %s could not be posted", ticket)
         return (f"{len(result.lessons)} lesson(s), {len(changed)} knowledge file(s) changed; "
                 f"C5 is {state.status}")  # fmt: skip
+
+    def _session_done(self, ticket: int, entry: dict[str, Any], fields: dict[str, Any],
+                      folder: str) -> str:  # fmt: skip
+        """C5 without the agent: a session with the owner learned from this application, and
+        the documents that went out are the ones the session left."""
+        learned_rel = f"{folder}/{LEARNED_FILE}"
+        fields |= {"learned": ref(learned_rel, "vault", self.vault.root), "by": BY_SESSION}
+        state = self.room.learned(ticket, fields)
+        issue_id = str(entry.get("issue_id") or "")
+        if self.comment and issue_id:
+            body = ("🎓 **Learned in a session with the owner**\n\nThe documents went out as the "
+                    "session left them, so the learning agent did not run.\n\n"
+                    f"Full report: `{learned_rel}`.\n\n{marker(AGENT)}")  # fmt: skip
+            try:
+                self.comment(issue_id, body)
+            except Exception:  # the learning is done; a missing comment does not undo it
+                log.exception("the session note for ticket %s could not be posted", ticket)
+        return f"learned in a session with the owner; C5 is {state.status}"
 
     def _discard(self, root: Path, before: dict[str, str | None], block: BlockDef,
                  folder: str) -> None:  # fmt: skip

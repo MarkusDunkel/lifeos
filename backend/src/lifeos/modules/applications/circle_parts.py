@@ -9,6 +9,7 @@ below are only the defaults for what those files leave open.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -209,6 +210,24 @@ def check_lines(lonely: list[str]) -> list[str]:
     return [f'CV: a text breaks badly, its last line holds only "{end.split(" / ")[-1]}" '
             f"({end}): reword that text a little, shorter or longer, so that its last line "
             "is not one or two words; keep what it says" for end in lonely]  # fmt: skip
+
+
+DASH = re.compile(r"(\S+)\s*[\u2013\u2014]\s+(\S+)")
+
+
+def check_dashes(texts: list[str], document: str = "letter") -> list[str]:
+    """Dashes in running text (a fixed preference of the owner: he never wants them there).
+    A dash between figures or dates is a range and stays. A soft check like
+    :func:`check_lines`: the writer is asked once to reword, nothing fails on it."""
+    found: list[str] = []
+    for text in texts:
+        for before, after in DASH.findall(text):
+            if before[-1].isdigit():  # "2022 – 2024", "10 – 15 %": a range
+                continue
+            found.append(f'{document}: a dash in the running text ("{before} – {after}"): the '
+                         "owner never wants dashes there; reword the sentence with a comma, a "
+                         "colon or as two sentences and keep what it says")  # fmt: skip
+    return found
 
 
 def fact_of(problem: str) -> str:

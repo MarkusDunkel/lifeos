@@ -112,6 +112,18 @@ def main(argv: list[str] | None = None) -> int:
     whatsapp.add_argument(
         "--commit", action="store_true", help="commit the notes and sync the vault afterwards"
     )
+    session = sub.add_parser(
+        "session", help="a session with the owner on one application (run on the server)"
+    )
+    session.add_argument(
+        "action",
+        choices=["show", "edit", "learned"],
+        help="show: where the application stands and which texts can change; edit: change "
+        "texts of the letter or the CV (JSON on standard input); learned: write the report of "
+        "the session (JSON on standard input)",
+    )
+    session.add_argument("ticket", type=int, help="the number of the application's ticket")
+
     room = sub.add_parser("room", help="control room: its definitions in the vault")
     room.add_argument("action", choices=["definitions"])
     room.add_argument(
@@ -136,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
             return restarted
     if args.cmd == "claude-usage":
         return _claude_usage(args)
+    if args.cmd == "session":
+        return _session(args)
     if args.cmd == "room":
         return _room(args)
     if args.cmd == "worker":
@@ -312,6 +326,64 @@ def _print(data) -> None:
             out.write(text + "\n")
     except (OSError, ValueError, UnicodeError):
         pass
+
+
+def _session(args: argparse.Namespace) -> int:
+    """A session with the owner on one application: see ``modules.applications.session``."""
+    import json
+    from typing import Any, cast
+
+    from lifeos.core.config import get_settings
+    from lifeos.core.files import FileStore
+    from lifeos.core.git_sync import GitError, git_sync_for
+    from lifeos.core.vault import Vault
+    from lifeos.modules.applications.service import Applications
+    from lifeos.modules.applications.session import Session, SessionError
+    from lifeos.modules.jobsearch.store import JobStore
+    from lifeos.modules.reviews.service import ReviewService
+    from lifeos.modules.room.definitions import Definitions
+
+    def answer(data: dict[str, Any]) -> None:  # ASCII only: it crosses ssh and a Windows console
+        sys.stdout.write(json.dumps(data, indent=1, ensure_ascii=True) + "\n")
+
+    settings = get_settings()
+    vault = Vault.open(settings.vault_root)
+    git = git_sync_for(settings)
+
+    def sync() -> None:
+        try:
+            git.run()
+        except GitError as exc:  # the worker syncs again on its next round
+            print(f"vault sync: {exc}", file=sys.stderr)
+
+    def commit(paths: list[str], message: str) -> None:
+        git.commit_paths(paths, message)
+
+    applications = Applications(vault, JobStore(vault), None, None, None,
+                                timezone=settings.timezone)  # fmt: skip
+    reviews = ReviewService(vault, files=FileStore.open(settings.files_dir), committer=commit)
+    session = Session(vault, applications.index, reviews, commit=commit,
+                      definitions=Definitions(vault), timezone=settings.timezone)  # fmt: skip
+    try:
+        if args.action == "show":
+            answer(session.show(args.ticket))
+            return 0
+        try:
+            payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        except ValueError as exc:
+            raise SessionError(f"standard input is not JSON: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise SessionError("standard input must be a JSON object")
+        payload = cast("dict[str, Any]", payload)
+        sync()  # what the session pushed from the PC is there before anything is written
+        done = session.edit if args.action == "edit" else session.learned
+        result = done(args.ticket, payload)
+        sync()
+        answer(result)
+        return 0
+    except SessionError as exc:
+        answer({"error": str(exc)})
+        return 1
 
 
 def _room(args: argparse.Namespace) -> int:

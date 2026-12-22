@@ -443,6 +443,19 @@ draft, comments and sent text and reworks `Knowledge/`. Changes outside its `acc
 are taken back; the run ends with one commit, `Learned.md` in the application's folder and a
 comment on the ticket. A green C5 closes the application.
 
+The same learning can be done in a session with the owner before he sends
+(`modules/applications/session.py`, CLI `lifeos session show | edit | learned <ticket>`, run on
+the server by an interactive Claude on his PC). The block `learning` holds three prompts: `main`
+for the agent, `method` for what both ways share (the code puts it into `main`), `session` for
+the session. A session changes texts through the review service, so its edits reach
+`Comments.md` with the owner's reason, writes `Learned.md` in the agent's form (front matter
+`by: session`) and keeps the documents as it left them (`session-letter.md`, `session-cv.md`).
+When C5 becomes due and the sent documents are still those, C5 turns green without the agent;
+if they changed, the agent learns only from the difference and adds to the report. What only
+the owner can answer is collected in `Career/Applications/Open questions.md`. Dashes in the
+running text of a letter or a CV profile are a soft check of the writer
+(`circle_parts.check_dashes`): asked once, nothing fails on it.
+
 **Where the application goes.** Before its notes, research looks up three facts (prompt `facts`
 of its block, `Llm.lookup`: web search with a structured answer): the page of the job on the
 company's own site, the postal address and the contact person. `modules/applications/facts.py`

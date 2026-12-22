@@ -78,6 +78,7 @@ from lifeos.modules.applications.circle_parts import (
     ReviewNotes,
     Revision,
     WriterLetter,
+    check_dashes,
     check_fill,
     check_lines,
     check_words,
@@ -912,6 +913,8 @@ class Circle:
             if rendered is not None:
                 problems += check_fill(pages, rendered.fill, self.min_fill)
             asked = check_lines(rendered.lonely) if rendered and soft and not problems else []
+            if soft and not problems:
+                asked += check_dashes([self.cv.cv.profile], "CV profile")
             if not problems and not asked:
                 break
             soft = soft and not asked
@@ -935,6 +938,7 @@ class Circle:
         )
         current = self.letter.letter.model_dump_json(indent=1) if self.letter and todo else ""
         problems: list[str] = []
+        soft = True  # dashes in the text are asked about once, nothing fails on them
         # one conversation: a failed check and later the reviewer's points come back into it
         self.talk = Conversation()
         prompt = ""
@@ -956,11 +960,13 @@ class Circle:
             _, found = self._render(self._writer_draft())
             problems = [p for p in found if _document(p) == "letter"]
             problems += check_words(self.letter.letter, self.words)
-            if not problems:
+            asked = check_dashes(self.letter.letter.paragraphs) if soft and not problems else []
+            if not problems and not asked:
                 break
+            soft = soft and not asked
             self._event("retry", WRITER, attempt=attempt + 1, document="letter",
-                        problems=problems)  # fmt: skip
-            todo = problems
+                        problems=problems or asked)  # fmt: skip
+            todo = problems or asked
         return problems
 
     def _addressed(self, letter: Letter) -> Letter:
@@ -1213,6 +1219,8 @@ class Circle:
                 problems += check_fill(rendered.pages.get("cv"), rendered.fill, self.min_fill)
             new = [x for x in rendered.lonely if x not in known] if rendered else []
             asked = check_lines(new) if soft and not problems else []
+            if soft and not problems:
+                asked += check_dashes(revision.letter.paragraphs)
             if not problems and not asked:
                 break
             soft = soft and not asked

@@ -19,7 +19,15 @@ from lifeos.agents.comments import marker
 from lifeos.core.db import Database
 from lifeos.core.vault import FEEDBACK, Vault
 from lifeos.modules.applications.knowledge import NEW_LESSONS, add_lessons
-from lifeos.modules.applications.learning import Learned, Learning
+from lifeos.modules.applications.learning import (
+    OPEN_FILE,
+    SESSION_CV,
+    SESSION_LETTER,
+    Learned,
+    Learning,
+    front_matter,
+    split_front,
+)
 from lifeos.modules.applications.profile import (
     APPLICATIONS_DIR,
     DRAFTS_DIR,
@@ -375,6 +383,7 @@ ANSWER: dict[str, Any] = {
     "summary": "Der Einstieg war zu allgemein.",
     "lessons": [
         {"lesson": "Der erste Satz nennt die Firma.", "scope": "general",
+         "source": "owner-words", "quote": "Firma zuerst nennen.",
          "evidence": "Kommentar zur Einleitung", "where": "Knowledge/Lessons.md, Anschreiben"},
         {"lesson": "Hier ohne Gehaltsangabe.", "scope": "here", "evidence": "Inserat",
          "where": ""},
@@ -520,17 +529,25 @@ def test_the_learning_agent_reworks_the_knowledge_and_closes_the_application(
     assert read(vault, f"{SENT}/Anschreiben.md").startswith("Sehr geehrte")
     assert not (school.root / SENT / "Notes of the agent.md").exists()
     assert "changed" not in read(vault, "ready/knowledge/Kosten.md")
-    assert school.changes() == sorted([*changed, f"{SENT}/Learned.md"])
+    assert school.changes() == sorted([*changed, f"{SENT}/Learned.md", OPEN_FILE])
 
     # the report next to the application
-    report = read(vault, f"{SENT}/Learned.md")
+    head, report = split_front(read(vault, f"{SENT}/Learned.md"))
+    assert head["by"] == "agent" and head["mode"] == "rework" and head["at"]
     assert report.startswith(f"# Learned from {NAME}\n\nDer Einstieg war zu allgemein.\n")
     general = (
         "- **every application:** Der erste Satz nennt die Firma. → "
-        "`Knowledge/Lessons.md, Anschreiben`\n  - Evidence: Kommentar zur Einleitung"
+        "`Knowledge/Lessons.md, Anschreiben`\n  - Source: his words: “Firma zuerst nennen.”\n"
+        "  - Evidence: Kommentar zur Einleitung"
     )
     assert general in report
-    assert "- **only this application:** Hier ohne Gehaltsangabe.\n  - Evidence: Inserat" in report
+    assert ("- **only this application:** Hier ohne Gehaltsangabe.\n"
+            "  - Source: a conclusion, not his word\n  - Evidence: Inserat") in report  # fmt: skip
+    # what only the owner can answer waits for the next session
+    assert read(vault, OPEN_FILE).endswith(
+        f"## For the owner\n\n- ({NAME}) Gilt die Regel auch für Initiativbewerbungen?\n\n"
+        "## About the writing\n"
+    )
     assert "## Knowledge reworked\n\n- Lessons.md: zwei Regeln zusammengelegt" in report
     assert "## Files changed\n\n" + "\n".join(f"- `{c}`" for c in changed) in report
     assert "## For the master CV (not changed by the agent)\n\n- Die Stelle bei" in report
@@ -540,7 +557,7 @@ def test_the_learning_agent_reworks_the_knowledge_and_closes_the_application(
 
     # one commit of exactly its changes and the report
     [(paths, message)] = school.commits
-    assert paths == [*changed, f"{SENT}/Learned.md"]
+    assert paths == [*changed, f"{SENT}/Learned.md", OPEN_FILE]
     assert message == (
         f"agent(application-learning): learned from {NAME}\n\nDer Einstieg war zu allgemein.\n"
     )
@@ -600,7 +617,7 @@ def test_an_answer_that_does_not_fit_undoes_every_change_and_c5_is_red(school: S
     assert event == "#7 learning: 2 lesson(s), 0 knowledge file(s) changed; C5 is green"
     assert [s.status for s in school.room.store.history("C5", 7)] == [RUNNING, RED, RUNNING, GREEN]
     assert "## Files changed" not in read(vault, f"{SENT}/Learned.md")
-    assert school.commits[0][0] == [f"{SENT}/Learned.md"]
+    assert school.commits[0][0] == [f"{SENT}/Learned.md", OPEN_FILE]
 
 
 def test_what_a_broken_run_left_in_the_knowledge_is_gone_before_the_next_one(
@@ -634,7 +651,8 @@ def test_what_a_broken_run_left_in_the_knowledge_is_gone_before_the_next_one(
     # what lay outside its places before the run is neither taken back nor committed
     assert read(vault, MASTER_FILE) == "positions: [edited by the owner]\n"
     assert read(vault, f"{DRAFT}/Anschreiben.md") == "a draft in work\n"
-    assert school.commits[0][0] == [f"{KNOWLEDGE_DIR}/Applicant.md", f"{SENT}/Learned.md"]
+    assert school.commits[0][0] == [f"{KNOWLEDGE_DIR}/Applicant.md", f"{SENT}/Learned.md",
+                                    OPEN_FILE]  # fmt: skip
     assert school.room.current("C5", 7).fields["refused"] is None
 
 
@@ -652,7 +670,8 @@ def test_what_another_process_wrote_during_the_run_is_left_alone(school: School)
     assert event == "#7 learning: 2 lesson(s), 1 knowledge file(s) changed; C5 is green"
     assert read(vault, f"{DRAFT}/Anschreiben.md") == "a draft in work\n"
     assert read(vault, MASTER_FILE) == "positions: [edited by the owner]\n"
-    assert school.commits[0][0] == [f"{KNOWLEDGE_DIR}/Applicant.md", f"{SENT}/Learned.md"]
+    assert school.commits[0][0] == [f"{KNOWLEDGE_DIR}/Applicant.md", f"{SENT}/Learned.md",
+                                    OPEN_FILE]  # fmt: skip
     assert school.room.current("C5", 7).fields["refused"] is None
 
 
@@ -828,7 +847,7 @@ def test_the_learning_agent_rederives_when_asked_and_removes_merged_files(school
     assert not (school.root / LESSONS_FILE).exists()
     assert read(vault, MASTER_FILE) == "positions: []\n"  # outside its places: never removed
     [(paths, _)] = school.commits
-    assert sorted(paths[:-1]) == sorted([LESSONS_FILE, f"{KNOWLEDGE_DIR}/Principles.md"])
+    assert sorted(paths[:-2]) == sorted([LESSONS_FILE, f"{KNOWLEDGE_DIR}/Principles.md"])
     assert "written anew from every sent application" in read(vault, f"{SENT}/Learned.md")
     assert "written anew from every sent application" in school.comments[0][1]
     assert school.room.current("C5", 7).fields["mode"] == "rederive"
@@ -859,3 +878,55 @@ def test_knowledge_over_its_word_limit_is_shortened_once_and_reported(school: Sc
     report = read(vault, f"{SENT}/Learned.md")
     assert "above its limit of 2500" in report  # it stayed too long: the owner sees it
     assert report.count("Lessons.md: zwei Regeln zusammengelegt") == 2  # both answers count
+
+
+# -- a session with the owner learned from the application before it was sent -------------------
+
+
+def after_session(school: School) -> None:
+    """The session left its report and the documents as they stood at its end."""
+    vault = school.vault
+    head = front_matter("session", at="2026-01-01T10:00:00+00:00")
+    write(vault, f"{SENT}/Learned.md", head + "\n# Learned from x\n\nIm Gespräch.\n")
+    write(vault, f"{SENT}/{SESSION_LETTER}", read(vault, f"{SENT}/Anschreiben.md"))
+    write(vault, f"{SENT}/{SESSION_CV}", read(vault, f"{SENT}/Lebenslauf.md"))
+
+
+def test_after_a_session_the_agent_does_not_run_and_c5_is_green(school: School) -> None:
+    after_session(school)
+    claude = FakeClaude(lambda root: None, ANSWER)
+    assert school.run(claude) == ["#7 learning: learned in a session with the owner; C5 is green"]
+    assert claude.calls == [] and school.commits == []
+    state = school.room.current("C5", 7)
+    assert state.status == GREEN and state.fields["by"] == "session"
+    assert state.fields["learned"]["path"] == f"{SENT}/Learned.md"
+    assert school.closed is not None
+    [(issue, body)] = school.comments
+    assert issue == "I7" and "**Learned in a session with the owner**" in body
+    assert body.endswith(marker("application-learning"))
+    assert "Im Gespräch." in read(school.vault, f"{SENT}/Learned.md")  # the report is untouched
+
+
+def test_documents_changed_after_the_session_are_learned_from_and_added(school: School) -> None:
+    vault = school.vault
+    after_session(school)
+    write(vault, f"{SENT}/Anschreiben.md", "Sehr geehrte Damen und Herren,\n\nanders.\n")
+    claude = FakeClaude(lambda root: None, ANSWER)
+    [event] = school.run(claude)
+    assert event.endswith("C5 is green")
+    prompt = claude.calls[0]["prompt"]
+    assert "A session with the owner already learned from this application" in prompt
+    assert f"`{SESSION_LETTER}` and `{SESSION_CV}` are what the session left" in prompt
+    head, report = split_front(read(vault, f"{SENT}/Learned.md"))
+    assert head["by"] == "session" and head["at"] == "2026-01-01T10:00:00+00:00"
+    assert head["agent_at"]  # so a later round does not take it for a session alone
+    assert report.startswith("# Learned from x\n\nIm Gespräch.\n\n")
+    assert "# After the session: what the sent documents add\n\nDer Einstieg war" in report
+    assert school.room.current("C5", 7).fields["by"] == "session, then agent"
+
+
+def test_the_method_of_the_block_is_part_of_the_agents_prompt(school: School) -> None:
+    claude = FakeClaude(lambda root: None, ANSWER)
+    school.run(claude)
+    system = claude.calls[0]["system"]
+    assert "An inference never changes the context." in system and "{method}" not in system

@@ -69,7 +69,8 @@ def test_the_starter_version_is_valid_and_complete() -> None:
         ("applications-circle", "rules"), ("research", "main"), ("research", "facts"),
         ("research", "update"),
         ("writer", "cv"), ("writer", "letter"), ("manager", "main"), ("manager", "routing"),
-        ("learning", "main"), ("pair-learning", "main"), ("talk-gardener", "main"),
+        ("learning", "main"), ("learning", "method"), ("learning", "session"),
+        ("pair-learning", "main"), ("talk-gardener", "main"),
         ("prescreen", "main"), ("assessment", "main"), ("assessment", "research"),
         ("daily-picks", "main"),
     }  # fmt: skip
@@ -77,7 +78,11 @@ def test_the_starter_version_is_valid_and_complete() -> None:
         assert placeholders(prompts["writer", name]) == {"rules", "agent", "knowledge", "places",
                                                          "master"}  # fmt: skip
     assert placeholders(prompts["manager", "main"]) == set()  # it reads with fresh eyes
-    assert placeholders(prompts["learning", "main"]) == {"knowledge", "places", "application"}
+    assert placeholders(prompts["learning", "main"]) == {"knowledge", "places", "application",
+                                                         "method"}  # fmt: skip
+    # what the agent and a session share, and the session's own course: read as they are
+    assert placeholders(prompts["learning", "method"]) == set()
+    assert placeholders(prompts["learning", "session"]) == set()
     assert placeholders(prompts["pair-learning", "main"]) == {"knowledge", "places"}
     assert placeholders(prompts["research", "main"]) == {"searches"}
     assert placeholders(prompts["assessment", "research"]) == {"searches"}
@@ -229,7 +234,7 @@ def test_definitions_for_the_page() -> None:
     assert blocks["applications-circle"]["inside"] is True and blocks["start"]["inside"] is False
     assert blocks["writer"]["prompts"] == ["cv", "letter"]
     assert "examples" not in blocks and blocks["knowledge"]["kind"] == "dataset"
-    assert blocks["learning"]["prompts"] == ["main"]
+    assert blocks["learning"]["prompts"] == ["main", "method", "session"]
     assert blocks["learning"]["settings"] == {
         "model": "claude-opus-5-5", "effort": "high", "timeout_minutes": 60, "max_turns": 200,
         "max_words": 2500, "rederive_every": 5,

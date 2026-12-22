@@ -108,9 +108,10 @@ How to read the votes.
   what the reader needed. `candidates/<n>/review.md` holds the reviewer's points, which
   of them the writer took or declined, with why, and what it cut without a point asking. `kept` says how much of the draft survived
   the revision.
-- What he changed in the chosen version afterwards, his comments (`Comments.md`) and, once
-  it was sent, what the learning agent took from it (`Learned.md`) show what even the winner
-  lacked.
+- What he changed in the chosen version afterwards, his comments (`Comments.md`) and what
+  was learned from it, by a session with him or by the learning agent (`Learned.md`, with his
+  words as quotes), show what even the winner lacked. `Career/Applications/Open questions.md`
+  collects under "About the writing" what applications showed about how to write.
 - The outcome (invited, rejected, no answer) is worth a thought, never a conclusion: one
   invitation proves nothing.
 - `fit` is how well the posting fitted him, as the job matcher judged it before the
@@ -132,6 +133,8 @@ The change.
 - Write context and reasons, not rules. No lists of forbidden words, no templates, no
   sentences to reuse, no word counts. A prompt that explains what the stage is for and why
   lets the model judge a case you never saw. Shorten where a text has grown; do not only add.
+  A `Principles.md` stays within 900 words, without names of applications and without
+  wordings to reuse or to avoid: the cases are in each application's `Learned.md`.
 - Keep the pair's own approach (its `Pair.md` says what it is). Do not copy the other pair:
   two pairs that write the same teach nothing.
 - Read the change log in `Pair.md` and your own log first. Do not repeat a change that was
