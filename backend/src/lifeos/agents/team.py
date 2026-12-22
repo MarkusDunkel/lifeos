@@ -245,6 +245,7 @@ class Team:
             return [f"{self.contract.board}: field '{AI_FIELD}' missing (board not mirrored yet)"]
         events: list[str] = []
         running_now: set[str] = set()
+        ran = False  # one agent run per round: a long run must not hold the worker for hours
         for ticket in tickets(self.gh.project_items(project.id), project):
             if ticket.state != "OPEN":
                 continue
@@ -257,10 +258,13 @@ class Team:
                 continue
             if ai == BLOCKED:
                 continue
+            if ran:
+                continue  # the next round takes it; the other jobs of the worker run in between
             agent = self.agent_for(ticket)
             if agent is None:
                 continue
             events.append(self.run(ticket, agent, project))
+            ran = True
         # forget entries of tickets that are no longer running
         state = self._load()
         for item_id in [k for k in state if k not in running_now]:
