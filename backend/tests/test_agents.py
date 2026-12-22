@@ -463,6 +463,26 @@ def test_agent_takes_free_ticket_reports_and_moves_to_review(gh, vault) -> None:
     assert len(seen) == 2
 
 
+def test_one_agent_run_per_round_so_the_worker_gets_free(gh, vault) -> None:
+    mirrored(gh, vault)
+    first = gh.ticket(4, "First – Role", Status="Active")
+    second = gh.ticket(4, "Second – Role", Status="Active")
+    seen: list[str] = []
+
+    def write(ctx: RunContext) -> RunResult:
+        seen.append(ctx.ticket.title)
+        return RunResult(report="ok")
+
+    t = team(gh, vault, "apps", {"write": write})
+    assert t.poll() == ["#1 writer: done"]
+    assert seen == ["First – Role"]
+    assert gh.values(second)["Status"] == "Active"  # waits for the next round
+    assert t.poll() == ["#2 writer: done"]
+    assert seen == ["First – Role", "Second – Role"]
+    assert gh.values(first)["Status"] == gh.values(second)["Status"] == "In Review"
+    assert t.poll() == []
+
+
 def test_question_blocks_until_owner_clears_the_field(gh, vault) -> None:
     mirrored(gh, vault)
     item = gh.ticket(4, "Company – Role", Status="Active")
