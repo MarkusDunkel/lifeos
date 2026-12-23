@@ -341,6 +341,9 @@ def _timed(p: Process, entry: dict, now: datetime, tz: ZoneInfo) -> tuple[str, s
         if p.where == PC and status == "skipped":
             return WARN, f"skipped: {message}" if message else "skipped"
         return FAIL, "never succeeded"
+    finished = _parse(entry.get("lastFinished"))
+    if finished and last_run and success == last_run and finished > success:
+        success = finished  # the last success ended then: a long run is not an old one
     age = (now - success).total_seconds()
     if p.fail_after and age > p.fail_after:
         return FAIL, f"last success {ago(age)} ago (deadline {ago(p.fail_after)})"
