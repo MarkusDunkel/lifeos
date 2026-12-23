@@ -177,6 +177,9 @@ class Scheduler:
             first_today = previous is None or previous < slot
             entry["attempts"] = 1 if first_today else entry.get("attempts", 0) + 1
         entry["lastRun"] = now.isoformat(timespec="seconds")
+        # lastRun stays the start (the schedule counts from it); the end tells the control
+        # room that a long run (an agent writing for 35 min) has just finished, not 35 min ago
+        entry["lastFinished"] = self.clock().isoformat(timespec="seconds")
         entry["status"] = result.status
         entry["message"] = result.message
         if result.status in OK_STATES:

@@ -727,3 +727,38 @@ def test_a_short_job_is_not_late_within_one_worker_round(tmp_path):
     jobs = {"git-sync": {"lastRun": then, "lastSuccess": then, "status": "ok"}}
     idle = evaluate(cat, Sources(jobs=jobs, worker=beat(None, at=timedelta(seconds=20))), NOW, TZ)
     assert light(idle, "git-sync")[0] == OK
+
+
+def test_a_long_run_counts_from_its_end(tmp_path):
+    # a run of 37 min (an agent writing an application) ended a minute ago: not 38 min old
+    cat = build_catalog(settings(tmp_path))
+    alive = beat(None, at=timedelta(seconds=20))
+    start, end = iso(timedelta(minutes=38)), iso(timedelta(minutes=1))
+
+    def level(entry: dict) -> str:
+        return light(evaluate(cat, Sources(jobs={"git-sync": entry}, worker=alive), NOW, TZ),
+                     "git-sync")[0]  # fmt: skip
+
+    done = {"lastRun": start, "lastSuccess": start, "lastFinished": end, "status": "ok"}
+    assert level(done) == OK
+    # without the end (state from before) it counts from the start, as before
+    assert level({"lastRun": start, "lastSuccess": start, "status": "ok"}) == FAIL
+    # a success older than the last run keeps its own time
+    older = {"lastRun": iso(timedelta(minutes=2)), "lastSuccess": start, "lastFinished": end,
+             "status": "skipped", "message": "x"}  # fmt: skip
+    assert level(older) == FAIL
+
+
+def test_scheduler_records_when_a_run_finished(tmp_path):
+    base = datetime(2026, 12, 23, 1, 25, tzinfo=UTC)
+    clock = [base]
+
+    def work() -> JobResult:
+        clock[0] = base + timedelta(minutes=37)
+        return JobResult("ok", "done")
+
+    sched = Scheduler([Job("x", Every(120), work)], tmp_path / "jobs.json", clock=lambda: clock[0])
+    sched.tick()
+    state = json.loads((tmp_path / "jobs.json").read_text())["x"]
+    assert state["lastRun"] == state["lastSuccess"] == base.isoformat(timespec="seconds")
+    assert state["lastFinished"] == (base + timedelta(minutes=37)).isoformat(timespec="seconds")
