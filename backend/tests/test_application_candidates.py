@@ -43,7 +43,7 @@ from lifeos.modules.applications.candidates import (
 )
 from lifeos.modules.applications.circle import EDITED
 from lifeos.modules.applications.circle_parts import Assignment, Brief
-from lifeos.modules.applications.pairs import PAIRS_DIR, bump, load_pairs
+from lifeos.modules.applications.pairs import PAIRS_DIR, active_pairs, bump, load_pairs
 from lifeos.modules.applications.router import build_router
 from lifeos.modules.applications.service import NOT_CHOSEN, Applications
 from lifeos.modules.jobsearch.store import JobStore
@@ -579,3 +579,52 @@ def test_each_candidate_keeps_the_review_and_the_writers_answers(world: World) -
         assert "Would invite the draft: 3 of 5" in review
         assert "1. Einstieg konkreter Why: der Leser stolpert" in review
         assert "→ taken: stimmt, der Einstieg war allgemein" in review
+
+
+def pause(vault: Vault, key: str) -> None:  # noqa: F811
+    """``active: false`` in the pair's Pair.md: the comparison is paused."""
+    rel = f"{PAIRS_DIR}/Pair {key}/Pair.md"
+    write(vault, rel, text(vault, rel).replace("version:", "active: false\nversion:", 1))
+
+
+def test_a_paused_pair_is_loaded_but_not_active(pairs: Vault) -> None:
+    pause(pairs, "2")
+    loaded, problems = load_pairs(pairs, Definitions(pairs))
+    assert problems == [] and [(p.key, p.active) for p in loaded] == [("1", True), ("2", False)]
+    assert [p.key for p in active_pairs(loaded)] == ["1"]
+
+
+def test_with_one_pair_paused_the_other_writes_one_candidate(world: World) -> None:
+    pause(world.vault, "1")
+    llm = Script()
+    world.run(llm)
+    assert llm.kinds == ONE_PASS and marks(llm, "WriterLetter") == ["PAIR-2"]
+    assert not world.vault.resolve(f"{FOLDER}/{CHOICE_FILE}").exists()
+
+
+def test_a_pair_paused_after_his_choice_still_finishes_its_application(world: World) -> None:
+    world.run(both())
+    page = Candidates(world.vault)
+    page.rate(FOLDER, "1", 3)
+    page.rate(FOLDER, "2", 4)
+    page.choose(FOLDER, "2", "clear")
+    pause(world.vault, "2")
+    world.gh.add_comment("I1", "Betone SQL stärker.")
+    world.again()
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
+    llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])],
+                 Revision=[fresh(word="Neu")])  # fmt: skip
+    world.run(llm)
+    assert marks(llm, "WriterLetter") == ["PAIR-2"]
+
+
+def test_candidates_written_before_the_pause_stay_side_by_side(world: World) -> None:
+    world.run(both())
+    pause(world.vault, "2")
+    world.gh.add_comment("I1", "Betone SQL stärker.")
+    world.again()
+    brief = Brief(assignments=[Assignment(number=1, agent="writer", why="emphasis")])
+    llm = Script(Brief=[brief], WriterLetter=[letter(feedback=[applied(1)])],
+                 Revision=[fresh(word="Drei"), fresh(word="Vier")])  # fmt: skip
+    world.run(llm)
+    assert marks(llm, "WriterLetter") == ["PAIR-1", "PAIR-2"]  # he can still choose

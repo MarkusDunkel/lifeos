@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import yaml
-from test_application_candidates import pair, text, write
+from test_application_candidates import pair, pause, text, write
 from test_application_knowledge import FakeClaude, git
 from test_application_writer import vault as vault  # noqa: F401 - the writer's vault fixture
 
@@ -224,3 +224,12 @@ def test_the_agent_may_decide_that_the_votes_carry_no_change(lab: Lab) -> None:
     assert text(lab.vault, WRITER_2) == before
     assert lab.pairs() == [("1", 1), ("2", 1)]
     assert lab.commits[0][0] == [LOG_FILE]
+
+
+def test_while_the_comparison_is_paused_nothing_runs(lab: Lab) -> None:
+    many(lab.vault, 7, 1)
+    pause(lab.vault, "2")
+    lab.start()
+    claude = FakeClaude(lambda root: None, CHANGE)
+    assert lab.learning(claude).run_due() == []
+    assert claude.calls == [] and lab.commits == []

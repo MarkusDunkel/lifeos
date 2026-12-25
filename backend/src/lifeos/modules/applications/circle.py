@@ -89,7 +89,7 @@ from lifeos.modules.applications.circle_parts import (
 from lifeos.modules.applications.knowledge import add_lessons
 from lifeos.modules.applications.master import MasterUpdate, apply_updates, dump, merge
 from lifeos.modules.applications.model import CvSelection, Draft, DraftError, Letter, resolve_cv
-from lifeos.modules.applications.pairs import Pair, load_pairs
+from lifeos.modules.applications.pairs import Pair, active_pairs, load_pairs
 from lifeos.modules.applications.profile import (
     COMMENTS_FILE,
     MASTER_FILE,
@@ -327,8 +327,9 @@ class Circle:
         begun before there were candidates is finished as one. Otherwise two pairs, by
         a balanced lot (:func:`candidates.lots_left`);
         a second run before the choice keeps the lot, so each pair revises its own draft."""
-        by_key = {p.key: p for p in self.pairs}
-        first = self.pairs[0] if self.pairs else None
+        by_key = {p.key: p for p in self.pairs}  # a paused pair still finishes its own
+        active = active_pairs(self.pairs)
+        first = active[0] if active else (self.pairs[0] if self.pairs else None)
 
         def entry(key: str, pair: Pair | None) -> dict[str, Any]:
             return {"key": key, "pair": pair.key if pair else None,
@@ -340,11 +341,11 @@ class Circle:
         chosen = str(choice.get("chosen") or "")
         if chosen in named:
             return [entry(chosen, by_key.get(str(named[chosen].get("pair"))) or first)]
-        if len(self.pairs) < 2 or (self.previous and not named):
-            return [entry("1", first)]
         if set(named) == {"1", "2"} and all(str(named[k].get("pair")) in by_key for k in named):
             return [entry(k, by_key[str(named[k]["pair"])]) for k in ("1", "2")]
-        one, two = self.pairs[:2]
+        if len(active) < 2 or (self.previous and not named):
+            return [entry("1", first)]
+        one, two = active[:2]
         left = cand.lots_left(self.ctx.vault, (one.key, two.key), but=self.folder)
         drawn = random.sample([one] * left[0] + [two] * left[1], 1)[0]
         return [entry("1", drawn), entry("2", two if drawn is one else one)]

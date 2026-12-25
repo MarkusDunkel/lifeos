@@ -38,7 +38,7 @@ from lifeos.agents.claude_code import FILE_TOOLS, ClaudeCode, ClaudeCodeError, S
 from lifeos.core.vault import Vault, write_atomic
 from lifeos.modules.applications import candidates as cand
 from lifeos.modules.applications.learning import tracked, undo, written
-from lifeos.modules.applications.pairs import PAIRS_DIR, Pair, bump, load_pairs
+from lifeos.modules.applications.pairs import PAIRS_DIR, Pair, active_pairs, bump, load_pairs
 from lifeos.modules.applications.service import STATE_DIR
 from lifeos.modules.room.access import knowledge_text, places_text
 from lifeos.modules.room.definitions import Definitions
@@ -206,8 +206,8 @@ class PairLearning:
         block = self.definitions.block(BLOCK)
         if block is None:
             return []
-        pairs, _ = load_pairs(self.vault, self.definitions)
-        if len(pairs) < 2:
+        pairs = active_pairs(load_pairs(self.vault, self.definitions)[0])
+        if len(pairs) < 2:  # no comparison, or it is paused
             return []
         pairs = pairs[:2]
         state = self._state()

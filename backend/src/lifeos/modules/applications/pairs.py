@@ -22,6 +22,11 @@ Layout below ``Career/Applications/Pairs/<name>/``::
 What a pair leaves open (the routing of comments, the labels) comes from the writer's and
 the reviewer's block of the control room. Without two valid pairs the circle writes one
 candidate, as before.
+
+A pair with ``active: false`` in its ``Pair.md`` is paused: it writes no new application
+and takes no part in the pair learning, but it still finishes an application whose owner
+chose its candidate. With one active pair the comparison is off; deleting the line turns
+it on again.
 """
 
 from __future__ import annotations
@@ -60,6 +65,7 @@ class Pair:
     label: str
     writer: BlockDef
     editor: BlockDef
+    active: bool = True  # ``active: false`` in Pair.md pauses it (see the module docstring)
 
     def refs(self) -> list[dict[str, Any]]:
         """Which state of its files a run worked by."""
@@ -127,10 +133,16 @@ def load_pairs(vault: Vault, definitions: Definitions) -> tuple[list[Pair], list
                 key, folder, version, str(data.get("label") or path.name),
                 _stage(vault, f"{folder}/{WRITER_FILE}", writer, ("cv", "letter")),
                 _stage(vault, f"{folder}/{EDITOR_FILE}", editor, (MAIN,), EDITOR_MAY_USE),
+                data.get("active") is not False,
             )  # fmt: skip
         except Invalid as exc:
             problems.append(f"{folder}: {exc}")
     return [pairs[k] for k in sorted(pairs)], problems
+
+
+def active_pairs(pairs: list[Pair]) -> list[Pair]:
+    """The pairs that write new applications and are compared."""
+    return [p for p in pairs if p.active]
 
 
 def bump(vault: Vault, pair: Pair, day: str, change: str, reason: str) -> tuple[int, str]:
