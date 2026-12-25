@@ -74,3 +74,45 @@ def test_mutation_is_not_retried_on_dropped_connection():
         client.graphql("mutation { x }", {})
     assert len(calls) == 1
     assert waits == []
+
+
+PROJECT_NODE = {
+    "id": "P1",
+    "title": "Board",
+    "url": "https://example.invalid/p/1",
+    "readme": "",
+    "shortDescription": "",
+    "fields": {"nodes": []},
+}
+
+
+def test_project_lookup_is_asked_again_after_an_empty_answer():
+    waits = []
+    empty_user = httpx.Response(200, json={"data": {"user": {"projectV2": None}}})
+    no_org = httpx.Response(
+        200, json={"data": {"organization": None}, "errors": [{"message": "no org"}]}
+    )
+    ok = httpx.Response(200, json={"data": {"user": {"projectV2": PROJECT_NODE}}})
+    client, calls = _client([empty_user, no_org, ok], waits)
+    project = client.project("someone", 1)
+    assert project.title == "Board"
+    assert len(calls) == 3
+    assert waits == [2.0]
+
+
+def test_project_not_found_names_what_github_said():
+    from lifeos.connectors.github.client import GitHubError
+
+    waits = []
+
+    def failing():
+        return httpx.Response(
+            200, json={"data": None, "errors": [{"message": "Something went wrong"}]}
+        )
+
+    client, calls = _client([failing() for _ in range(4)], waits)
+    with pytest.raises(GitHubError) as info:
+        client.project("someone", 1)
+    assert "not found" in str(info.value)
+    assert "user: Something went wrong" in str(info.value)
+    assert len(calls) == 4
