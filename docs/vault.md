@@ -26,6 +26,7 @@ beside the vault (`LIFEOS_FILES_ROOT`, default `../files`):
 ```
 files/
 ├── certificates/Zeugnisse.pdf        the current certificates (uploaded on the Sent page)
+├── certificates/Zeugnisse.original.pdf   the same as it was uploaded, before scans were made smaller
 ├── certificates/sent/<date>-<sha8>.pdf   the copy that went out with an application
 ├── applications/<folder>/*.pdf       frozen letter and CV of a sent application
 ├── ams/<id>.pdf                      referral letters of the employment service, as uploaded

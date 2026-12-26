@@ -24,7 +24,7 @@ from pypdf import PdfReader, PdfWriter
 
 from lifeos.core.extract.text import front_matter
 from lifeos.core.files import APPLICATIONS_DIR as STORE_APPLICATIONS
-from lifeos.core.files import CERTIFICATES_DIR, FileStore, pdf_pages
+from lifeos.core.files import CERTIFICATES_DIR, FileStore, compress_scans, pdf_pages
 from lifeos.core.vault import Vault, write_atomic
 from lifeos.modules.applications.facts import Fact, read_facts
 from lifeos.modules.applications.profile import (
@@ -35,6 +35,7 @@ from lifeos.modules.applications.profile import (
 
 SENT_FILE = "sent.yaml"
 CERTIFICATES = f"{CERTIFICATES_DIR}/Zeugnisse.pdf"  # the current file, replaced by an upload
+CERTIFICATES_ORIGINAL = f"{CERTIFICATES_DIR}/Zeugnisse.original.pdf"  # as it was uploaded
 MAX_UPLOAD = 40 * 1024 * 1024
 DEFAULT_MODE = "bundle"
 # What the download contains, per mode: (name of a file, its parts in order).
@@ -257,7 +258,9 @@ class SentService:
             raise SentError("the file is too large", 413)
         if not pdf_pages(data):
             raise SentError("this is not a PDF file", 422)
-        write_atomic(self.files.resolve(CERTIFICATES), data)
+        # portals often take 2 MB at most: scans are stored smaller, the upload is kept beside
+        write_atomic(self.files.resolve(CERTIFICATES_ORIGINAL), data)
+        write_atomic(self.files.resolve(CERTIFICATES), compress_scans(data))
         return self.certificates()
 
     # -- the list -----------------------------------------------------------------------

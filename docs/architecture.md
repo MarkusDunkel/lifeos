@@ -556,7 +556,9 @@ those files. The page **Sent** (`modules/sent`, `/api/sent`) lists every `sent.y
 offers the application as a ZIP with one folder, split into PDFs by the mode chosen for
 that application (`download:` in `sent.yaml`, as the company's portal wants it): `bundle` (letter + CV + sheet in one PDF, certificates in a second), `single`
 (everything in one PDF) or `separate` (one PDF each). The certificates are one PDF the owner
-uploads on that page (`PUT /api/sent/certificates`, body = the file).
+uploads on that page (`PUT /api/sent/certificates`, body = the file). Scanned pages are stored
+smaller at full resolution (`core/files.compress_scans`), because many portals take 2 MB at most;
+the upload itself is kept as `certificates/Zeugnisse.original.pdf`.
 
 **Project sheets** (`modules/sheets`, `/api/sheets`, page *Project sheets*) are one-page
 overviews that go out with an application. Each is a folder

@@ -11,9 +11,10 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
-from lifeos.core.files import FileStore
+from lifeos.core.files import FileStore, compress_scans
 from lifeos.core.vault import Vault, VaultPathError
 from lifeos.modules.applications.service import INDEX_FILE, Applications
 from lifeos.modules.jobsearch.store import JobStore
@@ -21,6 +22,7 @@ from lifeos.modules.reviews.service import ReviewService
 from lifeos.modules.sent.migrate import migrate
 from lifeos.modules.sent.service import (
     CERTIFICATES,
+    CERTIFICATES_ORIGINAL,
     SENT_FILE,
     SentError,
     SentService,
@@ -42,6 +44,13 @@ def pdf(pages: int = 1) -> bytes:
         writer.add_blank_page(width=200, height=200)
     out = io.BytesIO()
     writer.write(out)
+    return out.getvalue()
+
+
+def scan(quality: int) -> bytes:
+    """A PDF with one scanned page: a noisy picture, saved as a JPEG of this quality."""
+    out = io.BytesIO()
+    Image.effect_noise((400, 600), 20).convert("RGB").save(out, "PDF", quality=quality)
     return out.getvalue()
 
 
@@ -339,6 +348,24 @@ def test_migration_moves_pdfs_out_of_the_vault(
     assert record["sent"] == "2026-01-03"
     assert files.resolve(record["documents"]["cv"]).is_file()
     assert migrate(vault, files, apps, sheets, "first", "First sheet") == [SHEETS_DIR]
+
+
+# -- certificates ------------------------------------------------------------------------
+
+
+def test_scans_are_stored_smaller_at_full_resolution(vault: Vault, files: FileStore) -> None:
+    original = scan(98)
+    info = SentService(vault, files).set_certificates(original)
+    stored = files.resolve(CERTIFICATES).read_bytes()
+    assert info["bytes"] == len(stored) < len(original) * 0.8 and info["pages"] == 1
+    assert PdfReader(io.BytesIO(stored)).pages[0].images[0].image.size == (400, 600)
+    assert files.resolve(CERTIFICATES_ORIGINAL).read_bytes() == original
+    assert compress_scans(stored) == stored  # a second round changes nothing
+
+
+def test_other_pdfs_are_stored_as_they_are() -> None:
+    for data in (pdf(2), scan(60), b"%PDF broken"):
+        assert compress_scans(data) == data
 
 
 # -- API ---------------------------------------------------------------------------------

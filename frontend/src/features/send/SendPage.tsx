@@ -7,6 +7,10 @@ import { applyLink, CERTIFICATES_URL, contents, downloadApplication, type FactSt
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Many job portals refuse a larger file. */
+const PORTAL_LIMIT = 2_000_000;
+const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
 /** One line of the settings card: a label, its explanation, the controls on the right. */
 function Setting({ label, hint, children }: { label: string; hint: ReactNode; children: ReactNode }) {
   return (
@@ -35,8 +39,9 @@ function CertificatesSetting() {
       hint={
         <>
           {certificates?.present
-            ? `One PDF with ${certificates.pages} pages, the same for every application. A copy is kept with each application when you send it.`
+            ? `One PDF with ${certificates.pages} pages (${megabytes(certificates.bytes ?? 0)}), the same for every application. Scans are made smaller on upload. A copy is kept with each application when you send it.`
             : "No file yet. Upload one PDF with all your certificates; it is added to every application."}
+          {(certificates?.bytes ?? 0) >= PORTAL_LIMIT && <span className="block text-amber-700 dark:text-amber-400">Many job portals take 2 MB at most; this file is larger.</span>}
           {upload.isError && <span className="block text-red-600">Upload failed: {errorText(upload.error)}</span>}
         </>
       }
