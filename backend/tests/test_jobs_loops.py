@@ -138,7 +138,7 @@ def test_plan_reads_the_settings_and_has_no_limit_per_day() -> None:
                     "manual_limit": 7})  # fmt: skip
     assert (plan.read_mark, plan.maybe_fit, plan.samples, plan.manual) == (20, 55, 2, 7)
     assert plan.parallel == 8  # not more: the calls share one machine
-    assert (Plan.of({}).read_mark, Plan.of({}).maybe_fit) == (30, 50)
+    assert (Plan.of({}).read_mark, Plan.of({}).maybe_fit) == (40, 50)
 
 
 # -- reading, assessing and suggesting -----------------------------------------------------------

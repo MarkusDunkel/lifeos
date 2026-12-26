@@ -47,7 +47,7 @@ Your job is to sort out what clearly does not fit: another line of work, or a ro
 nothing to do with any of the profiles. Losing a posting that would have fitted is expensive,
 one assessment too many is cheap. So when you are in doubt, score it higher:
 
-- 0 to 29: clearly nothing for him. Only these are sorted out.
+- 0 to 29: clearly nothing for him.
 - 30 to 59: possible; something in the text speaks for it.
 - 60 to 100: the work described fits one of the profiles.
 
