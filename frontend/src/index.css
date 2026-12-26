@@ -11,8 +11,9 @@
   }
 }
 
+/* Wider on the left: single-sided prints go into a binder. */
 @page {
-  margin: 12mm 12mm 14mm;
+  margin: 12mm 12mm 14mm 16mm;
 }
 
 /* PDF export view: small type, tight spacing (rem scales from the root size). */
