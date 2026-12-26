@@ -1,4 +1,4 @@
-import type { Bank, CardStatus, Exam, Progress, StudyCard, SubjectDetail, SubjectSummary } from "./api";
+import type { Bank, CardStatus, Exam, ExamKind, Progress, StudyCard, SubjectDetail, SubjectSummary } from "./api";
 
 export type ExamRow = Exam & {
   subject: string;
@@ -35,6 +35,8 @@ export function examRows(subjects: SubjectSummary[]): { upcoming: ExamRow[]; pas
     past: rows.filter((r) => r.past).sort((a, b) => time(b) - time(a)),
   };
 }
+
+export const KIND_LABEL: Record<ExamKind, string> = { exam: "Exam", interview: "Interview" };
 
 const DAY = 86_400_000;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

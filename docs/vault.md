@@ -274,7 +274,7 @@ vault it only reads and remembers:
 ## Study (question banks, progress, MCP)
 
 ```
-ready/knowledge/Studium/<Subject>/_Fach.md            subject: fach, kürzel, prüfung (ISO date/time), prüfungsformat, sprache
+ready/knowledge/Studium/<Subject>/_Fach.md            subject: fach, kürzel, prüfung (ISO date/time), prüfungsformat, terminart, sprache
 ready/knowledge/Studium/<Subject>/<Topic> - Prüfen.md  question bank: thema, kürzel, optional prüfung, prüfungsformat
 ready/knowledge/Studium/<Subject>/<Topic>.md           learning text, read section by section (## headings)
 ready/knowledge/Studium/<Subject>/lernstand.jsonl      progress log, one line per answer (append-only)
@@ -288,6 +288,9 @@ ready/knowledge/Studium/<Subject>/lernstand.jsonl      progress log, one line pe
   So one subject can have several exams, each covering some topics. Repetition, due
   order and readiness use the exam of each card's bank; after an exam its cards fall
   back to the normal intervals.
+- `terminart: interview` (in `_Fach.md` or a question bank) marks the date as a job
+  interview; without it the date is an exam. The study page shows both in one list,
+  "Upcoming", each with its label.
 - Each answer is appended to `lernstand.jsonl` (`ts`, `card`, `result` = correct, partial,
   wrong or known, `mode`, `session`, `note`). Card states are computed from it: Leitner boxes 0–4,
   intervals 0 / 4 h / 1 d / 2 d / 4 d capped at half the time left before the exam; secure =

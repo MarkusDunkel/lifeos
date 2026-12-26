@@ -7,6 +7,7 @@ import { MarkdownView } from "../knowledge/MarkdownView";
 import { subjectQuery } from "./api";
 import {
   formatExamDate,
+  KIND_LABEL,
   PRINT_PART_TITLE,
   type PrintPart,
   printDocs,
@@ -110,7 +111,9 @@ export function PrintSubject({
         </h1>
         {d.exams.map((e) => (
           <div key={e.date} className="text-slate-700">
-            <span className="font-medium">Exam {formatExamDate(e.date)}</span>
+            <span className="font-medium">
+              {KIND_LABEL[e.kind]} {formatExamDate(e.date)}
+            </span>
             {e.format && <span> – {e.format}</span>}
             {d.exams.length > 1 && (
               <div className="text-sm text-slate-500">

@@ -189,6 +189,18 @@ def test_bank_exam_overrides_the_subject_exam(vault_root: Path) -> None:
     assert subject.exams(later)[0]["past"] is True
 
 
+def test_terminart_marks_an_interview(vault_root: Path) -> None:
+    now = datetime(2026, 11, 16, 12, tzinfo=UTC)
+    study = service(vault_root, Clock(now))
+    assert {e["kind"] for e in study.subjects()[0].exams(now)} == {"exam"}
+    path = vault_root / study.subjects()[0].folder / "_Fach.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("---\n", "---\nterminart: Interview\n", 1), encoding="utf-8")
+    assert {e["kind"] for e in study.subjects()[0].exams(now)} == {"interview"}
+    path.write_text(text.replace("---\n", "---\nterminart: party\n", 1), encoding="utf-8")
+    assert {e["kind"] for e in study.subjects()[0].exams(now)} == {"exam"}
+
+
 def test_readiness_per_topic_uses_the_bank_exam(vault_root: Path) -> None:
     own_exam(vault_root)
     study = service(vault_root, Clock(datetime(2026, 11, 22, 12, tzinfo=UTC)))

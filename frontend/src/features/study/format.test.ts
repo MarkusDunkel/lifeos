@@ -47,16 +47,16 @@ describe("examRows", () => {
     const a = subject(
       "A",
       [
-        { date: "2026-12-15T09:00:00+01:00", format: "oral", topics: ["Phrases"], past: false },
-        { date: "2026-11-21T12:30:00+01:00", format: "test", topics: ["Vocab"], past: false },
+        { date: "2026-12-15T09:00:00+01:00", kind: "exam", format: "oral", topics: ["Phrases"], past: false },
+        { date: "2026-11-21T12:30:00+01:00", kind: "exam", format: "test", topics: ["Vocab"], past: false },
       ],
       { Vocab: topic({ minutesPerDay: 4 }), Phrases: topic({ cards: 5, secure: 5, dueNow: 0 }) },
     );
     const b = subject(
       "B",
       [
-        { date: "2026-10-10T08:00:00+02:00", format: "oral", topics: ["X"], past: true },
-        { date: "2026-09-01T08:00:00+02:00", format: "oral", topics: ["X"], past: true },
+        { date: "2026-10-10T08:00:00+02:00", kind: "exam", format: "oral", topics: ["X"], past: true },
+        { date: "2026-09-01T08:00:00+02:00", kind: "exam", format: "oral", topics: ["X"], past: true },
       ],
       { X: topic({}) },
     );

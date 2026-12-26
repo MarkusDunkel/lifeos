@@ -6,6 +6,7 @@ Layout per subject folder::
     Studium/<Subject>/<Topic> - Prüfen.md   question bank (cards), frontmatter: thema, kürzel
                                         and optionally prüfung / prüfungsformat, which
                                         override the subject's exam for this topic
+    ``terminart: interview`` (subject or bank) says the date is a job interview, not an exam
     Studium/<Subject>/<Topic>.md        learning text (tutorial, the compact summary)
     Studium/<Subject>/<Topic> - Lesen.md    script chapter: textbook-like text to read in
                                         one go; ``reihenfolge:`` in the frontmatter orders
@@ -37,6 +38,7 @@ SUBJECT_FILE = "_Fach.md"
 BANK_SUFFIX = " - Prüfen.md"
 SCRIPT_SUFFIX = " - Lesen.md"
 NOT_MATERIAL = {SUBJECT_FILE, "Fortschritt.md"}
+KINDS = ("exam", "interview")  # what a subject's date is; the first is the default
 
 CARD_RE = re.compile(r"^\*\*(?P<id>[A-Za-z0-9][A-Za-z0-9_-]*)\*\*\s*[–—-]\s*(?P<title>.+?)\s*$")
 FIELD_RE = re.compile(r"^-\s+(?P<key>[^:]{1,40}):\s*(?P<value>.*?)\s*$")
@@ -65,6 +67,7 @@ class Bank:
     own_exam: bool
     exam_format: str
     cards: list[Card]
+    kind: str = KINDS[0]
 
     def summary(self) -> dict:
         return {
@@ -88,6 +91,7 @@ class Subject:
     exam_format: str
     language: str
     banks: list[Bank] = field(default_factory=list)
+    kind: str = KINDS[0]
 
     @property
     def cards(self) -> list[Card]:
@@ -116,6 +120,7 @@ class Subject:
             result.append(
                 {
                     "date": when.isoformat(),
+                    "kind": banks[0].kind if banks else self.kind,
                     "format": " · ".join(formats) or self.exam_format,
                     "topics": [b.topic for b in banks],
                     "past": when <= now,
@@ -197,8 +202,19 @@ def parse_exam(value: object, tz: ZoneInfo) -> datetime | None:
     return None
 
 
+def parse_kind(value: object, default: str = KINDS[0]) -> str:
+    """``terminart:`` of a note; anything unknown falls back to the default."""
+    kind = str(value or "").strip().lower()
+    return kind if kind in KINDS else default
+
+
 def load_bank(
-    path: Path, folder_rel: str, exam: datetime | None, exam_format: str, tz: ZoneInfo
+    path: Path,
+    folder_rel: str,
+    exam: datetime | None,
+    exam_format: str,
+    tz: ZoneInfo,
+    kind: str = KINDS[0],
 ) -> Bank:
     text = read_text(path)
     meta = front_matter(text)
@@ -213,6 +229,7 @@ def load_bank(
         own_exam=own is not None,
         exam_format=str(meta.get("prüfungsformat") or exam_format),
         cards=parse_cards(text, topic, bank_exam),
+        kind=parse_kind(meta.get("terminart"), kind),
     )
 
 
@@ -230,6 +247,7 @@ def load_subjects(vault: Vault, tz: ZoneInfo) -> list[Subject]:
         meta = front_matter(read_text(meta_file))
         exam = parse_exam(meta.get("prüfung"), tz)
         exam_format = str(meta.get("prüfungsformat") or "")
+        kind = parse_kind(meta.get("terminart"))
         rel = f"{STUDY_DIR}/{folder.name}"
         subjects.append(
             Subject(
@@ -241,9 +259,10 @@ def load_subjects(vault: Vault, tz: ZoneInfo) -> list[Subject]:
                 exam_format=exam_format,
                 language=str(meta.get("sprache") or "de"),
                 banks=[
-                    load_bank(bank, rel, exam, exam_format, tz)
+                    load_bank(bank, rel, exam, exam_format, tz, kind)
                     for bank in sorted(folder.glob(f"*{BANK_SUFFIX}"))
                 ],
+                kind=kind,
             )
         )
     return subjects

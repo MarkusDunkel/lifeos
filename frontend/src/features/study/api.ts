@@ -1,7 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 
-export type Exam = { date: string; format: string; topics: string[]; past: boolean };
+export type ExamKind = "exam" | "interview";
+
+export type Exam = { date: string; kind: ExamKind; format: string; topics: string[]; past: boolean };
 
 export type TopicProgress = {
   cards: number;

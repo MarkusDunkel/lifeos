@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, ChevronRight, NotebookPen } from "lucide-react";
 import { subjectsQuery } from "./api";
-import { countdown, type ExamRow, examRows, formatExamDate } from "./format";
+import { countdown, type ExamRow, examRows, formatExamDate, KIND_LABEL } from "./format";
 import { VoiceControls } from "./VoiceControls";
 import { pageClass, PageHeader, QueryState } from "../../components/ui";
 
@@ -32,6 +32,9 @@ function ExamCard({ row }: { row: ExamRow }) {
           <div className="font-medium">{row.name}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-slate-500">
             <CalendarClock className="size-4" />
+            <span className="rounded border border-slate-300 px-1.5 py-0.5 text-xs dark:border-slate-700">
+              {KIND_LABEL[row.kind]}
+            </span>
             {formatExamDate(row.date)}
             <span
               className={`rounded px-1.5 py-0.5 text-xs ${row.past ? "bg-slate-100 dark:bg-slate-800" : "bg-accent-100 text-accent-800 dark:bg-accent-900/50 dark:text-accent-200"}`}
@@ -56,7 +59,7 @@ function ExamCard({ row }: { row: ExamRow }) {
       {!row.past && (
         <div className="flex flex-wrap gap-x-4 text-xs text-slate-500">
           <span>{row.dueNow} due now</span>
-          {row.minutesPerDay !== null && <span>≈ {row.minutesPerDay} min/day until the exam</span>}
+          {row.minutesPerDay !== null && <span>≈ {row.minutesPerDay} min/day until then</span>}
         </div>
       )}
     </Link>
@@ -75,8 +78,8 @@ export function StudyPage() {
         title="Study"
         subtitle={
           <>
-            Exams with their learning material and question banks. The tutor (ChatGPT via MCP) asks these cards; open
-            an exam to check and correct what it asks. An exam date is set in <code className="text-xs">_Fach.md</code>{" "}
+            Exams and interviews with their learning material and question banks. The tutor (ChatGPT via MCP) asks
+            these cards; open an entry to check and correct what it asks. The date is set in <code className="text-xs">_Fach.md</code>{" "}
             or, per topic, with <code className="text-xs">prüfung:</code> in a question bank.
           </>
         }
@@ -87,15 +90,15 @@ export function StudyPage() {
       ) : (
         <>
           <section className="space-y-3">
-            <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Upcoming exams</h2>
-            {rows.upcoming.length === 0 && <p className="text-sm text-slate-500">No upcoming exam.</p>}
+            <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Upcoming</h2>
+            {rows.upcoming.length === 0 && <p className="text-sm text-slate-500">Nothing upcoming.</p>}
             {rows.upcoming.map((r) => (
               <ExamCard key={`${r.subject}-${r.date}`} row={r} />
             ))}
           </section>
           {undated.length > 0 && (
             <section className="space-y-2">
-              <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Without exam date</h2>
+              <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Without date</h2>
               {undated.map((s) => (
                 <Link key={s.key} to="/study/$subject" params={{ subject: s.key }} className="block text-accent-600 hover:underline">
                   {s.name}
@@ -106,7 +109,7 @@ export function StudyPage() {
           {rows.past.length > 0 && (
             <details className="group space-y-3">
               <summary className="cursor-pointer text-sm font-semibold tracking-wide text-slate-500 uppercase">
-                Past exams ({rows.past.length})
+                Past ({rows.past.length})
               </summary>
               <div className="mt-3 space-y-3">
                 {rows.past.map((r) => (

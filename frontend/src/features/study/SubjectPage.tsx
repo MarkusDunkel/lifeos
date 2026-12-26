@@ -10,6 +10,7 @@ import {
   countdown,
   filterCards,
   formatExamDate,
+  KIND_LABEL,
   STATUS_COLOR,
   STATUS_LABEL,
   topicStats,
@@ -94,7 +95,7 @@ export function SubjectPage({
 function BackLink() {
   return (
     <Link to="/study" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
-      <ArrowLeft className="size-4" /> All exams
+      <ArrowLeft className="size-4" /> Study
     </Link>
   );
 }
@@ -125,7 +126,9 @@ function Head({ d }: { d: SubjectDetail }) {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <CalendarClock className="size-4 text-slate-500" />
-                <span className="font-medium">{formatExamDate(e.date)}</span>
+                <span className="font-medium">
+                  {KIND_LABEL[e.kind]} {formatExamDate(e.date)}
+                </span>
                 <span className="text-xs text-slate-500">{countdown(e.date)}</span>
               </div>
               {e.format && <div className="text-slate-600 dark:text-slate-300">{e.format}</div>}
@@ -378,7 +381,7 @@ function QuestionsTab({ d, onSaved }: { d: SubjectDetail; onSaved: () => void })
           {(d.exams.length > 1 || group.exam === null) && (
             <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-slate-500 uppercase">
               <CalendarClock className="size-4" />
-              {group.exam ? `Exam ${formatExamDate(group.exam)} · ${countdown(group.exam)}` : "No exam date"}
+              {group.exam ? `${formatExamDate(group.exam)} · ${countdown(group.exam)}` : "No date"}
             </h2>
           )}
           {group.banks.map((bank) => (
