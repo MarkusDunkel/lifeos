@@ -167,8 +167,13 @@ class GitHubClient:
 
     # -- reads -------------------------------------------------------------------
 
-    def project(self, owner: str, number: int) -> Project:
-        node = None
+    def _find_project(self, owner: str, number: int) -> tuple[dict[str, Any] | None, list[str]]:
+        """Looks the project up as a user's, then as an organization's.
+
+        Returns the node (or None) and the GitHub errors met on the way, so a
+        failure can name its real cause instead of guessing the token scope.
+        """
+        errors: list[str] = []
         for kind in ("user", "organization"):
             q = (
                 "query($login: String!, $number: Int!) "
@@ -177,12 +182,25 @@ class GitHubClient:
             try:
                 data = self.graphql(q, {"login": owner, "number": number})
                 node = (data.get(kind) or {}).get("projectV2")
-            except GitHubError:
+            except GitHubError as e:
+                errors.append(f"{kind}: {e}")
                 node = None
             if node:
-                break
+                return node, errors
+        return None, errors
+
+    def project(self, owner: str, number: int) -> Project:
+        node, errors = self._find_project(owner, number)
         if not node:
-            raise GitHubError(f"project {owner}/{number} not found (token needs the project scope)")
+            # A single empty or failed answer from GitHub is often a hiccup, not a
+            # missing project: ask once more before failing the whole run.
+            self._sleep(READ_RETRY_WAITS[0])
+            node, errors = self._find_project(owner, number)
+        if not node:
+            said = f"; GitHub said: {'; '.join(errors)}" if errors else ""
+            raise GitHubError(
+                f"project {owner}/{number} not found (token needs the project scope){said}"
+            )
         fields = {}
         field_ids = {f["name"]: f["id"] for f in node["fields"]["nodes"] if f.get("id")}
         for f in node["fields"]["nodes"]:
