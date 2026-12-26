@@ -17,6 +17,8 @@ describe("contents", () => {
     const all = ["letter", "cv", "sheet", "certificates"] as const;
     expect(contents("bundle", [...all])).toEqual(["cover letter + CV + project sheet", "certificates"]);
     expect(contents("bundle_cv", [...all])).toEqual(["cover letter + project sheet", "CV", "certificates"]);
+    expect(contents("cv_application", [...all])).toEqual(["CV", "cover letter + project sheet + certificates"]);
+    expect(contents("cv_application", ["letter", "cv", "certificates"])).toEqual(["CV", "cover letter + certificates"]);
     expect(contents("single", [...all])).toEqual(["cover letter + CV + project sheet + certificates"]);
     expect(contents("separate", [...all])).toHaveLength(4);
   });

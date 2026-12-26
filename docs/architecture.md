@@ -554,7 +554,7 @@ project sheet is pinned to a version. `sent.yaml` in the application folder reco
 facts (company, position, place, contact from the letter's address lines, date, ticket) and
 those files. The page **Sent** (`modules/sent`, `/api/sent`) lists every `sent.yaml` and
 offers the application as a ZIP with one folder, split into PDFs by the mode chosen for
-that application (`download:` in `sent.yaml`, as the company's portal wants it): `bundle` (letter + CV + sheet in one PDF, certificates in a second), `single`
+that application (`download:` in `sent.yaml`, as the company's portal wants it): `bundle` (letter + CV + sheet in one PDF, certificates in a second), `bundle_cv` (like it, the CV as its own PDF), `cv_application` (the CV; letter + sheet + certificates in one PDF), `single`
 (everything in one PDF) or `separate` (one PDF each). The certificates are one PDF the owner
 uploads on that page (`PUT /api/sent/certificates`, body = the file). Scanned pages are stored
 smaller at full resolution (`core/files.compress_scans`), because many portals take 2 MB at most;
@@ -985,7 +985,7 @@ last changed it; a sync older than that is not applied to it.
 | `connectors/devjobs` | devjobs.at sitemap and posting pages (JSON-LD), polite client over Edge (Playwright) or `curl` |
 | `modules/career` | Job profiles and overview (Markdown tables), target curriculum, profile designer workflow, posting statistics, profile loop, posting prefilter (fit, homes, cache), AI job matcher |
 | `modules/sheets` | Project sheets: Typst source in the vault, published versions (PDF) in the file store, fork, default |
-| `modules/sent` | Sent applications: `sent.yaml` records, certificates file, ZIP download in three modes, one-off migration |
+| `modules/sent` | Sent applications: `sent.yaml` records, certificates file, ZIP download in five modes, one-off migration |
 | `modules/jobsearch` | Posting model, sources, the pool in `lifeos.db` with duplicate detection, collector, decisions, import API, PC importer, autorun and Windows autostart |
 
 ## Editing safety

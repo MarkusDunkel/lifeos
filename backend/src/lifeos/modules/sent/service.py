@@ -45,6 +45,8 @@ MODES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
     # like bundle, but the CV as a PDF of its own
     "bundle_cv": [("application", ("letter", "sheet")), ("cv", ("cv",)),
                   ("certificates", ("certificates",))],
+    # the CV as a PDF of its own, everything else in one
+    "cv_application": [("cv", ("cv",)), ("application", ("letter", "sheet", "certificates"))],
     # everything in one PDF
     "single": [("application", ("letter", "cv", "sheet", "certificates"))],
     # every document as its own PDF

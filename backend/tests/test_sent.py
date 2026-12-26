@@ -23,6 +23,7 @@ from lifeos.modules.sent.migrate import migrate
 from lifeos.modules.sent.service import (
     CERTIFICATES,
     CERTIFICATES_ORIGINAL,
+    MODES,
     SENT_FILE,
     SentError,
     SentService,
@@ -210,6 +211,11 @@ def test_sent_without_sheet_and_certificates(apps: Applications, vault: Vault) -
     assert "no project sheet" in result and "no certificates stored" in result
     record = yaml.safe_load(vault.resolve(f"{SENT_APP}/{SENT_FILE}").read_text(encoding="utf-8"))
     assert set(record["documents"]) == {"letter", "cv"}
+    service = SentService(vault, apps.files)  # type: ignore[arg-type]
+    assert names_and_pages(service.download(SENT_APP, "cv_application")[1]) == {
+        f"{NAME}/Erika Muster – CV.pdf": 2,
+        f"{NAME}/Erika Muster – Application.pdf": 1,  # what is missing is left out
+    }
 
 
 def test_sent_moves_the_application_to_sent_and_tells_who_listens(
@@ -284,6 +290,11 @@ def test_download_modes(apps: Applications, vault: Vault, files: FileStore) -> N
         f"{folder}/Erika Muster – CV.pdf": 2,
         f"{folder}/Erika Muster – Certificates.pdf": 3,
     }
+    assert names_and_pages(service.download(SENT_APP, "cv_application")[1]) == {
+        f"{folder}/Erika Muster – CV.pdf": 2,
+        f"{folder}/Erika Muster – Application.pdf": 5,  # letter 1 + sheet 1 + certificates 3
+    }
+    assert MODES["cv_application"][1][1] == ("letter", "sheet", "certificates")  # in this order
     assert names_and_pages(service.download(SENT_APP, "single")[1]) == {
         f"{folder}/Erika Muster – Application.pdf": 7
     }
@@ -375,7 +386,7 @@ def test_api(client: TestClient, vault: Vault, settings) -> None:
     assert client.get("/api/sheets").json()[0]["slug"] == "ai"
     assert client.get("/api/sent").json() == {
         "items": [], "certificates": {"present": False},
-        "modes": ["bundle", "bundle_cv", "single", "separate"],
+        "modes": ["bundle", "bundle_cv", "cv_application", "single", "separate"],
     }  # fmt: skip
     bad = client.put("/api/sent/certificates", content=b"hello")
     assert bad.status_code == 422

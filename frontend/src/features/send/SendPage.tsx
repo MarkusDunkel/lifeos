@@ -147,7 +147,9 @@ function SentCard({ item }: { item: SentItem }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
         <span className="text-sm font-medium">PDF files</span>
-        <Segmented size="sm" label={`PDF files in the download of ${item.company}`} value={item.mode} onChange={(mode) => choose.mutate(mode)} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
+        <div className="max-w-full overflow-x-auto">
+          <Segmented size="sm" label={`PDF files in the download of ${item.company}`} value={item.mode} onChange={(mode) => choose.mutate(mode)} options={MODES.map((m) => ({ id: m.id, label: m.label, title: m.hint }))} />
+        </div>
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
           {files.map((f) => (
             <Badge key={f}>{f}</Badge>
