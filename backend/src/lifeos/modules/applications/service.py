@@ -155,13 +155,20 @@ def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool 
     if picked:
         lines[-1] = (
             f"Picked automatically ({picked}). "
-            + ("The AI was not sure: it is only written when you move it to "
-               f"**{ACTIVE}**. " if maybe else "The best ones in this column are written at "
-               f"night; move it to **{ACTIVE}** to have it written now. ")
+            + ("The AI was not sure: it is only written when you move it up or to "
+               f"**{ACTIVE}**. " if maybe else "The top ones in this column are written at "
+               "night, so drag what you want most to the top; move it to "
+               f"**{ACTIVE}** to have it written now. ")
             + f"Not wanted: **{NOT_NOW}** (it may come back after two weeks) or **{DECLINED}** "
             "(never again) – or say so in a comment."
         )  # fmt: skip
     return "\n".join(lines)
+
+
+def _is_gone(exc: Exception) -> bool:
+    """GitHub says that the ticket does not exist any more."""
+    message = str(exc).lower()
+    return "not found" in message or "could not resolve" in message
 
 
 def _free(vault: Vault, rel: str) -> str:
@@ -334,6 +341,10 @@ class Applications:
             raise ApplicationError("give either a posting or a manual posting")
         if posting_key is not None and is_assigned(posting_key):
             raise ApplicationError("an assigned posting is started from its referral", 400)
+        parked = self.parked().get(posting_key) if posting_key and not picked else None
+        if parked is not None and self._own_again(parked):
+            entry = self.index()[str(parked.number)]
+            return {"issue": parked.number, "url": parked.url, "folder": entry["folder"]}
         with self._lock:
             imported = None
             if assigned is not None:
@@ -434,6 +445,8 @@ class Applications:
                                    "folder": folder}  # fmt: skip
             if assigned is not None:
                 out["active"] = self._activate(issue["item_id"])
+            elif not picked:
+                self._to_the_top(issue["item_id"])
             return out
 
     def board(self) -> dict[int, BoardItem]:
@@ -450,14 +463,91 @@ class Applications:
         gh.set_field(project.id, item.item_id, project.fields[STATUS], column)
 
     def bring_back(self, item: BoardItem, picked: str) -> None:
-        """A posting the owner had set aside is picked again: its ticket returns to New."""
+        """A posting that was set aside or parked is picked again: its ticket returns to New.
+        ``picked`` is empty when the owner starts the application himself."""
+        parked = bool(self.index()[str(item.number)].get("parked"))
+        if parked:
+            gh, project = self._project()
+            gh.unarchive_item(project.id, item.item_id)
+            gh.update_issue(item.issue_id, {"state": "OPEN"})
         self.move(item, NEW)
         with self._lock:
             index = self.index()
-            index[str(item.number)]["picked"] = picked
-            write_atomic(
-                self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
+            entry = index[str(item.number)]
+            entry.pop("parked", None)
+            entry.pop("picked", None)
+            if picked:
+                entry["picked"] = picked
+            self._write_index(index)
+            if parked:
+                self.jobs.mark(entry["posting"], application=entry["issue_url"])
+
+    def park(self, item: BoardItem) -> None:
+        """A pick that lost against better postings leaves the board without a trace for the
+        owner: the ticket is closed and archived, the posting is back in the pool. When it is
+        picked again, the same ticket returns with its comments."""
+        gh, project = self._project()
+        with self._lock:  # first the index: the board job must not take it for deleted
+            index = self.index()
+            entry = index[str(item.number)]
+            entry["parked"] = datetime.now(UTC).isoformat(timespec="seconds")
+            self._write_index(index)
+        try:
+            gh.archive_item(project.id, item.item_id)
+        except GitHubError:
+            with self._lock:  # it still lies in New
+                index = self.index()
+                index[str(item.number)].pop("parked", None)
+                self._write_index(index)
+            raise
+        self.jobs.mark(entry["posting"], application=None)
+        gh.update_issue(item.issue_id, {"state": "CLOSED"})
+
+    def parked(self) -> dict[str, BoardItem]:
+        """The parked tickets by their posting."""
+        return {
+            str(e["posting"]): BoardItem(
+                item_id=e["item_id"], issue_id=e["issue_id"], number=int(n),
+                title=f"{e.get('company', '')} – {e.get('title', '')}",
+                url=e["issue_url"], state="CLOSED", status=None,
             )
+            for n, e in self.index().items() if e.get("parked")
+        }  # fmt: skip
+
+    def arrange(self, items: list[BoardItem]) -> None:
+        """Put these tickets on top of the board, in this order."""
+        gh, project = self._project()
+        after: str | None = None
+        for item in items:
+            gh.place_item(project.id, item.item_id, after)
+            after = item.item_id
+
+    def _to_the_top(self, item_id: str) -> None:
+        """What the owner started himself is written first. Only a matter of order: when the
+        board refuses, the application exists all the same."""
+        try:
+            gh, project = self._project()
+            gh.place_item(project.id, item_id, None)
+        except GitHubError:
+            log.exception("the new ticket could not be put on top")
+
+    def _own_again(self, parked: BoardItem) -> bool:
+        """The owner starts an application whose ticket is parked. False when that ticket was
+        deleted meanwhile: it is forgotten, and a new one is made."""
+        try:
+            self.bring_back(parked, "")
+        except GitHubError as exc:
+            if not _is_gone(exc):
+                raise
+            self.forget(parked.number, "was deleted on GitHub")
+            return False
+        self._to_the_top(parked.item_id)
+        return True
+
+    def _write_index(self, index: dict[str, dict[str, Any]]) -> None:
+        write_atomic(
+            self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
+        )
 
     def _project(self) -> tuple[Any, Any]:
         if self.missing():
@@ -513,15 +603,13 @@ class Applications:
         gh = None
         events = []
         for number, entry in self.index().items():
-            if entry.get("item_id") in on_board:
+            if entry.get("item_id") in on_board or entry.get("parked"):
                 continue
             gh = gh or self.github()
             try:
                 gh.issue(self.repo, int(number))
             except GitHubError as exc:
-                message = str(exc).lower()
-                gone = "not found" in message or "could not resolve" in message
-                if gone and self.forget(int(number), "was deleted on GitHub"):
+                if _is_gone(exc) and self.forget(int(number), "was deleted on GitHub"):
                     events.append(f"#{number} deleted on GitHub: posting released")
         return events
 

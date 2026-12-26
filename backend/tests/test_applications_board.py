@@ -45,6 +45,7 @@ class FakeGitHub:
         self.projects: dict[int, dict[str, Any]] = {}
         self.issues: dict[str, dict[str, Any]] = {}
         self.items: dict[str, dict[str, Any]] = {}  # item id -> {issue, values}
+        self.archived: dict[str, dict[str, Any]] = {}  # items taken off the board
         self.comments: list[tuple[str, str]] = []
         self.linked: list[str] = []
         self.calls: list[str] = []
@@ -138,7 +139,7 @@ class FakeGitHub:
 
     # board items
     def add_to_project(self, project_id: str, content_id: str) -> str:
-        item_id = f"PI{len(self.items) + 1}"
+        item_id = f"PI{content_id.removeprefix('I')}"
         self.items[item_id] = {"issue": content_id, "values": {}}
         return item_id
 
@@ -163,6 +164,21 @@ class FakeGitHub:
                 }
             )
         return nodes
+
+    def place_item(self, project_id: str, item_id: str, after: str | None) -> None:
+        item = self.items.pop(item_id)
+        order = list(self.items.items())
+        at = [i for i, _ in order].index(after) + 1 if after else 0
+        self.items.clear()
+        self.items.update([*order[:at], (item_id, item), *order[at:]])
+
+    def archive_item(self, project_id: str, item_id: str) -> None:
+        self.archived[item_id] = self.items.pop(item_id)
+
+    def unarchive_item(self, project_id: str, item_id: str) -> None:
+        if item_id not in self.archived:
+            raise GitHubError("Could not resolve to a node")
+        self.items[item_id] = self.archived.pop(item_id)
 
     # test helper: the user drags a card
     def drag(self, item_id: str, status: str) -> None:

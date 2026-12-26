@@ -19,8 +19,14 @@ Verliert sie gegen bessere, ist das in Ordnung. Der Betreiber muss dafür nichts
   Stelle gibt ihren Platz weiter. Reichen die „bewerben“ nicht, füllen gute „vielleicht“ auf, im Titel
   markiert.
 - Bei gleicher Punktzahl kommt die neuere Stelle zuerst. Wie lange eine Stelle wartet, zählt nicht.
-- **Schreiben:** Jede Nacht gehen die drei besten aus *New* von selbst nach *Active*, danach wird *New* wieder
-  aufgefüllt. Ein „vielleicht“ wird nie von selbst geschrieben.
+- **Reihenfolge:** Oben in *New* steht, was als Nächstes geschrieben wird: selbst gestartete Bewerbungen, dann
+  die beste Stelle jeder Vorrang-Region, dann der Rest nach Punkten. Der Betreiber darf umsortieren; seine
+  Reihenfolge gilt für die nächste Nacht.
+- **Schreiben:** Jede Nacht gehen die oberen drei aus *New* von selbst nach *Active*, aber nur so viele, dass in
+  *Active* und *In Review* zusammen höchstens drei liegen. Was der Betreiber nach oben gezogen hat und keinen
+  Platz fand, bleibt oben. Ein „vielleicht“ wird nur geschrieben, wenn er es hochgezogen hat.
+- **Neu antreten:** Was in *New* übrig bleibt, tritt sofort wieder gegen alle anderen Stellen an. Wer gewinnt,
+  bleibt mit Nummer und Kommentaren liegen; wer verliert, verlässt das Board und darf jederzeit wiederkommen.
 - **Aussortieren:** *Declined* heißt nie wieder. *Not now* heißt, die Stelle darf nach zwei Wochen wieder
   mitspielen; ein gelöschtes Ticket zählt genauso. Ein Kommentar in eigenen Worten genügt auch: Eine KI liest
   ihn und verschiebt die Karte, im Zweifel nach *Not now*.
@@ -40,8 +46,13 @@ Verliert sie gegen bessere, ist das in Ordnung. Der Betreiber muss dafür nichts
 - AK-5: Angenommen, eine Karte liegt seit 14 Tagen in *Not now* und das Inserat ist noch online, wenn die
   nächtliche Auswahl läuft, dann darf sie wieder nach *New*.
 
+- AK-6: Angenommen, der Betreiber zieht zwei Karten in *New* nach oben, wenn die Nacht vorbei ist, dann sind
+  diese beiden und die nächste darunter in *Active*.
+- AK-7: Angenommen, in *In Review* liegen drei Bewerbungen, wenn die nächtliche Auswahl läuft, dann wird keine
+  neue geschrieben.
+
 ## Annahmen der KI
-- Keine.
+- Nach *Active* und *In Review* zählt jede Bewerbung mit, auch selbst gestartete.
 
 ## Offene Fragen
 - Keine.

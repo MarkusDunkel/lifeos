@@ -274,6 +274,24 @@ class GitHubClient:
             "id"
         ]
 
+    def place_item(self, project_id: str, item_id: str, after: str | None) -> None:
+        """Put an item behind ``after`` in the order of the board; None: to the very top."""
+        q = """mutation($input: UpdateProjectV2ItemPositionInput!) {
+          updateProjectV2ItemPosition(input: $input) { clientMutationId } }"""
+        place = {"projectId": project_id, "itemId": item_id}
+        self.graphql(q, {"input": place | ({"afterId": after} if after else {})})
+
+    def archive_item(self, project_id: str, item_id: str) -> None:
+        """Take an item off the board; it keeps its id and its values."""
+        q = """mutation($p: ID!, $i: ID!) {
+          archiveProjectV2Item(input: {projectId: $p, itemId: $i}) { clientMutationId } }"""
+        self.graphql(q, {"p": project_id, "i": item_id})
+
+    def unarchive_item(self, project_id: str, item_id: str) -> None:
+        q = """mutation($p: ID!, $i: ID!) {
+          unarchiveProjectV2Item(input: {projectId: $p, itemId: $i}) { clientMutationId } }"""
+        self.graphql(q, {"p": project_id, "i": item_id})
+
     # -- boards: setup, items, comments ----------------------------------------------
 
     def owner_id(self, login: str) -> str:

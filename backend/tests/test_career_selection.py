@@ -50,3 +50,24 @@ def test_the_newer_posting_wins_at_the_same_score() -> None:
     old, new = C("old", "town", 80, seen="2026-10-01"), C("new", "town", 80, seen="2026-12-20")
     assert names(best_first([old, new])) == ["new", "old"]
     assert choose(POOL, 0, []) == [] and choose([], 3, []) == []
+
+
+def test_the_line_starts_with_the_best_of_every_leading_region() -> None:
+    from dataclasses import dataclass
+
+    from lifeos.modules.career.selection import line_up
+
+    @dataclass(frozen=True)
+    class P:
+        region: str
+        score: float
+        maybe: bool = False
+        seen: str = ""
+
+    far = [P("c", 90), P("c", 89), P("c", 88)]
+    a, a2, b = P("a", 70), P("a", 65), P("b", 72)
+    assert line_up([*far, a, a2, b], ["a", "b"]) == [b, a, *far, a2]
+    assert line_up([*far, a, a2], ["a", "b"]) == [a, a2, *far]  # b hands its place to a
+    unsure = P("b", 95, maybe=True)
+    assert line_up([unsure, *far, a], ["a", "b"]) == [a, *far, unsure]
+    assert line_up([a, *far], []) == [*far, a]

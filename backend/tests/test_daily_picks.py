@@ -16,7 +16,7 @@ from lifeos.agents.llm import LlmSettings
 from lifeos.core.db import Database
 from lifeos.core.extract.text import front_matter
 from lifeos.core.vault import Vault
-from lifeos.modules.applications.board import ACTIVE, DECLINED, NEW, NOT_NOW
+from lifeos.modules.applications.board import ACTIVE, DECLINED, IN_REVIEW, NEW, NOT_NOW, SENT
 from lifeos.modules.applications.profile import ARCHIVE_DIR
 from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
 from lifeos.modules.applications.sorting import Sorting, Wish
@@ -105,6 +105,19 @@ class Night:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(seen), encoding="utf-8")
 
+    def new(self) -> list[str]:
+        """The postings in New from top to bottom, by their short name."""
+        return [i.title.partition(" – ")[0].removeprefix("board Co ")
+                for i in self.apps.board().values() if i.status == NEW]  # fmt: skip
+
+    def drag_up(self, name: str) -> None:
+        """The owner drags a ticket to the top of its column."""
+        item = next(i for i in self.apps.board().values() if f"Co {name} " in i.title)
+        self.gh.place_item("", item.item_id, None)
+
+    def state(self) -> dict[str, Any]:
+        return json.loads(self.vault.resolve(STATE_FILE).read_text(encoding="utf-8"))
+
     def next_nights(self, days: int) -> list[str]:
         self.now += timedelta(days=days)
         return self.picks.run()
@@ -171,7 +184,91 @@ def test_what_the_owner_started_himself_is_written_on_top(night: Night) -> None:
     night.picks.run()
     night.apps.start("board:n7")
     night.next_night()
-    assert night.titles(ACTIVE) == {"n0", "n1", "n2", "n7"}
+    assert night.titles(ACTIVE) == {"n0", "n1", "n7"}  # it counts as one of the three
+
+
+def test_the_owners_order_decides_what_is_written(night: Night) -> None:
+    for i in range(7):
+        night.assess(f"board:n{i}", 80 - i)
+    night.assess("board:n7", 60, "maybe")
+    night.picks.run()
+    assert night.new() == ["n0", "n1", "n2", "n3", "n4", "n5"]
+    night.drag_up("n4")
+    night.drag_up("n5")
+    night.next_night()
+    assert night.titles(ACTIVE) == {"n5", "n4", "n0"}
+    assert night.new() == ["n1", "n2", "n3", "n6", "Maybe: board Co n7"]  # in order again
+
+
+def test_only_as_many_are_written_as_there_is_room_to_send(night: Night) -> None:
+    for i in range(8):
+        night.assess(f"board:n{i}", 80 - i)
+    night.picks.run()
+    night.next_night()
+    night.sort_out("n0", IN_REVIEW)
+    night.sort_out("n1", IN_REVIEW)
+    night.sort_out("n2", SENT)  # one of three is out: room for one
+    night.drag_up("n6")
+    night.drag_up("n7")
+    night.next_night()
+    assert night.titles(ACTIVE) == {"n7"}
+    assert night.new()[:2] == ["n6", "n3"]  # he put them there: they keep their place
+    night.next_night()
+    assert night.titles(ACTIVE) == {"n7"} and night.new()[:2] == ["n6", "n3"]
+    assert "3 not written: 3 lie in" in str(night.state()["days"]["2026-12-03"]["note"])
+    night.sort_out("n7", SENT)
+    night.next_night()
+    assert night.titles(ACTIVE) == {"n6"}
+
+
+def test_a_maybe_is_written_when_the_owner_pulls_it_up(night: Night) -> None:
+    night.assess("board:n0", 80)
+    night.assess("board:n1", 60, "maybe")
+    night.assess("board:n2", 55, "maybe")
+    night.picks.run()
+    night.drag_up("n2")
+    night.next_night()
+    assert night.titles(ACTIVE) == {"n0", "Maybe: board Co n2"}
+
+
+def test_what_is_left_competes_again_and_keeps_its_ticket(night: Night) -> None:
+    for i in range(6):
+        night.assess(f"board:n{i}", 70 - i)
+    night.picks.run()
+    ticket = next(n for n, i in night.apps.board().items() if "Co n5 " in i.title)
+    night.assess("board:n6", 90)
+    night.assess("board:n7", 89)
+    night.store.add([other(f"m{i}", "Data Engineer", ["SQL", "Python"]) for i in range(2)])
+    night.m.fit.refresh(5)
+    night.assess("board:m0", 88)
+    night.assess("board:m1", 87)
+    events = night.next_night()
+    assert night.new() == ["n6", "n7", "m0", "m1", "n3", "n4"]
+    assert f"#{ticket} back to the pool: others are better" in events
+    assert night.gh.issues[f"I{ticket}"]["state"] == "CLOSED"
+    assert night.store.entry("board:n5").get("application") is None  # type: ignore[union-attr]
+    assert night.apps.reconcile(set(night.gh.items)) == []  # it is not taken for deleted
+    for name in ("n0", "n1", "n2"):
+        night.sort_out(name, SENT)
+    night.next_night()
+    assert "n5" in night.new() and str(ticket) in night.apps.index()
+    assert night.gh.issues[f"I{ticket}"]["state"] == "OPEN"
+    assert len([i for i in night.gh.issues.values() if "Co n5 " in i["title"]]) == 1
+
+
+def test_the_owner_can_start_what_was_parked(night: Night) -> None:
+    night.assess("board:n0", 80)
+    night.assess("board:n1", 70)
+    night.picks.run()
+    for name in ("n0", "n1"):
+        night.apps.park(next(i for i in night.apps.board().values() if f"Co {name} " in i.title))
+    assert night.new() == []
+    started = night.apps.start("board:n1")
+    assert night.new() == ["n1"] and len(night.gh.issues) == 2
+    assert "picked" not in night.apps.index()[str(started["issue"])]
+    night.gh.archived.clear()  # the other ticket was deleted on GitHub: a new one is made
+    night.apps.start("board:n0")
+    assert night.new() == ["n0", "n1"] and len(night.gh.issues) == 3
 
 
 def test_not_now_comes_back_after_two_weeks_declined_never(night: Night) -> None:

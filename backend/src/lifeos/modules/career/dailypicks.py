@@ -4,10 +4,18 @@ One run a night (worker job ``daily-picks``), always in this order:
 
 1. **Look again.** A pick in the column **New** whose verdict rests on other profiles or wishes
    is assessed again; one that is no longer good goes to **Not now**.
-2. **Write.** The best ``write_per_day`` picks in New move to **Active**, where the writer takes
-   them; an application the owner started himself moves on top. A "maybe" never moves by itself.
-3. **Fill.** New is filled up to ``board_places``: a place for every region, the rest for the
-   best (:mod:`lifeos.modules.career.selection`).
+2. **Write.** The top ``write_per_day`` tickets in New move to **Active**, where the writer
+   takes them, but only as many as ``review_places`` leaves room for: what lies in Active or In
+   Review still has to be sent by the owner. A "maybe" moves only when he pulled it up.
+3. **Fill.** What is left in New competes with the whole pool for the ``board_places``: a place
+   for every region, the rest for the best (:mod:`lifeos.modules.career.selection`). What loses
+   leaves the board and is back in the pool, with its ticket parked.
+4. **Line up.** New is put in the order in which it will be written: what the owner started
+   himself, the best of every region in ``lead_regions``, then the best of the rest.
+
+**The owner's order.** He may drag the tickets in New: then his order counts for the next night.
+Whether he did is seen by comparing the board with the order the last night left behind. What he
+put among the top ones and there was no room for keeps its place until it is written.
 
 A run that broke off goes on where it stopped: the day's file says whether step 2 is done, so a
 fresh pick is never moved in the night it was made.
@@ -36,14 +44,22 @@ from pydantic import BaseModel, Field
 
 from lifeos.agents.config import AgentDef, load_config
 from lifeos.agents.llm import Llm, LlmSettings
+from lifeos.connectors.github.client import GitHubError
 from lifeos.core.extract.text import front_matter
 from lifeos.core.vault import STATE, Vault, write_atomic
-from lifeos.modules.applications.board import ACTIVE, DECLINED, NEW, NOT_NOW, BoardItem
+from lifeos.modules.applications.board import (
+    ACTIVE,
+    DECLINED,
+    IN_REVIEW,
+    NEW,
+    NOT_NOW,
+    BoardItem,
+)
 from lifeos.modules.applications.profile import ARCHIVE_DIR
 from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
 from lifeos.modules.career.matcher import AGENT as MATCHER
 from lifeos.modules.career.matcher import Matcher, Plan, scenario_of, tag
-from lifeos.modules.career.selection import best_first, choose
+from lifeos.modules.career.selection import choose, line_up
 from lifeos.modules.jobsearch.store import JobStore
 from lifeos.modules.room.definitions import BlockDef
 
@@ -52,6 +68,7 @@ log = logging.getLogger("lifeos.career.dailypicks")
 BLOCK = "daily-picks"
 STATE_FILE = f"{STATE}/applications/daily-picks.json"
 WRITE_PER_DAY = 3
+REVIEW_PLACES = 3  # applications in Active and In Review, up to which new ones are written
 BOARD_PLACES = 6
 AWAY_DAYS = 14  # what the owner set aside stays away this long
 COMPANY_DAYS = 30  # one application per company in this many days
@@ -119,6 +136,19 @@ def _company(name: str) -> str:
     return " ".join(re.sub(r"[^\w]+", " ", text).split())
 
 
+def _number(pick: Pick) -> int:
+    """The ticket number of a pick that lies on the board."""
+    return pick.item.number if pick.item is not None else 0
+
+
+def _numbers(state: dict[str, Any], key: str) -> list[int]:
+    return [int(n) for n in cast("list[Any]", state.get(key) or [])]
+
+
+def _note(day: dict[str, Any], text: str) -> None:
+    day["note"] = " · ".join(x for x in (str(day.get("note") or ""), text) if x)
+
+
 class DailyPicks:
     def __init__(self, vault: Vault, store: JobStore, matcher: Matcher,
                  applications: Applications, models: Models,
@@ -139,16 +169,19 @@ class DailyPicks:
         day: dict[str, Any] = days.setdefault(
             self._today().isoformat(), {"moved": None, "picks": []}
         )
+        if day.get("done"):  # the order in New is the owner's now
+            return []
         events: list[str] = []
         self._left = {"refresh": MAX_REFRESH, "failures": MAX_FAILURES}
         try:
             if day["moved"] is None:
                 events += self._look_again()
-                moved = self._write(int(block.setting("write_per_day", WRITE_PER_DAY)))
+                moved = self._write(block, state, day)
                 day["moved"] = moved
                 self._save(state)
                 events += [f"#{n} moved to Active" for n in moved]
             self._fill(block, state, day, events)
+            self._line_up(block, state, events)
         except Exception as exc:
             day["error"] = f"{type(exc).__name__}: {exc}"[:300]
             self._save(state)
@@ -161,11 +194,12 @@ class DailyPicks:
     # -- what lies in New -------------------------------------------------------------------------
 
     def waiting(self) -> tuple[list[Pick], list[BoardItem]]:
-        """The tickets in New: the picks, and what the owner started himself."""
+        """The tickets in New, in the order of the board: the picks, and what the owner started
+        himself."""
         index = self.applications.index()
         picks: list[Pick] = []
         own: list[BoardItem] = []
-        for number, item in sorted(self.applications.board().items()):
+        for number, item in self.applications.board().items():
             if item.status != NEW or item.state != "OPEN":
                 continue
             entry = index[str(number)]
@@ -214,13 +248,64 @@ class DailyPicks:
             said == "maybe" and int(verdict.get("fit") or 0) >= self._plan().maybe_fit
         )
 
-    def _write(self, count: int) -> list[int]:
+    def _write(self, block: BlockDef, state: dict[str, Any], day: dict[str, Any]) -> list[int]:
+        """Move the top tickets to Active, as many as the owner has room for."""
+        count = max(int(block.setting("write_per_day", WRITE_PER_DAY)), 0)
+        most = max(int(block.setting("review_places", REVIEW_PLACES)), 0)
+        board = self.applications.board()
+        lying = sum(i.state == "OPEN" and i.status in (ACTIVE, IN_REVIEW) for i in board.values())
+        queue, sorted_by_owner = self._queue(block, state)
+        due = queue[:count]
+        room = max(most - lying, 0)
+        for number in due[:room]:
+            self.applications.move(board[number], ACTIVE)
+        held = due[room:]
+        kept = _numbers(state, "kept")
+        state["kept"] = [n for n in held if sorted_by_owner or n in kept]
+        if held:
+            _note(day, f"{len(held)} not written: {lying} lie in {ACTIVE} or {IN_REVIEW}")
+        return due[:room]
+
+    def _queue(self, block: BlockDef, state: dict[str, Any]) -> tuple[list[int], bool]:
+        """The tickets in New that may be written, next first, and whether the order is the
+        owner's."""
         picks, own = self.waiting()
-        best = [p for p in best_first(picks) if not p.maybe][: max(count, 0)]
-        items = own + [p.item for p in best if p.item is not None]
-        for item in sorted(items, key=lambda i: i.number):
-            self.applications.move(item, ACTIVE)
-        return sorted(i.number for i in items)
+        maybes = {_number(p) for p in picks if p.maybe}
+        here = {_number(p) for p in picks} | {i.number for i in own}
+        now = [n for n in self.applications.board() if n in here]
+        before = [n for n in _numbers(state, "order") if n in here]
+        after = [n for n in now if n in before]
+        # a maybe is wanted when he pulled it past another ticket
+        wanted = set(_numbers(state, "kept")) | {
+            n for n in maybes & set(before)
+            if any(m in after[after.index(n):] for m in before[: before.index(n)])
+        }  # fmt: skip
+        line = now if after != before else self._order(block, state, picks, own)
+        return [n for n in line if n not in maybes or n in wanted], after != before
+
+    def _order(self, block: BlockDef, state: dict[str, Any], picks: list[Pick],
+               own: list[BoardItem]) -> list[int]:  # fmt: skip
+        """The order the board gets by itself."""
+        mine = [i.number for i in own]
+        kept = [n for n in _numbers(state, "kept") if n in {_number(p) for p in picks}]
+        lead = [str(r) for r in cast("list[Any]", block.setting("lead_regions", []))]
+        rest = line_up([p for p in picks if _number(p) not in kept], lead)
+        return mine + kept + [_number(p) for p in rest]
+
+    def _line_up(self, block: BlockDef, state: dict[str, Any], events: list[str]) -> None:
+        """Put New in the order in which it is written, and remember it."""
+        picks, own = self.waiting()
+        line = self._order(block, state, picks, own)
+        board = self.applications.board()
+        state["order"] = line
+        if [n for n in board if n in line] == line:
+            return
+        try:
+            self.applications.arrange([board[n] for n in line])
+        except GitHubError as exc:  # the next night then takes the order by itself
+            log.exception("New was not put in order")
+            state["order"] = []
+            events.append(f"New was not put in order: {exc}")
 
     # -- filling the board ------------------------------------------------------------------
 
@@ -229,39 +314,58 @@ class DailyPicks:
         places = max(int(block.setting("board_places", BOARD_PLACES)), 0)
         away = max(int(block.setting("away_days", AWAY_DAYS)), 0)
         left_out: set[str] = set()  # this night only
+        losers: list[Pick] = []
         for _ in range(MAX_CHECKS):
             there, own = self.waiting()
-            free = places - len(there) - len(own)
-            if free <= 0:
-                return
-            candidates = [p for p in self.candidates(state, away) if p.key not in left_out]
-            batch = choose(candidates, free, {p.region for p in there})
-            if not batch:
-                day["note"] = f"{free} places stay empty: no further good posting"
-                return
-            stale = self._stale(batch)
+            kept = [p for p in there if _number(p) in _numbers(state, "kept")]
+            rest = [p for p in there if p not in kept]
+            free = max(places - len(own) - len(kept), 0)
+            pool = [p for p in self.candidates(state, away) if p.key not in left_out]
+            batch = choose([*rest, *pool], free, {p.region for p in kept})
+            losers = [p for p in rest if p not in batch]
+            new = [p for p in batch if p not in rest]
+            stale = self._stale(new)
             if stale:  # the order may change with the new verdicts: choose again
                 for key in stale:
                     if not self._assess(key, events):
                         left_out.add(key)
                 continue
-            for pick, check in self._checked(block, batch):
-                if check is None:
-                    self._start(pick, state, day)
-                    events.append(f"picked {pick.title} at {pick.company} ({pick.scenario}, "
-                                  f"fit {pick.fit}{', maybe' if pick.maybe else ''})")  # fmt: skip
+            out = 0
+            for pick, check in self._checked(block, new) if new else []:
+                if check is None and self._start(pick, state, day, events):
                     continue
+                out += 1
                 left_out.add(pick.key)
+                if check is None:
+                    continue
                 if check.clash == "same_job" and check.against == "application":
                     state.setdefault("same", {})[pick.key] = check.reason
                 events.append(f"{pick.title} at {pick.company} left out: {check.reason}")
-        day["note"] = "stopped after many candidates were left out; the next night goes on"
+            if not out:
+                if len(batch) < free:
+                    _note(day, f"{free - len(batch)} places stay empty: no further good posting")
+                break
+        else:
+            _note(day, "stopped after many candidates were left out; the next night goes on")
+        for pick in losers:
+            if pick.item is not None:
+                self.applications.park(pick.item)
+                day.setdefault("parked", []).append(pick.item.number)
+                self._save(state)
+                events.append(f"#{pick.item.number} back to the pool: others are better")
 
-    def _start(self, pick: Pick, state: dict[str, Any], day: dict[str, Any]) -> None:
+    def _start(self, pick: Pick, state: dict[str, Any], day: dict[str, Any],
+               events: list[str]) -> bool:  # fmt: skip
+        """Put a pick into New. False when its ticket could not be brought back."""
         label = self._labels().get(pick.scenario, pick.scenario)
         why = f"{label}, fit {pick.fit}{', maybe' if pick.maybe else ''}"
         if pick.item is not None:
-            self.applications.bring_back(pick.item, why)
+            try:
+                self.applications.bring_back(pick.item, why)
+            except GitHubError as exc:  # e.g. the owner deleted the parked ticket
+                log.exception("ticket #%s could not be brought back", pick.item.number)
+                events.append(f"#{pick.item.number} could not be brought back: {exc}")
+                return False
             ticket = pick.item.number
         else:
             ticket = self.applications.start(posting_key=pick.key, picked=why,
@@ -274,6 +378,9 @@ class DailyPicks:
                              "fit": pick.fit, "maybe": pick.maybe,
                              "again": pick.item is not None})  # fmt: skip
         self._save(state)
+        events.append(f"picked {pick.title} at {pick.company} ({pick.scenario}, "
+                      f"fit {pick.fit}{', maybe' if pick.maybe else ''})")  # fmt: skip
+        return True
 
     # -- the candidates ---------------------------------------------------------------------------
 
@@ -282,6 +389,7 @@ class DailyPicks:
         what the owner set aside long enough ago."""
         regions, points = self._regions(), self.matcher.points()
         never = {*state.get("same", {}), *self._resting(away)}
+        parked = self.applications.parked()  # back in the pool, but with a ticket
         found: list[Pick] = []
         for r in self.store.appliable(self._plan().maybe_fit):
             key, scenario = f"{r['source']}:{r['id']}", scenario_of(r["places"])
@@ -290,7 +398,8 @@ class DailyPicks:
             fit = int(r["fit"] or 0)
             found.append(Pick(key, scenario, regions[scenario], fit, fit + points[scenario],
                               r["recommendation"] != "apply", str(r["title"] or ""),
-                              str(r["company"] or ""), str(r["first_seen"] or "")))  # fmt: skip
+                              str(r["company"] or ""), str(r["first_seen"] or ""),
+                              parked.get(key)))  # fmt: skip
         return found + self._rested(away)
 
     def _resting(self, away: int) -> set[str]:
@@ -402,7 +511,8 @@ class DailyPicks:
         running = [{"title": str(e.get("title") or ""), "company": str(e.get("company") or ""),
                     "created": str(e.get("created") or "")[:10], "posting": e.get("posting"),
                     "abandoned": int(n) in aside}
-                   for n, e in self.applications.index().items()]  # fmt: skip
+                   for n, e in self.applications.index().items()
+                   if not e.get("parked")]  # fmt: skip
         rows: list[dict[str, Any]] = [*running, *self._abandoned()]
         rows = [a for a in rows if str(a["created"]) >= since]
         return sorted(rows, key=lambda a: a["created"], reverse=True)

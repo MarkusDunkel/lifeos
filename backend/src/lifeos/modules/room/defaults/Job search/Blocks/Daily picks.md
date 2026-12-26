@@ -5,11 +5,15 @@ label: Daily picks
 kind: process
 process: jobs
 order: 7
-summary: Every night the best applications in New go to Active, then New is filled up again.
+summary: Every night the top applications in New go to Active, then New is filled up again.
 # applications written automatically per night
 write_per_day: 3
+# written only until this many lie in Active and In Review
+review_places: 3
 # postings waiting in New
 board_places: 6
+# regions whose best posting stands on top of New, when the owner does not sort
+lead_regions: []
 # how long a posting in Not now, or a deleted one, stays away
 away_days: 14
 # one application per company in this many days
@@ -26,12 +30,29 @@ One run a night, always in this order:
 
 1. **Look again.** When the job profiles or wishes changed, what lies in New is assessed again. A
    posting that is no longer good moves to **Not now**.
-2. **Write.** The best `write_per_day` postings in **New** move to **Active**. There the circle
-   writes them and moves them to In Review.
-3. **Fill.** New is filled up to `board_places` postings again.
+2. **Write.** The top `write_per_day` postings in **New** move to **Active**. There the circle
+   writes them and moves them to In Review. Only as many as there is room for: **Active** and **In
+   Review** together hold at most `review_places` applications, because the owner still has to
+   send them.
+3. **Fill.** What is left in New competes at once with all other postings for the `board_places`.
+   What wins stays, with its number and comments. What loses leaves the board and is back in the
+   pool, without a waiting time; when it wins again, the same ticket returns.
+4. **Line up.** New is put in the order in which it will be written.
 
-A fresh pick is never written in the night it was made, so the owner has a day to look at it. An
-application he starts himself comes on top.
+A fresh pick is never written in the night it was made, so the owner has a day to look at it.
+
+## The order in New
+
+What is on top is written next. By itself the order is:
+
+1. applications the owner started himself (they count towards `write_per_day`),
+2. the best "apply" of every region in `lead_regions`; a region without one hands its place to
+   the other leading regions,
+3. the others by score, every "maybe" last.
+
+The owner may drag the tickets: then his order counts for the next night. After it New is lined
+up afresh. What he had put among the top ones and there was no room for stays on top until it is
+written.
 
 ## Which postings
 
@@ -42,7 +63,7 @@ The **score** is the fit of the assessment plus the points of the living scenari
   best "apply". A region without a fitting posting hands its place on.
 - The other places go to the best "apply" of all regions.
 - Are there not enough of them, the best "maybe" fill up, marked "Maybe:" in the title. A maybe is
-  only written when the owner moves it to Active.
+  only written when the owner pulls it up in New or moves it to Active.
 - At the same score the newer posting comes first. How long a posting has waited counts nothing.
 
 The order is plain code. A model only checks what the rule cannot see: whether a candidate is the
@@ -51,7 +72,8 @@ an application of the last `company_days` days. Those are left out.
 
 ## What the owner does
 
-Nothing has to be done. What he does not want he sorts out:
+Nothing has to be done. He may drag what he wants most to the top of New. What he does not want
+he sorts out:
 
 - **Declined**: never again.
 - **Not now**: after `away_days` days the posting may compete again. Deleting the ticket counts

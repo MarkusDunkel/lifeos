@@ -359,11 +359,16 @@ The old `/control` shows these processes as moved.
 
 **Daily picks** (`career/dailypicks.py`, worker job `daily-picks` at `LIFEOS_DAILY_PICKS_AT`,
 block `daily-picks`): one run a night looks again at what lies in New when the profiles or wishes
-changed, moves the best `write_per_day` picks to Active, and only then fills New up to
-`board_places`, so the owner has a day to sort out a pick. `career/selection.py` chooses: the score is
+changed, moves the top `write_per_day` tickets to Active (only until `review_places` lie in Active and
+In Review), and only then fills New up to `board_places`, so the owner has a day to sort out a pick.
+What is left in New competes again with the whole pool; what loses is **parked**
+(`Applications.park`): ticket closed, board item archived, posting back in the pool, and the same
+ticket returns when it is picked again. Then New is lined up in writing order (`line_up`: his own
+applications, the best of each region in `lead_regions`, the rest by score). The order is
+remembered; when the owner dragged tickets, his order counts for the next night. `career/selection.py` chooses: the score is
 the fit plus the `points` of the scenario; every `region` without a posting in New gets a place for
-its best "apply", the rest goes to the best of all; a "maybe" only fills what is left and is never
-written by itself. A verdict made under other profiles or wishes (`Matcher.basis`) is assessed
+its best "apply", the rest goes to the best of all; a "maybe" only fills what is left and is only
+written when the owner pulls it up. A verdict made under other profiles or wishes (`Matcher.basis`) is assessed
 again first. A model only leaves out candidates that are the same job as, or at the same company
 as, an application of the owner. What the owner puts in **Declined** never comes back; what lies in
 **Not now** for `away_days`, or was deleted that long ago, competes again. He may also say so in a
