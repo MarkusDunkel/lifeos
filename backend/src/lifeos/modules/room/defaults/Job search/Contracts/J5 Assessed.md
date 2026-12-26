@@ -7,7 +7,7 @@ process: jobs
 subject: day
 sender: assessment
 receiver: suggestions
-summary: The selected postings were assessed without errors.
+summary: What passed the reading was assessed without errors.
 trigger: Checked after every round of the job matcher, once per day.
 fields:
   - {key: assessed, label: Assessed today, required: false}
@@ -29,7 +29,7 @@ criteria:
 
 ## Meaning
 
-The thorough assessment ran: the day's places are used, or there was nothing left to assess.
+The thorough assessment ran, or there was nothing left to assess.
 
 ## Subject
 

@@ -850,32 +850,25 @@ class JobStore:
         )
         return {k: int(row[k] or 0) for k in ("scored", "pending", "backlog")} if row else {}
 
-    def suggestable(self) -> list[Any]:
-        """Assessed postings the AI did not rule out, still online, without an application and
-        never suggested: the pool the suggestions are filled from."""
+    def suggestable(self, maybe_fit: int = 0) -> list[Any]:
+        """Good verdicts (see :meth:`appliable`) that were never suggested."""
+        return [r for r in self.appliable(maybe_fit) if r["suggested"] is None]
+
+    def appliable(self, maybe_fit: int | None = None) -> list[Any]:
+        """Postings with a verdict of "apply" that are still online and without an application:
+        the pool of the daily picks. With ``maybe_fit`` also every "maybe" of at least that
+        fit."""
+        good = "a.recommendation = 'apply'"
+        if maybe_fit is not None:
+            good = f"({good} OR (a.recommendation = 'maybe' AND a.fit >= {int(maybe_fit)}))"
         return (
             self._conn()
             .execute(
-                "SELECT p.source, p.id, p.places, a.fit, a.recommendation FROM job_assessments a "
+                "SELECT p.source, p.id, p.places, p.title, p.company, p.first_seen, a.fit, "  # noqa: S608
+                "a.recommendation, a.best_profile, s.id AS suggested FROM job_assessments a "
                 "JOIN job_postings p ON p.source = a.source AND p.id = a.id "
                 "LEFT JOIN job_suggestions s ON s.source = p.source AND s.id = p.id "
-                "WHERE a.recommendation IN ('apply', 'maybe') AND p.gone_at IS NULL "
-                "AND p.duplicate_of IS NULL AND p.application IS NULL AND p.reach = 1 "
-                "AND s.id IS NULL"
-            )
-            .fetchall()
-        )
-
-    def appliable(self) -> list[Any]:
-        """Postings with a verdict of "apply" that are still online and without an
-        application: the pool of the daily picks."""
-        return (
-            self._conn()
-            .execute(
-                "SELECT p.source, p.id, p.places, p.title, p.company, p.first_seen, a.fit "
-                "FROM job_assessments a "
-                "JOIN job_postings p ON p.source = a.source AND p.id = a.id "
-                "WHERE a.recommendation = 'apply' AND p.gone_at IS NULL "
+                f"WHERE {good} AND p.gone_at IS NULL "
                 "AND p.duplicate_of IS NULL AND p.application IS NULL AND p.reach = 1 "
                 "AND p.posting IS NOT NULL"
             )

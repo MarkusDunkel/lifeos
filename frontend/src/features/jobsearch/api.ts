@@ -73,13 +73,15 @@ export type Commute = {
   minutes: number | null;
 };
 
-/** A living scenario: where it holds, what to negotiate, and its share of the places. */
+/** A living scenario: where it holds, what to negotiate, and its points for the board. */
 export type ScenarioInfo = {
   key: string;
   label: string;
   kind: "drive" | "area" | "remote";
-  /** Percent of the places of every stage (prescreen, assessment, suggestions). */
-  share: number;
+  /** Added to the fit when postings are picked for the board. */
+  points: number;
+  /** Scenarios of one region share a place on the board. */
+  region: string;
   area: string;
   condition: string;
   homeofficeDays: number;
@@ -89,7 +91,7 @@ export type ScenarioInfo = {
 export type FitOptions = {
   profiles: { slug: string; title: string }[];
   homes: { label: string; lat: number; lon: number }[];
-  /** With the online postings each holds and how many of them pass the prefilter. */
+  /** With the online postings each holds and how many of them passed the reading. */
   scenarios: (ScenarioInfo & { reach: number; passed: number })[];
   sources: { name: string; label: string }[];
 };
@@ -151,9 +153,6 @@ export type MatcherStatus = {
   samplesByScenario?: Record<string, number>;
   screenedBySource?: Record<string, number>;
   screenedByScenario?: Record<string, number>;
-  dailyLimit?: number;
-  screenLimit?: number;
-  suggestionLimit?: number;
   sampleSlots?: number;
   manualLimit?: number;
   autoToday?: number;
@@ -214,11 +213,11 @@ export type Card = Omit<PostingRow, "assessment"> & {
   };
 };
 
-/** Per living scenario: its share and what it got of the places (today and the last 7 days). */
+/** Per living scenario: what each stage did today, and its suggestions of the last 7 days. */
 export type ScenarioPlaces = {
   key: string;
   label: string;
-  share: number;
+  points: number;
   screened: number;
   assessed: number;
   samples: number;
@@ -347,7 +346,6 @@ export type Dashboard = {
     bySource: Record<string, StageCounts>;
     total: StageCounts;
     open: number;
-    daysLeft: number | null;
     matcher: MatcherStatus;
     ops: {
       source: string;
@@ -411,8 +409,8 @@ export type MapPosting = {
   lat: number | null;
   lon: number | null;
   scenario: string | null;
-  /** The share of the scenario (percent). */
-  share: number;
+  /** The points of the scenario. */
+  points: number;
   minutes: number | null;
   fit: number;
   profile: string | null;

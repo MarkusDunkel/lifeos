@@ -1,7 +1,8 @@
-"""Rule prefilter: how well a posting fits each active profile, and where it is.
+"""Prefilter: where a posting is, and a rough count of the profiles' words in it.
 
-Cheap and deterministic, for every posting; the AI job matcher only looks at postings that
-pass. Per posting and active profile:
+**Only the place decides**: a posting in one of the living scenarios passes, and a model reads
+it (:mod:`lifeos.modules.career.matcher`). The fit below is a number for sorting the catalogue
+and for the statistics; it never keeps a posting from being read. Per posting and active profile:
 
 - **skills** – the profile's skills found in the posting (its skill list and title count
   fully, the description 0.7), weighted by share (core 3, secondary 2, edge 1) and capped at
@@ -14,10 +15,7 @@ Where: the living scenario the posting falls into (:mod:`lifeos.modules.career.s
 ``scenarios:`` in the personal data, ``Master/personal.yaml``) – within so many minutes by car of
 a home, in
 an area, or fully remote. A posting gets the first scenario of the file it lies in. A posting
-is reachable when a scenario holds; it passes the prefilter when it is reachable and its fit
-reaches the pass mark (``PASS_FIT``). How many postings of a scenario go on is decided later,
-by the scenario's share (:mod:`lifeos.modules.career.selection`); the fit is never weighed
-against the place. Home office is not looked
+passes the prefilter when a scenario holds. Home office is not looked
 at here (the owner negotiates it; the AI only reacts to a posting that rules it out), and
 salary is deliberately not part of it either.
 
@@ -69,8 +67,7 @@ from lifeos.modules.jobsearch.source import job_sources, steps_of
 SKILL_CAP = 12.0  # share points for a full skill match (four core skills)
 SKILL_PART, TITLE_PART = 0.6, 0.4
 DESCRIPTION_WEIGHT = 0.7
-PASS_FIT = 35
-VERSION = 5  # bump when the scoring changes
+VERSION = 6  # bump when the scoring changes
 SCORE_CHUNK = 200
 VOCABULARY_TTL = 600.0  # seconds the skill vocabulary is reused
 
@@ -164,7 +161,6 @@ class Scorer:
         overview: Overview,
         homes: list[Home],
         scenarios: list[Scenario] | None = None,
-        pass_fit: int = PASS_FIT,
         cache: dict[str, Any] | None = None,
         drive_times: bool = False,
     ) -> None:
@@ -175,7 +171,6 @@ class Scorer:
         self.homes = [h for h in homes if h.label in self.bounds]
         self.cache = cache or {}
         self.drive_times = drive_times
-        self.pass_fit = pass_fit
         aliases: dict[str, list[str]] = {}
         for lvl in overview.levels:
             aliases[skill_key(lvl.name)] = lvl.aliases
@@ -293,7 +288,7 @@ class Scorer:
             fit.fit, fit.profile, fit.profile_title = top.fit, top.slug, top.title
         if not self.scenarios:  # no scenarios set up: everything is reachable
             fit.reach = True
-        fit.passed = fit.fit >= self.pass_fit and fit.reach
+        fit.passed = fit.reach  # the words decide nothing: a model reads what is in reach
         return fit
 
 

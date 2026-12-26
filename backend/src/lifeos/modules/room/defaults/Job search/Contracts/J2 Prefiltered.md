@@ -7,7 +7,7 @@ process: jobs
 subject: day
 sender: prefilter
 receiver: prescreen
-summary: The postings are scored and have their living scenario.
+summary: The postings have their living scenario.
 trigger: Checked after every round of the collector and of the job matcher, once per day.
 fields:
   - {key: scored, label: Scored postings online, required: false}
@@ -29,9 +29,9 @@ criteria:
 
 ## Meaning
 
-Every fetched posting is scored against the job profiles and has its living scenario. A
+Every fetched posting has its living scenario, or is known to be out of reach. A
 posting that waits too long for the prefilter, or for the driving minutes that decide its
-scenario, can be suggested in the wrong scenario or not at all.
+scenario, can be read too late or count in the wrong scenario.
 
 ## Subject
 

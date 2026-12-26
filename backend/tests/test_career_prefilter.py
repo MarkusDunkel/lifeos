@@ -78,16 +78,17 @@ homes:
   - {label: Home B, lat: 47.9, lon: 15.0}
   - {label: broken}
 scenarios:
-  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, share: 50}
-  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, share: 10}
+  - {key: near-a, label: Near A, home: Home A, max_minutes: 20, points: 10, region: a}
+  - {key: wider-a, label: Wider A, home: Home A, max_minutes: 45, homeoffice_days: 2, region: a}
   - key: flat
     label: Flat
     states: [Wien]
     east_of: {Kärnten: 14.2}
     homeoffice_days: 2
-    share: 30
+    points: -10
+    region: city
     how: a flat near the job, home at the weekend
-  - {key: remote, label: Remote, remote: true, share: 10}
+  - {key: remote, label: Remote, remote: true, points: 10, region: city}
   - {key: ghost, label: Ghost, home: Nowhere, max_minutes: 10}
   - {key: near-a, label: Twice, remote: true}
   - {label: no key}
@@ -314,6 +315,7 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     app = FastAPI()
     app.include_router(build_router(store, "UTC", FitIndex(vault, store)))
     client = TestClient(app)
+    store.save_screen("devjobs:a1", 80, "fits", "v1")  # only this one passed the reading
     rows = client.get("/api/jobsearch/postings", params={"sort": "fit"}).json()["items"]
     assert [r["key"] for r in rows][0] == "devjobs:a1"
     assert rows[0]["fit"]["homes"][0]["label"] == "Home A"
@@ -332,7 +334,7 @@ def test_postings_sorted_and_filtered_by_fit(vault: Vault, store: JobStore) -> N
     assert [h["label"] for h in options["homes"]] == ["Home A", "Home B"]
     first = options["scenarios"][0]
     assert first["key"] == "near-a" and first["reach"] == 2 and first["passed"] == 1
-    assert first["area"] == "≤ 20 min by car from Home A" and first["share"] == 50
+    assert first["area"] == "≤ 20 min by car from Home A" and first["points"] == 10
     assert options["scenarios"][2]["condition"] == "≥ 2 home office days a week"
     detail = client.get("/api/jobsearch/postings/devjobs/a1").json()
     assert detail["fit"]["profile"] == "data"
@@ -350,11 +352,13 @@ def test_the_map_lists_the_passing_postings_with_place_and_stage(
     app = FastAPI()
     app.include_router(build_router(store, "UTC", FitIndex(vault, store)))
     client = TestClient(app)
+    for key in ("devjobs:a1", "devjobs:m1", "devjobs:m2"):
+        store.save_screen(key, 80, "fits", "v1")
     rows = {r["key"]: r for r in client.get("/api/jobsearch/map").json()["items"]}
-    assert set(rows) == {"devjobs:a1", "devjobs:m1", "devjobs:m2"}  # c3 is under the mark
+    assert set(rows) == {"devjobs:a1", "devjobs:m1", "devjobs:m2"}  # c3 was not read yet
     near = rows["devjobs:a1"]
     assert (near["lat"], near["lon"]) == (47.07, 15.44) and near["scenario"] == "near-a"
-    assert near["stage"] == "prefiltered" and near["share"] == 50 and near["minutes"] < 20
+    assert near["stage"] == "prefiltered" and near["points"] == 10 and near["minutes"] < 20
     assert (rows["devjobs:m1"]["lat"], rows["devjobs:m1"]["scenario"]) == (48.21, "flat")
     assert rows["devjobs:m2"]["lat"] is None and rows["devjobs:m2"]["scenario"] == "remote"
     # the owner's decision and a started application move a posting on

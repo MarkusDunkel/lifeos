@@ -30,10 +30,10 @@ export const STAGE: Record<string, string> = {
   collect: "never fetched",
   duplicate: "a duplicate",
   reach: "out of reach",
-  prefilter: "prefilter fit too low",
-  quota: "not among the best of its scenario",
-  suggestion: "better ones of its scenario took the places",
-  prescreen: "low in the prescreen",
+  prefilter: "not placed yet",
+  quota: "still waiting for the AI",
+  suggestion: "a maybe below the least fit",
+  prescreen: "sorted out by the reading",
   assessment: "the AI ruled it out",
   none: "it was suggested",
   unknown: "unknown",
@@ -263,7 +263,7 @@ function FitDetails({ fit }: { fit: Fit }) {
   return (
     <div className="space-y-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-900">
       <div className="font-medium text-slate-600 dark:text-slate-300">
-        Prefilter {fit.passed ? "passed" : "not passed"} · {fit.reach ? "reachable" : "not reachable"} · fit = 60 % skills + 40 % title
+        Keywords only, decides nothing · {fit.reach ? "reachable" : "not reachable"} · fit = 60 % skills + 40 % title
         {fit.scenario && ` · ${fit.scenario_label}`}
         {driveText(fit) && ` · by car: ${driveText(fit)}`}
       </div>

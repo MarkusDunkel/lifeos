@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -94,19 +93,10 @@ def build_router(
                 return True
         return False
 
-    def _pass_mark(source: str) -> int:
-        from lifeos.modules.career.prefilter import PASS_FIT
-
+    def _read_mark() -> int:
+        """The least score of the reading for an assessment."""
         plan = matcher.plan() if matcher is not None else None
-        return plan.pass_mark(source) if plan else PASS_FIT
-
-    def _pass_marks() -> Callable[[str], int]:
-        """The pass mark per source with the agent file read once – for loops over many
-        postings (``_pass_mark`` reads the file on every call)."""
-        from lifeos.modules.career.prefilter import PASS_FIT
-
-        plan = matcher.plan() if matcher is not None else None
-        return lambda source: plan.pass_mark(source) if plan else PASS_FIT
+        return plan.read_mark if plan is not None else 0
 
     def _fresh() -> None:
         """Score what is due (a moment at most; the worker does the bulk)."""
@@ -190,8 +180,8 @@ def build_router(
         """The catalogue: every posting of every source, newest first. ``q`` matches title,
         company, place and skills (all words must match). ``source`` keeps one source;
         ``profile`` the postings whose best profile it is; ``scenario`` those of that living
-        scenario; ``reach`` the reachable ones, ``passed`` those that pass the
-        prefilter. ``sort=fit``: best prefilter fit first; ``sort=match``: the AI
+        scenario; ``reach`` the reachable ones, ``passed`` those that passed the
+        reading. ``sort=fit``: best keyword fit first; ``sort=match``: the AI
         recommendation first (apply, maybe, not assessed, no), then the fit – both within
         each source. ``verdict`` keeps one recommendation (``none`` = not assessed);
         ``recommended`` = apply, ``assessed`` = any."""
@@ -217,6 +207,9 @@ def build_router(
             args.append(profile)
         if reach or passed:
             where.append("p.reach = 1")
+        if passed:
+            where.append("p.screen >= ?")
+            args.append(_read_mark())
         if scenario:
             where.append("p.reach = 1 AND p.places LIKE ?")
             args.append(f"%{json.dumps(scenario, ensure_ascii=False)}%")
@@ -246,9 +239,6 @@ def build_router(
             )
             .fetchall()
         )
-        if passed:
-            marks = {s: _pass_mark(s) for s in {r["source"] for r in rows}}
-            rows = [r for r in rows if (r["fit"] or 0) >= marks[r["source"]]]
 
         def key_of(row: Any) -> str:
             return f"{row['source']}:{row['id']}"
@@ -358,11 +348,20 @@ def build_router(
         order: dict[str, int] = {str(sc.key): n for n, sc in enumerate(scenarios)}
         labels: dict[str, str] = {str(sc.key): str(sc.label) for sc in scenarios}
         open_cards: list[dict[str, Any]] = []
+        plan = matcher.plan()
+        maybe_fit = plan.maybe_fit if plan is not None else 0
         for s in store.suggestions():
             if s["gone_at"] or s["duplicate_of"] or s["application"]:
                 continue
             key = f"{s['source']}:{s['id']}"
-            card = _card(key, matcher.load([key]).get(key), None, current)
+            record: dict[str, Any] = matcher.load([key]).get(key) or {}
+            verdict: dict[str, Any] = record.get("assessment") or {}
+            if verdict.get("recommendation") == "no" or (
+                verdict.get("recommendation") == "maybe"
+                and int(verdict.get("fit") or 0) < maybe_fit
+            ):
+                continue  # assessed again since, and no longer good
+            card = _card(key, record, None, current)
             if card is None:
                 continue
             card["suggestion"] = {"day": s["day"], "scenario": s["scenario"],
@@ -442,28 +441,25 @@ def build_router(
         """The reachable online postings for the map, one slim row each: where the posting
         is (the location its living scenario holds for; none for remote ones), its scenario
         and how far it is in the process (``stage``). Without ``below`` only postings that
-        pass the prefilter – and those further on, whatever their fit."""
+        passed the reading – and those further on."""
         _fresh()
         rows = store.db.connect().execute(
             "SELECT p.source, p.id, p.title, p.company, p.first_seen, p.fit, p.fit_profile, "
-            "p.fit_detail, p.application, a.recommendation AS verdict "
+            "p.fit_detail, p.application, p.screen, a.recommendation AS verdict "
             "FROM job_postings p LEFT JOIN job_assessments a "
             "ON a.source = p.source AND a.id = p.id "
             "WHERE p.posting IS NOT NULL AND p.gone_at IS NULL AND p.duplicate_of IS NULL "
             "AND p.reach = 1 AND p.fit_detail IS NOT NULL"
         ).fetchall()  # fmt: skip
         decided = decisions.latest()
-        mark_of = _pass_marks()
-        from lifeos.modules.career.scenarios import shares as scenario_shares
-
-        shares = scenario_shares(fit.scenarios()) if fit is not None else {}
+        points = {s.key: s.points for s in fit.scenarios()} if fit is not None else {}
+        read_mark = _read_mark()
         items = []
         for r in rows:
             key = f"{r['source']}:{r['id']}"
             stage = stage_of(r["application"], (decided.get(key) or {}).get("decision"),
                              r["verdict"])  # fmt: skip
-            mark = mark_of(r["source"])
-            passed = (r["fit"] or 0) >= mark
+            passed = r["screen"] is not None and r["screen"] >= read_mark
             if not (below or passed or stage != "prefiltered"):
                 continue
             detail = json.loads(r["fit_detail"])
@@ -473,7 +469,7 @@ def build_router(
                 "source": r["source"], "firstSeen": r["first_seen"],
                 "lat": at[0], "lon": at[1],
                 "scenario": detail.get("scenario"),
-                "share": shares.get(detail.get("scenario") or "", 0.0),
+                "points": points.get(detail.get("scenario") or "", 0.0),
                 "minutes": detail.get("minutes"), "fit": r["fit"] or 0,
                 "profile": r["fit_profile"], "stage": stage, "passed": passed,
             })  # fmt: skip
@@ -487,15 +483,14 @@ def build_router(
         if fit is None:
             return {"profiles": [], "homes": [], "scenarios": [], "sources": names}
         counts: dict[str, dict[str, int]] = {}
-        mark_of = _pass_marks()
+        read_mark = _read_mark()
         for r in store.rows(
-            "source, places, fit", "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1"
+            "places, screen", "gone_at IS NULL AND duplicate_of IS NULL AND reach = 1"
         ):
-            mark = mark_of(r["source"])
             for key in json.loads(r["places"] or "[]"):
                 c = counts.setdefault(key, {"reach": 0, "passed": 0})
                 c["reach"] += 1
-                c["passed"] += (r["fit"] or 0) >= mark
+                c["passed"] += r["screen"] is not None and r["screen"] >= read_mark
         return {
             "profiles": fit.profiles(),
             "homes": [asdict(h) for h in fit.homes()],

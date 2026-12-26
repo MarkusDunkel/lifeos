@@ -5,7 +5,7 @@ import { Button, Card, KEEP_DRAWER, SectionTitle, Segmented, Stat } from "../../
 import { type Dashboard, dashboardQuery, type LearnCounts, type Quality, type Stage, type Verdicts } from "./api";
 import { ago } from "./format";
 import { PostingDrawer, STAGE } from "./posting";
-import { ScenarioTable } from "./Scenarios";
+import { pointsText, ScenarioTable } from "./Scenarios";
 
 // Colors by job (dataviz reference palette). Job boards are categories: each keeps its slot
 // of the categorical order wherever it appears. The AI verdicts are states (always shown
@@ -35,10 +35,10 @@ const RAMP = ["", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f9
 
 const STAGES: Record<Stage, [string, string]> = {
   active: ["Online", "online now, without duplicates"],
-  reach: ["Reachable", "near a home, remote, or in a region with home office mentioned"],
-  passed: ["Pass the prefilter", "reachable and a fit at the pass mark of its scenario"],
-  screened: ["Prescreened", "read by the cheap model under the current profiles and wishes"],
-  assessed: ["Assessed by the AI", "the best of each scenario, by the scenarios' shares"],
+  reach: ["Reachable", "one of your living scenarios holds"],
+  passed: ["Passed the reading", "the AI read the whole text and saw a chance"],
+  screened: ["Read", "whole text read by the cheap model under the current profiles and wishes"],
+  assessed: ["Assessed by the AI", "everything that passed the reading, and a few samples"],
   apply: ["Recommended", "the AI says: apply"],
   yes: ["Your yes", "the yes of the former review (history)"],
   applied: ["In application", "ticket on the applications board"],
@@ -183,8 +183,8 @@ function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
           <thead>
             <tr className="text-left text-slate-500">
               <th className="py-1 pr-3 font-normal">Scenario</th>
-              <th className="px-2 font-normal">Share</th>
-              <th className="px-2 font-normal">Prescreened today</th>
+              <th className="px-2 font-normal">Points</th>
+              <th className="px-2 font-normal">Read today</th>
               <th className="px-2 font-normal">Assessed today</th>
               <th className="px-2 font-normal">of which samples</th>
               <th className="px-2 font-normal">Suggested today</th>
@@ -195,7 +195,7 @@ function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
             {f.scenarios.map((p) => (
               <tr key={p.key} className="border-t border-slate-100 dark:border-slate-800">
                 <td className="py-1 pr-3 font-medium whitespace-nowrap">{p.label}</td>
-                <td className="px-2 tabular-nums">{p.share} %</td>
+                <td className="px-2 tabular-nums">{pointsText(p.points)}</td>
                 <td className="px-2 tabular-nums">{p.screened}</td>
                 <td className="px-2 tabular-nums">{p.assessed}</td>
                 <td className="px-2 tabular-nums">{p.samples || "–"}</td>
@@ -210,9 +210,8 @@ function Funnel({ d, sources }: { d: Dashboard; sources: Src[] }) {
         </table>
       </div>
       <p className={muted}>
-        {f.open > 0 ? `${f.open} prefiltered postings are not assessed yet.` : "Every posting that passes the prefilter is assessed."} The
-        boards are not rationed, only watched; the places of every stage are split by the shares of the scenarios (share: in personal.yaml),
-        and what a scenario cannot use goes to the others.
+        {f.open > 0 ? `${f.open} postings still wait to be read or assessed.` : "Every reachable posting is read, and every one that passed is assessed."} Nothing
+        is rationed; the points of a scenario (points: in personal.yaml) count when the board is filled.
       </p>
     </Section>
   );
@@ -409,13 +408,13 @@ function Scenarios({ d }: { d: Dashboard }) {
   return (
     <Section
       title="Living scenarios"
-      hint="Every online posting by the scenario it falls into, down the funnel: in the scenario, through the prefilter, assessed by the AI, recommended, and your yes. It shows where the jobs are and which way of living your yes follows."
+      hint="Every online posting by the scenario it falls into, down the funnel: in the scenario, through the reading, assessed by the AI, recommended, and your yes. It shows where the jobs are and which way of living your yes follows."
     >
       <ScenarioTable
         rows={rows}
         extra={[
           { label: "Postings", title: "Online postings in this scenario", value: (s) => s.reach },
-          { label: "Pass", title: "Pass the prefilter", value: (s) => s.passed },
+          { label: "Pass", title: "Passed the reading of the AI", value: (s) => s.passed },
           { label: "Assessed", title: "Assessed by the AI", value: (s) => s.assessed },
           { label: "Apply", title: "The AI recommends an application", value: (s) => s.apply },
           { label: "Yes", title: "Your yes", value: (s) => s.yes },
@@ -559,7 +558,7 @@ function QualityView({ d, sources }: { d: Dashboard; sources: Src[] }) {
   return (
     <Section
       title="AI assessment"
-      hint="How the AI judges the prefiltered postings of one job board, and how well the rule prefilter predicts it. Click a point to open the posting."
+      hint="How the AI judges the postings of one job board, and how far the keyword fit agrees. The keyword fit decides nothing. Click a point to open the posting."
       actions={
         withData.length > 1 && (
           <Segmented size="sm" label="Job board" value={source.name} onChange={setPicked} options={withData.map((s) => ({ id: s.name, label: s.label }))} />
@@ -587,7 +586,7 @@ function QualityView({ d, sources }: { d: Dashboard; sources: Src[] }) {
             {offset >= 15
               ? `On ${source.label} the prefilter rates postings about ${Math.round(offset)} points higher than the AI: it overestimates. Points below the dashed line are postings the AI likes less than the rules.`
               : offset <= -15
-                ? `On ${source.label} the AI rates postings about ${Math.round(-offset)} points higher than the prefilter: the prefilter may be too strict.`
+                ? `On ${source.label} the AI rates postings about ${Math.round(-offset)} points higher than the prefilter.`
                 : `On ${source.label} prefilter and AI agree on average.`}
           </p>
           <div className="space-y-2">

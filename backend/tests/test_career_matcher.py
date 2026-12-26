@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from test_career_prefilter import DATA, OVERVIEW, PERSONAL, QA, VIENNA, posting
 
 from lifeos.agents.llm import LlmSettings, Usage
+from lifeos.agents.team import AgentBlocked
 from lifeos.core.vault import Vault
 from lifeos.modules.applications.profile import MASTER_FILE, PERSONAL_FILE
 from lifeos.modules.career.matcher import (
@@ -18,7 +20,10 @@ from lifeos.modules.career.matcher import (
     Assessment,
     Matcher,
     ProfileRating,
+    Screening,
+    ScreenItem,
     home_office_question,
+    side_by_side,
     where_text,
 )
 from lifeos.modules.career.prefilter import FitIndex
@@ -30,10 +35,9 @@ AGENT_FILE = f"""---
 name: {AGENT}
 title: Job-Matcher
 runner: job
-daily_limit: 2
 manual_limit: 5
 max_searches: 2
-propose_after: 2
+parallel: 1
 ---
 
 ## Rules
@@ -49,6 +53,11 @@ def verdict(rec: str = "apply", fit: int = 80, missing: list[str] | None = None)
         strengths=["SQL"], gaps=["Spark"], red_flags=[], questions=["Team size?"],
         company="ACME builds things.", missing_skills=missing or [],
     )  # fmt: skip
+
+
+def reading(*scores: int) -> Screening:
+    """The reading of a batch: a score per posting, in the order of the list."""
+    return Screening(items=[ScreenItem(n=n, score=s, note="x") for n, s in enumerate(scores, 1)])
 
 
 class FakeLlm:
@@ -103,47 +112,108 @@ def matcher(vault: Vault, store: JobStore) -> Matcher:
     return Matcher(vault, store, FitIndex(vault, store), "Europe/Vienna", clock=clock)
 
 
-def test_candidates_pass_the_prefilter_best_first(vault: Vault, store: JobStore) -> None:
+def test_every_posting_in_reach_is_read_and_ranked_by_its_score(
+    vault: Vault, store: JobStore
+) -> None:
     m = matcher(vault, store)
-    todo = m.candidates()
-    assert todo[0] == "devjobs:a1" and "devjobs:b2" not in todo
+    m.fit.refresh(5)
+    plan = m.plan()
+    assert plan is not None
+    unread = m.groups(plan)["near-a"].unread
+    assert [c.key for c in unread] == ["devjobs:a1", "devjobs:a2", "devjobs:a3"]
+    for key, score in (("devjobs:a1", 40), ("devjobs:a2", 80), ("devjobs:a3", 29)):
+        store.save_screen(key, score, "note", m.basis())
+    assert m.ranked("near-a", plan) == ["devjobs:a2", "devjobs:a1"]
+    assert [c.key for c in m.groups(plan)["near-a"].rejected] == ["devjobs:a3"]
 
 
-def test_run_respects_queue_and_daily_limit(vault: Vault, store: JobStore) -> None:
+def test_a_round_reads_then_assesses_all_that_passed(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
-    m.enqueue("devjobs:b2")  # asked for by hand although it does not pass
-    llm = FakeLlm([verdict("no", 20), verdict(), verdict("maybe", 60)])
-    events = m.run(lambda agent: llm, LlmSettings(), per_tick=5)
-    # the manual request first, then two automatic ones (daily_limit 2), then it stops
-    assert events[:3] == ["assessed devjobs:b2 (manual)", "assessed devjobs:a1 (auto)",
-                          "assessed devjobs:a2 (auto)"]  # fmt: skip
-    # what the AI did not rule out becomes a suggestion (b2 was a "no")
-    assert events[3:] == ["suggested devjobs:a1 (near-a)", "suggested devjobs:a2 (near-a)"]
+    m.enqueue("devjobs:b2")  # asked for by hand although it is out of reach
+    llm = FakeLlm([reading(90, 70, 10), verdict("no", 20), verdict(), verdict("maybe", 60)])
+    events = m.run(lambda agent: llm, LlmSettings())
+    assert events == [
+        "read 3 of 3", "assessed devjobs:b2 (manual)", "assessed devjobs:a1 (auto)",
+        "assessed devjobs:a2 (auto)", "suggested devjobs:a1 (near-a)",
+        "suggested devjobs:a2 (near-a)",
+    ]  # fmt: skip
     assert m.queue() == []
     assert m.status()["autoToday"] == 2 and m.status()["manualToday"] == 1
-    assert m.run(lambda agent: FakeLlm([]), LlmSettings()) == []  # limit reached today
+    # nothing is left to do, and nothing is read or assessed twice
+    assert m.run(lambda agent: FakeLlm([]), LlmSettings()) == []
     record = m.load(["devjobs:a1"])["devjobs:a1"]
     assert record["assessment"]["recommendation"] == "apply" and record["research"]
-    assert "QA Engineer" in llm.prompts[0]  # research sees the (queued) posting
-    assert 'Location: living scenario "Near A"' in llm.prompts[3]  # the scenario is named
-    assert "Test Automation Engineer" in llm.systems[0]  # active profiles go to the model
+    assert "QA Engineer" in llm.prompts[1]  # research sees the (queued) posting
+    assert 'Location: living scenario "Near A"' in llm.prompts[4]  # the scenario is named
+    assert "Test Automation Engineer" in llm.systems[1]  # active profiles go to the model
 
 
 def test_a_failed_assessment_is_recorded_and_not_retried(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
-    events = m.run(lambda agent: FakeLlm([RuntimeError("boom"), verdict()]), LlmSettings())
-    assert events[0] == "devjobs:a1 failed: boom" and events[1] == "assessed devjobs:a2 (auto)"
+    llm = FakeLlm([reading(90, 70, 10), RuntimeError("boom"), verdict()])
+    events = m.run(lambda agent: llm, LlmSettings())
+    assert events[1:3] == ["devjobs:a1 failed: boom", "assessed devjobs:a2 (auto)"]
     assert m.load(["devjobs:a1"])["devjobs:a1"]["error"] == "boom"
-    assert "devjobs:a1" not in m.candidates()
+    assert m.run(lambda agent: FakeLlm([]), LlmSettings()) == []
+
+
+def test_a_usage_limit_stops_the_round_and_loses_nothing(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    stopped = m.run(lambda agent: FakeLlm([AgentBlocked("limit")]), LlmSettings())
+    assert stopped[0] == "reading failed: limit"
+    llm = FakeLlm([reading(90, 70, 10), AgentBlocked("limit")])
+    events = m.run(lambda agent: llm, LlmSettings())
+    assert events == ["read 3 of 3", "devjobs:a1 failed: limit"]
+    assert m.load(["devjobs:a1"]) == {} and m.status()["failedToday"] == 0
+    events = m.run(lambda agent: FakeLlm([verdict(), verdict()]), LlmSettings())
+    assert events[:2] == ["assessed devjobs:a1 (auto)", "assessed devjobs:a2 (auto)"]
+
+
+def test_a_posting_the_model_left_out_is_read_again(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    events = m.run(lambda agent: FakeLlm([reading(10, 10)]), LlmSettings())
+    assert events == ["read 2 of 3"]
+    assert m.run(lambda agent: FakeLlm([reading(10)]), LlmSettings()) == ["read 1 of 1"]
+
+
+def test_a_round_stops_at_its_time_budget(vault: Vault, store: JobStore) -> None:
+    m = matcher(vault, store)
+    llm = FakeLlm([reading(90, 70, 50), verdict()])
+    events = m.run(lambda agent: llm, LlmSettings(), minutes=0)
+    assert [e for e in events if e.startswith("assessed")] == ["assessed devjobs:a1 (auto)"]
+
+
+def test_calls_run_side_by_side_and_keep_their_order() -> None:
+    both = threading.Barrier(2, timeout=5)
+
+    def work(n: int) -> int:
+        both.wait()  # only passes when two calls run at the same time
+        if n == 1:
+            raise ValueError("one of them")
+        return n
+
+    out = side_by_side([lambda n=n: work(n) for n in range(4)], 2)
+    assert [r for r, _ in out] == [0, None, 2, 3]
+    assert isinstance(out[1][1], ValueError) and out[0][1] is None
 
 
 def test_assessments_get_stale_when_profiles_change(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
-    m.run(lambda agent: FakeLlm([verdict()]), LlmSettings(), per_tick=1)
+    llm = FakeLlm([reading(90, 0, 0), verdict()])
+    m.run(lambda agent: llm, LlmSettings())
     assert m.summaries(["devjobs:a1"])["devjobs:a1"]["stale"] is False
+    basis = m.basis()
+    overview = vault.resolve(OVERVIEW_FILE)
+    overview.write_text(OVERVIEW + "| Kafka | 1 |  |\n", encoding="utf-8")
+    assert m.basis() == basis  # a note on a skill has nothing read or assessed again
     profile = vault.resolve(f"{PROFILES_DIR}/data/Profile.md")
     profile.write_text(DATA + "\n| dbt | Neben | x |\n", encoding="utf-8")
     assert m.summaries(["devjobs:a1"])["devjobs:a1"]["stale"] is True
+    assert m.basis() != basis
+    # everything is read again, and the good verdict is made again
+    llm = FakeLlm([reading(0, 0), verdict("no", 10)])
+    events = m.run(lambda agent: llm, LlmSettings())
+    assert events == ["read 2 of 2", "assessed devjobs:a1 (refresh)"]
 
 
 def test_where_text_names_the_scenario(vault: Vault, store: JobStore) -> None:
@@ -177,7 +247,8 @@ def test_the_home_office_a_scenario_needs_becomes_a_question(vault: Vault) -> No
 
 def test_api_sorts_by_recommendation_and_queues(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
-    m.run(lambda agent: FakeLlm([verdict("no", 10), verdict("maybe", 70)]), LlmSettings())
+    llm = FakeLlm([reading(90, 80, 10), verdict("no", 10), verdict("maybe", 70)])
+    m.run(lambda agent: llm, LlmSettings())
     app = FastAPI()
     app.include_router(build_router(store, "UTC", m.fit, m))
     client = TestClient(app)
@@ -197,7 +268,7 @@ def test_api_sorts_by_recommendation_and_queues(vault: Vault, store: JobStore) -
     assert client.get("/api/jobsearch/postings/devjobs/a3").json()["queued"] is True
     assert client.post("/api/jobsearch/postings/devjobs/zz/assess").status_code == 404
     status = client.get("/api/jobsearch/matcher").json()
-    assert status["dailyLimit"] == 2 and status["queued"] == 1
+    assert "dailyLimit" not in status and status["queued"] == 1
 
 
 def test_lists_over_many_postings_read_the_agent_file_once(vault: Vault, store: JobStore) -> None:

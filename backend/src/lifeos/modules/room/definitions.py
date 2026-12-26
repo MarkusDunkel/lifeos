@@ -518,10 +518,11 @@ class Definitions:
         settings = {k: v for k, v in b.raw.items()
                     if k in ("model", "models", "effort", "max_searches", "revisions",
                              "budget_eur", "agent", "timeout_minutes", "max_turns",
-                             "assessments_per_day", "screen_per_day", "suggestions_per_day",
-                             "sample_slots", "pass_fit", "manual_limit", "window_days",
+                             "read_mark", "maybe_fit", "round_minutes", "parallel",
+                             "sample_slots", "manual_limit", "window_days",
                              "max_words", "rederive_every", "every_days", "min_new_votes",
-                             "min_votes", "weak_share", "per_day", "company_days")
+                             "min_votes", "weak_share", "write_per_day", "board_places",
+                             "away_days", "company_days")
                     and v not in (None, "")}  # fmt: skip
         return {
             "id": b.id, "label": b.label, "kind": b.kind, "process": b.process,

@@ -24,8 +24,7 @@ from typing import Any, cast
 
 from lifeos.modules.career.dailypicks import read_state
 from lifeos.modules.career.matcher import Group, Matcher, Plan, scenario_of
-from lifeos.modules.career.selection import slots
-from lifeos.modules.jobsearch.store import COUNTED, JobStore
+from lifeos.modules.jobsearch.store import JobStore
 from lifeos.modules.room.checks import Criterion, criteria_of
 from lifeos.modules.room.contracts import State
 from lifeos.modules.room.definitions import ContractDef
@@ -49,7 +48,6 @@ class Day:
     today: date
     plan: Plan
     status: dict[str, Any]
-    shares: dict[str, float]
     labels: dict[str, str]
     groups: dict[str, Group] = field(default_factory=dict[str, Group])
 
@@ -90,7 +88,7 @@ class JobsRoom:
         plan = self.matcher.plan() or Plan()
         scenarios = self.matcher.fit.scenarios()
         return Day(now=now, today=now.astimezone(self.matcher.tz).date(), plan=plan,
-                   status=self.matcher.status(), shares=self.matcher.shares(),
+                   status=self.matcher.status(),
                    labels={s.key: s.label for s in scenarios})  # fmt: skip
 
     def check(self, only: tuple[str, ...] = ()) -> list[State]:
@@ -126,7 +124,7 @@ class JobsRoom:
         return day.groups
 
     def _by_label(self, day: Day, counts: dict[str, int]) -> dict[str, int]:
-        return {day.label(k): counts.get(k, 0) for k in day.shares}
+        return {day.label(k): counts.get(k, 0) for k in day.labels}
 
     # -- J1 -------------------------------------------------------------------------------------
 
@@ -166,25 +164,20 @@ class JobsRoom:
     def _screened(self, kind: ContractDef, day: Day) -> Found | None:
         if not day.status.get("ranToday"):
             return None
-        if day.plan.screen <= 0:
-            return {}, {}, "the prescreen is switched off: the prefilter's fit decides"
-        screened = _counts(day.status, "screenedByScenario")
-        groups = self._groups(day)
-        waiting = {k: len(g.unscreened) for k, g in groups.items()}
-        crit = _criterion(kind, "screened_scenarios")
+        read = _counts(day.status, "screenedByScenario")
+        crit = _criterion(kind, "reading_backlog")
+        hours = int(crit.params.get("hours", 24)) if crit else 24
+        before = _iso(day.now - timedelta(hours=hours))
+        unread = {k: len(g.unread) for k, g in self._groups(day).items()}
+        # a change of the profiles or wishes has everything read again: only what was never
+        # read at all is late
+        late = sum(1 for g in self._groups(day).values() for c in g.unread
+                   if c.screen is None and c.first_seen < before)  # fmt: skip
         facts: dict[str, str] = {}
-        # the prescreen works through the scenarios over several rounds: a scenario left out
-        # is a fault once the day's places are used, or when the day is well under way
-        hour = int(crit.params.get("hour", 12)) if crit else 12
-        used_up = sum(screened.values()) >= day.plan.screen
-        late = day.now.astimezone(self.matcher.tz).hour >= hour
-        missed = [day.label(k) for k, share in day.shares.items()
-                  if share > 0 and waiting.get(k, 0) and not screened.get(k)]  # fmt: skip
-        if crit is not None and missed and (used_up or late):
-            facts[crit.id] = "nothing screened today though postings wait: " + ", ".join(missed)
-        note = f"screened {sum(screened.values())} of {day.plan.screen}"
-        fields = {"screened": self._by_label(day, screened),
-                  "waiting": self._by_label(day, waiting)}  # fmt: skip
+        if crit is not None and late > int(crit.params.get("max", 100)):
+            facts[crit.id] = f"{late} postings listed more than {hours} h ago were never read"
+        note = f"read {sum(read.values())} today · {sum(unread.values())} wait"
+        fields = {"screened": self._by_label(day, read), "waiting": self._by_label(day, unread)}
         return fields, facts, note
 
     # -- J4 -------------------------------------------------------------------------------------
@@ -192,26 +185,12 @@ class JobsRoom:
     def _selected(self, kind: ContractDef, day: Day) -> Found | None:
         if not day.status.get("ranToday"):
             return None
-        used = _counts(day.status, "autoByScenario")
-        samples = _counts(day.status, "samplesByScenario")
         groups = self._groups(day)
-        regular = day.plan.assessments - day.plan.sample_slots()
-        done = {k: used.get(k, 0) - samples.get(k, 0) for k in day.shares}
-        available = {k: done[k] + len(groups[k].ranked if k in groups else []) for k in done}
-        places = slots(regular, day.shares, available)
-        crit = _criterion(kind, "places_used")
-        facts: dict[str, str] = {}
-        if crit is not None and sum(done.values()) >= regular:
-            left_out = [day.label(k) for k, share in day.shares.items()
-                        if share > 0 and places.get(k, 0) > 0 and done.get(k, 0) == 0]  # fmt: skip
-            if left_out:
-                facts[crit.id] = "no assessment today though candidates wait: " + ", ".join(
-                    left_out
-                )
-        note = " · ".join(f"{day.label(k)} {done.get(k, 0)}/{places.get(k, 0)}"
-                          for k in day.shares if places.get(k, 0) or done.get(k, 0))  # fmt: skip
-        fields = {"assessed": self._by_label(day, done), "places": self._by_label(day, places)}
-        return fields, facts, note or "no places today"
+        passed = {k: len(g.ranked) for k, g in groups.items()}
+        out = {k: len(g.rejected) for k, g in groups.items()}
+        note = f"{sum(passed.values())} wait for the assessment · {sum(out.values())} sorted out"
+        fields = {"passed": self._by_label(day, passed), "sorted_out": self._by_label(day, out)}
+        return fields, {}, note
 
     # -- J5 -------------------------------------------------------------------------------------
 
@@ -230,7 +209,7 @@ class JobsRoom:
         local = day.now.astimezone(self.matcher.tz)
         if started is not None and local.hour >= hour and assessed == 0 and waiting:
             facts[started.id] = f"nothing assessed by {hour}:00 though {waiting} candidates wait"
-        note = f"assessed {assessed} of {day.plan.assessments}" + (
+        note = f"assessed {assessed} today · {waiting} wait" + (
             f" · {failed} failed" if failed else ""
         )  # fmt: skip
         return {"assessed": assessed, "failed": failed, "waiting": waiting}, facts, note
@@ -243,50 +222,18 @@ class JobsRoom:
         today = day.today.isoformat()
         since = (day.today - timedelta(days=WEEK - 1)).isoformat()
         week = [s for s in self.store.suggestions(since) if s["kind"] != "migrated"]
-        on_day = sum(1 for s in week if s["day"] == today and s["kind"] in COUNTED)
-        pool = [r for r in self.store.suggestable() if scenario_of(r["places"]) in day.shares]
-        waiting = Counter(scenario_of(r["places"]) for r in pool)
-        waiting_by_source = Counter(str(r["source"]) for r in pool)
+        on_day = sum(1 for s in week if s["day"] == today)
+        pool = [r for r in self.store.suggestable(day.plan.maybe_fit)
+                if scenario_of(r["places"]) in day.labels]  # fmt: skip
         got = Counter(str(s["scenario"]) for s in week)
         by_source = Counter(str(s["source"]) for s in week)
-        whole = sum(day.shares.values()) or 1.0
-        total = len(week)
         facts: dict[str, str] = {}
-
         filled = _criterion(kind, "suggestions_filled")
-        if filled is not None and on_day < day.plan.suggestions and pool:
-            facts[filled.id] = (f"{on_day} of {day.plan.suggestions} places filled today though "
-                                f"{len(pool)} assessed postings wait")  # fmt: skip
-
-        shares: dict[str, str] = {}
-        crit = _criterion(kind, "scenario_share")
-        tolerance = int(crit.params.get("tolerance", 10)) if crit else 10
-        short: list[str] = []
-        for key, share in day.shares.items():
-            target = round(100 * share / whole)
-            real = round(100 * got.get(key, 0) / total) if total else 0
-            shares[day.label(key)] = f"{real} % ({target} %)"
-            if total and real < target - tolerance and waiting.get(key):
-                short.append(f"{day.label(key)} {real} % of {target} % though "
-                             f"{waiting[key]} wait")  # fmt: skip
-        if crit is not None and short and total >= int(crit.params.get("min", 14)):
-            facts[crit.id] = "short of its share over seven days: " + "; ".join(short)
-
-        watch = _criterion(kind, "source_share")
-        sources: dict[str, str] = {}
-        low: list[str] = []
-        least = int(watch.params.get("min", 25)) if watch else 25
-        for source in sorted(set(by_source) | set(waiting_by_source)):
-            real = round(100 * by_source.get(source, 0) / total) if total else 0
-            sources[source] = f"{real} %"
-            if real < least and waiting_by_source.get(source):
-                low.append(f"{source} {real} %")
-        if watch is not None and low and total >= int(watch.params.get("suggestions", 14)):
-            facts[watch.id] = f"below {least} % of the suggestions of seven days: " + ", ".join(low)
-
-        note = f"today {on_day}/{day.plan.suggestions} · seven days {total}"
-        fields = {"today": on_day, "scenarios": shares, "sources": sources}
-        return fields, facts, note
+        if filled is not None and pool:
+            facts[filled.id] = f"{len(pool)} good postings are not on the Jobs page"
+        fields = {"today": on_day, "scenarios": self._by_label(day, dict(got)),
+                  "sources": dict(by_source)}  # fmt: skip
+        return fields, facts, f"today {on_day} · seven days {len(week)}"
 
     # -- J9 -------------------------------------------------------------------------------------
 

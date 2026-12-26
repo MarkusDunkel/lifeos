@@ -19,8 +19,8 @@ how it is collected and in what its postings need before they can be scored.
 - **devjobs.at** blocks servers. A scheduled task on the PC ("Job search import", hourly and at
   logon) fetches it from home and sends the postings to the server. The PC must be on.
 
-Sources are watched, not rationed: how many postings of a board end up as suggestions is
-decided only by the living scenarios. The watch is a criterion of [[J6 Suggested]].
+Sources are not rationed: every posting is read, whichever board it came from. [[J6 Suggested]]
+shows how many suggestions each board brought in seven days.
 
 ## Hands over
 

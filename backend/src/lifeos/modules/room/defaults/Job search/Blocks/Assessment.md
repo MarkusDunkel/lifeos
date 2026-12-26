@@ -16,14 +16,13 @@ max_searches:
 
 ## What it does
 
-For each selected posting a strong model first researches the company and the role on the
+For every posting that passed the reading a strong model first researches the company and the role on the
 web, then assesses the posting against the owner's wishes, job profiles, skill levels and
 master CV: a fit from 0 to 100, apply / maybe / no, strengths, gaps and questions for the
 interview.
 
 "no" is only for a hard knock-out (another field of work, a level out of reach, home office
-ruled out where the scenario needs it). A weaker role is "maybe": the postings of a scenario
-compete only with each other.
+ruled out where the scenario needs it). A weaker role is "maybe".
 
 **The level is a floor.** Each job profile says which level the owner aims for. A role clearly
 below it is never "apply", even if he meets every requirement; the code enforces that. The other
@@ -32,7 +31,7 @@ way round, "hard to get" costs nothing while no real must is missing.
 It learns nothing from the applications the owner starts: the measure is what he wrote in his
 job profiles and wishes.
 
-After each round the code fills the day's suggestions (see [[Suggestions]]).
+After each round every good verdict becomes a suggestion (see [[Suggestions]]).
 
 ## Settings
 
@@ -45,7 +44,7 @@ In the job matcher (job `job-matcher`, every ten minutes).
 
 ## Hands over
 
-Assessed postings ([[J5 Assessed]]) and the suggestions of the day ([[J6 Suggested]]).
+Assessed postings ([[J5 Assessed]]) and the suggestions ([[J6 Suggested]]).
 
 ## Prompt
 

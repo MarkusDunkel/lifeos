@@ -23,7 +23,6 @@ from zoneinfo import ZoneInfo
 
 from lifeos.modules.career.profiles import CareerFiles
 from lifeos.modules.career.scenarios import NO_ROUTE, Scenario
-from lifeos.modules.career.scenarios import shares as scenario_shares
 from lifeos.modules.jobsearch.decisions import Decisions
 from lifeos.modules.jobsearch.source import job_sources, label_of
 from lifeos.modules.jobsearch.store import JobStore, priority
@@ -32,7 +31,7 @@ GOOD_FIT = 50
 TOP_CITIES = 5
 WEEKS = 8
 REMOTE = "Remote"
-STAGES = ("active", "reach", "passed", "screened", "assessed", "apply", "yes", "applied")
+STAGES = ("active", "reach", "screened", "passed", "assessed", "apply", "yes", "applied")
 
 
 def _median(values: list[float]) -> float | None:
@@ -75,9 +74,8 @@ def build_dashboard(
     titles = {p.slug: p.title for p in files.profiles() if p.slug in weights}
     homes = [h.label for h in fit.homes()]
     scenarios = fit.scenarios()
-    plan = matcher.plan() if matcher is not None else None
     status: dict[str, Any] = matcher.status() if matcher is not None else {}
-    version = matcher.version() if matcher is not None else None
+    version = matcher.basis() if matcher is not None else None
 
     rows = store.rows(
         "source, id, title, first_seen, date_posted, cities, fit, fit_profile, reach, places, "
@@ -89,15 +87,17 @@ def build_dashboard(
     key_of = lambda r: f"{r['source']}:{r['id']}"  # noqa: E731
     by_key = {key_of(r): r for r in rows}
 
-    def mark(source: str) -> int:
-        from lifeos.modules.career.prefilter import PASS_FIT
-
-        return plan.pass_mark(source) if plan else PASS_FIT
-
     records = matcher.load() if matcher is not None else {}
     assessed = {k: r for k, r in records.items() if r.get("assessment")}
     failed = [k for k, r in records.items() if r.get("error") and not r.get("assessment")]
     decided = decisions.latest()
+
+    plan = matcher.plan() if matcher is not None else None
+    read_mark = plan.read_mark if plan is not None else 0
+
+    def passed(r: Any) -> bool:
+        """Through the reading: scored high enough, or assessed already."""
+        return key_of(r) in assessed or (r["screen"] is not None and r["screen"] >= read_mark)
 
     # -- funnel -------------------------------------------------------------------------------
     per: dict[str, Counter[str]] = {n: Counter() for n in names}
@@ -107,11 +107,10 @@ def build_dashboard(
         if not r["reach"]:
             continue
         c["reach"] += 1
-        if (r["fit"] or 0) < mark(r["source"]):
-            continue
-        c["passed"] += 1
+        c["passed"] += passed(r)
         c["screened"] += r["screen"] is not None and r["screen_version"] == version
-        if key not in records and not r["application"]:
+        waits = r["screen_version"] != version or passed(r)
+        if waits and key not in records and not r["application"]:
             c["open"] += 1
     for key, r in assessed.items():
         source = key.partition(":")[0]
@@ -130,7 +129,6 @@ def build_dashboard(
     total: Counter[str] = Counter()
     for c in per.values():
         total.update(c)
-    daily = status.get("dailyLimit") or 0
     ops = []
     for n in names:
         src = next((s for s in sources if s.name == n), None)
@@ -157,7 +155,6 @@ def build_dashboard(
         "verdicts": {v: total.get(v, 0) for v in ("apply", "maybe", "no")},
         "applied": total["applied"],
         "open": total["open"],
-        "daysLeft": -(-total["open"] // daily) if daily else None,
         "matcher": status,
         "ops": ops,
         "scenarios": places,
@@ -297,7 +294,7 @@ def build_dashboard(
             if c is None:
                 continue
             c["reach"] += 1
-            c["passed"] += (r["fit"] or 0) >= mark(r["source"])
+            c["passed"] += passed(r)
             c["assessed"] += verdict is not None
             c["apply"] += verdict == "apply"
             c["yes"] += (decided.get(key) or {}).get("decision") == "yes"
@@ -396,11 +393,8 @@ def scenario_places(
     now: datetime | None = None,
     tz: ZoneInfo | None = None,
 ) -> list[dict[str, Any]]:
-    """Per living scenario: its share, today's places and what each stage used of them, and
-    the share it really got among the suggestions of the last seven days (the target the
-    control room checks)."""
-    shares = scenario_shares(scenarios)
-    whole = sum(shares.values()) or 1.0
+    """Per living scenario: its points, what each stage did today, and its part of the
+    suggestions of the last seven days."""
     today = (now or datetime.now(UTC)).astimezone(tz or ZoneInfo("UTC")).date()
     week = store.suggestions((today - timedelta(days=6)).isoformat())
     week = [s for s in week if s["kind"] != "migrated"]
@@ -411,9 +405,8 @@ def scenario_places(
     samples = _counts(status, "samplesByScenario")
     out: list[dict[str, Any]] = []
     for sc in scenarios:
-        part = shares.get(sc.key, 0.0) / whole
         out.append({
-            "key": sc.key, "label": sc.label, "share": round(100 * part, 1),
+            "key": sc.key, "label": sc.label, "points": sc.points,
             "screened": screened.get(sc.key, 0), "assessed": by.get(sc.key, 0),
             "samples": samples.get(sc.key, 0), "suggestedToday": on_day.get(sc.key, 0),
             "suggestedWeek": got.get(sc.key, 0),

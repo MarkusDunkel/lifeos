@@ -1,5 +1,5 @@
 /**
- * The prefiltered postings on a map: where they are, how far each is in the process (the
+ * The postings that passed the reading on a map: where they are, how far each is in the process (the
  * colour) and which living scenario it falls into (the ring, the hover text, the counts).
  * Loaded on demand – the map library is heavy.
  */
@@ -24,7 +24,7 @@ import {
   toGeoJSON,
 } from "./mapModel";
 import { PostingDrawer } from "./posting";
-import { ScenarioSelect } from "./Scenarios";
+import { pointsText, ScenarioSelect } from "./Scenarios";
 
 // basemap.at (the grey map): free, no key, Austria only.
 const BASEMAP = "https://mapsneu.wien.gv.at/basemap/bmapgrau/normal/google3857/{z}/{y}/{x}.png";
@@ -322,9 +322,9 @@ export default function MapView() {
             ))}
           </Select>
         </label>
-        <label className="flex items-center gap-2" title="Also reachable postings whose fit is under the pass mark of their job board">
+        <label className="flex items-center gap-2" title="Also reachable postings the reading sorted out or has not read yet">
           <input type="checkbox" checked={below} onChange={(e) => setBelow(e.target.checked)} />
-          Also below the prefilter
+          Also what did not pass the reading
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
@@ -351,7 +351,7 @@ export default function MapView() {
                   <button
                     type="button"
                     className={`flex w-full items-baseline justify-between gap-2 rounded px-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800 ${filter.scenario === s.key ? "font-semibold" : ""}`}
-                    title={`${s.area}${s.condition ? ` · to negotiate: ${s.condition}` : ""} · share ${s.share} %`}
+                    title={`${s.area}${s.condition ? ` · to negotiate: ${s.condition}` : ""} · ${pointsText(s.points)} points`}
                     onClick={() => setFilter({ ...filter, scenario: filter.scenario === s.key ? "" : s.key })}
                   >
                     <span>{s.label}</span>

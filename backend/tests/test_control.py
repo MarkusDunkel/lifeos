@@ -302,7 +302,7 @@ def test_ai_processes_show_agent_and_runs_today(tmp_path):
         (agents / f"{name}.md").write_text(text + extra + "---\n\n# x\n", encoding="utf-8")
 
     agent("calendar-planner", "job", "billing: subscription\ndaily_limit: 20\n")
-    agent("job-matcher", "job", "daily_limit: 10\nmanual_limit: 5\n")
+    agent("job-matcher", "job", "manual_limit: 5\n")
     agent("assistant", "workflow", "workflow: assistant\n")
     now = datetime.now(TZ)
     today = now.date().isoformat()
@@ -324,7 +324,7 @@ def test_ai_processes_show_agent_and_runs_today(tmp_path):
     assert planner["model"] == "m-calendar-planner" and planner["billing"] == "subscription"
     assert planner["runsToday"] == 3 and planner["dailyLimit"] == 20
     matcher = by_id["job-matcher"]["ai"][0]
-    assert matcher["runsToday"] == 3 and matcher["dailyLimit"] == 15
+    assert matcher["runsToday"] == 3 and matcher["dailyLimit"] is None
     assert [(a["agent"], a["runsToday"]) for a in by_id["agents"]["ai"]] == [("assistant", 1)]
     assert by_id["git-sync"]["ai"] == []
 
@@ -502,7 +502,7 @@ def test_agent_quotas_mark_a_used_up_daily_limit(tmp_path):
         encoding="utf-8",
     )
     (agents / "job-matcher.md").write_text(
-        f"{head}name: job-matcher\ntitle: Job matcher\ndaily_limit: 1\nmanual_limit: 5\n"
+        f"{head}name: job-matcher\ntitle: Job matcher\nmanual_limit: 5\n"
         "max_searches: 3\n---\n\n# J\n",
         encoding="utf-8",
     )
@@ -539,7 +539,7 @@ def test_agent_quotas_mark_a_used_up_daily_limit(tmp_path):
     assert room["runsToday"] == 2 and room["dailyLimit"] == 2 and room["exhausted"]
     assert [p["ref"] for p in room["processes"]] == ["P-46"]
     matcher = quotas["job-matcher"]
-    assert not matcher["exhausted"] and "automatic runs used up" in matcher["note"]
+    assert not matcher["exhausted"] and matcher["note"] == "automatic 1, on request 0"
     assert "up to 3 web searches per run" in matcher["limits"]
 
 

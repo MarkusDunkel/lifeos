@@ -309,13 +309,13 @@ source only differs in how it is collected and in the preparation its postings n
 maturity, so their scores are not calibrated against each other: the source label stays on
 a posting to the very end (catalogue, assessment, suggestion, dashboard). They are not
 rationed either: the places of the AI stages are split by living scenario, and a criterion of
-the control room watches that no board falls far behind (contract J6). The only logic across
+the control room shows how many suggestions each board brings (contract J6). The only logic across
 sources is duplicate detection (the preferred board leads).
 
 **The pool** (`modules/jobsearch/store.py`, tables `job_…` in `lifeos.db`): one row per
 posting with its life (`first_seen`, `gone_at`; kept for a year after going offline), the
-posting as JSON, the source's facts, duplicate links, the prefilter result, the prescreen
-score and the application ticket. Beside it `job_assessments`, `job_trace` (what the AI
+posting as JSON, the source's facts, duplicate links, the prefilter result, the score of the
+reading and the application ticket. Beside it `job_assessments`, `job_trace` (what the AI
 stages decided, with the version of the inputs), `job_suggestions`, `job_runs`, `job_findings`
 and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier versions
 (`.lifeos/jobsearch/index.json`, `postings/`, `assessments/`) into it.
@@ -326,47 +326,49 @@ and `job_metrics`. `lifeos jobsearch migrate` once moves the files of earlier ve
    `LIFEOS_JOBS_COLLECT_INTERVAL` seconds: list every 6 h, fetch the newest unfetched
    postings paced by the source's `min_delay` for at most `LIFEOS_JOBS_FETCH_BUDGET`
    seconds; a refusal stops the source for the round, an empty listing is refused),
-2. **prepare and prefilter** – the source's steps, then the rule prefilter against all
-   active profiles (below); rescored when profiles, homes, living scenarios or vocabulary change,
-3. **prescreen** (optional, `screen_per_day`) – a cheap model scores the best prefiltered
-   postings of a living scenario from title and opening text,
-4. **assessment** – `assessments_per_day`; `sample_slots` of them go to postings *below* the
-   cut, so the pipeline also learns what it loses; "no" only for hard knock-outs,
-5. **suggestions** – `suggestions_per_day`: per scenario the best assessed postings the AI did
-   not rule out (`job_suggestions`). The owner may start an application himself,
-6. **daily picks** – every night applications to the next best postings start on their own
-   (below).
+2. **prepare and place** – the source's steps, then code works out the living scenario (below). Only
+   the place decides here; a keyword fit is kept for sorting the catalogue,
+3. **reading** (block `prescreen`) – a cheap model reads the whole text of every posting in a
+   living scenario once and scores it; in doubt it scores higher. From `read_mark` on it goes on,
+4. **assessment** – everything that passed, without a limit per day; `sample_slots` a day go to
+   postings the reading *sorted out*, to see whether it is too strict; "no" only for hard knock-outs,
+5. **suggestions** – every "apply" and every "maybe" from `maybe_fit` on (`job_suggestions`). The
+   owner may start an application himself,
+6. **daily picks** – every night the board of the applications is filled from them (below).
 
-Every stage splits its places of the day by the `share` of the living scenarios
-(`modules/career/selection.py`): the postings of a scenario only compete with each other, and
-places a scenario cannot fill go to the others by share. Sources are not rationed, only
-watched.
+Nothing is rationed per day, source or scenario. A round of the job matcher has a time budget
+(`round_minutes`, the reading at most half of it) and makes `parallel` model calls side by side, so
+the worker's other jobs get their turn; what is left goes on in the next round. The order is the
+score plus the `points` of the living scenario.
 
 **In control room v2** the job search is a chain of its own (`modules/room/defaults/Job
 search/`, the vault's `Projects/LifeOS/Control Room/Job search/`): job boards → prefilter →
 prescreen → selection → assessment → suggestions, handing over to "Start an application" of
-the application chain. Its blocks hold the numbers of the day (`screen_per_day` in Prescreen;
-`assessments_per_day`, `suggestions_per_day`, `sample_slots`, `pass_fit`, `manual_limit` in
-Selection; model, effort and `max_searches` in Assessment) and the prompts of prescreen and
+the application chain. Its blocks hold the settings (`read_mark`, `maybe_fit`,
+`sample_slots`, `manual_limit`, `round_minutes`, `parallel` in Selection; model, effort and `max_searches` in Assessment) and the prompts of prescreen and
 assessment; `agents/job-matcher.md` only fills in what a block leaves empty
 (`career/matcher.py: configured`). The contracts J1 to J6 are about **days**
 (`subject: day`; the room stores the day as the ticket, `yyyymmdd`): after every round of
 `job-collect` and `job-matcher` `career/jobroom.py` checks them – every board brought new
-postings, the prefilter keeps up, every scenario got screened and assessed, assessments do not
-fail, today's suggestions are filled and over seven days every scenario gets its share. J9 is the
+postings, the prefilter keeps up, no posting stays unread, assessments do not
+fail and every good posting is suggested. J9 is the
 day contract of the daily picks. J7 is
 per application: started from a posting of the pool, whether it had been suggested and whether it was picked
 automatically. In the page the jobs row ends at "Start an application" of the applications row.
 The old `/control` shows these processes as moved.
 
 **Daily picks** (`career/dailypicks.py`, worker job `daily-picks` at `LIFEOS_DAILY_PICKS_AT`,
-block `daily-picks`): one run a night moves every application in New to Active and only then
-starts `per_day` new ones in New, so the owner has a day to delete a pick. Only a verdict of
-"apply" counts; the scenarios come in the turn of their `apply_order`, within a turn the fit
-decides. A verdict made under other profiles or wishes (`Matcher.basis`) is assessed again first.
-A model only leaves out candidates that are the same job as, or at the same company as, an
-application of the owner. The state (`.lifeos/applications/daily-picks.json`) makes a broken run
-go on where it stopped and keeps a posting from being picked twice.
+block `daily-picks`): one run a night looks again at what lies in New when the profiles or wishes
+changed, moves the best `write_per_day` picks to Active, and only then fills New up to
+`board_places`, so the owner has a day to sort out a pick. `career/selection.py` chooses: the score is
+the fit plus the `points` of the scenario; every `region` without a posting in New gets a place for
+its best "apply", the rest goes to the best of all; a "maybe" only fills what is left and is never
+written by itself. A verdict made under other profiles or wishes (`Matcher.basis`) is assessed
+again first. A model only leaves out candidates that are the same job as, or at the same company
+as, an application of the owner. What the owner puts in **Declined** never comes back; what lies in
+**Not now** for `away_days`, or was deleted that long ago, competes again. He may also say so in a
+comment (`applications/sorting.py`, read by a small model in the board job). The state
+(`.lifeos/applications/daily-picks.json`) makes a broken run go on where it stopped.
 
 The **Jobs** page has the tabs Suggestions, AMS, Catalogue (every posting of every source),
 Map and Dashboard.
@@ -405,8 +407,8 @@ Commits of agents that belong to a ticket end with `Refs <owner>/<repo>#<number>
 A job application is a ticket on the board "LifeOS Applications"
 (`LIFEOS_APPLICATIONS_PROJECT`, created or migrated by `lifeos applications setup-board`):
 issues in the board repository with the label `application`, a single-select `Status` with
-the columns New, Active, In Review, Sent, 1st/2nd/3rd+ Interview, Offer, Accepted,
-Rejected, Declined, and the fields `Interview round`, `Company`, `Posting`. **Apply** on the
+the columns New, Declined, Not now, Active, In Review, Sent, 1st/2nd/3rd+ Interview, Offer,
+Accepted, Rejected, and the fields `Interview round`, `Company`, `Posting`. **Apply** on the
 Jobs page (`POST /api/applications`) creates the ticket in New, a folder
 `ready/knowledge/Career/Applications/<date> <company> – <title>/` with `Application.md` and a
 `Posting.md` snapshot, and marks the posting (commit `application: new – …`). Moving the
@@ -812,27 +814,26 @@ the description, weighted core 3 / secondary 2 / edge 1, full at 12 points) + 40
 scenario** of the posting (`modules/career/scenarios.py`, `scenarios:` in
 `Career/Applications/Master/personal.yaml`) – within so many minutes by car of a home (`homes:` there), in an
 area (state names, optionally only east of a longitude), or fully remote (detected from the
-text). Each scenario has a `rank` (the factor on the ranking, stored as `penalty`), the home
+text). Each scenario has `points` (added to the fit when the board is filled), a `region`, the home
 office the owner wants to negotiate (`homeoffice_days`; not a condition here) and a few words
-on how the owner would live it. A posting gets the scenario with the highest rank it lies
-in; it passes when a scenario holds and its fit reaches the pass mark (35, or the source's
-`pass_fit`). While driving minutes that could change the scenario are missing the posting is
+on how the owner would live it. A posting gets the first scenario of the file it lies
+in, and passes when one holds; the fit decides nothing. While driving minutes that could change the scenario are missing the posting is
 `pending` and scored again later; without a routing service the minutes are estimated from
 the distance. Results are stored with the posting under a signature of profiles, overview,
 homes and scenarios; the worker rescores everything, a request only the postings it shows.
 
 **AI stages** (`modules/career/matcher.py`, agent file `agents/job-matcher.md` with
-`runner: job`): worker job `job-matcher` every 10 minutes, at most three assessments per
-round. Requests of the owner ("Assess with AI"; `manual_limit` per day) come first, then
-per living scenario the prescreen and the best candidates up to its places of the day. Per
+`runner: job`): worker job `job-matcher` every 10 minutes: read what is new, then
+the requests of the owner ("Assess with AI"; `manual_limit` per day), then everything that passed the
+reading, good verdicts made under older profiles or wishes, and the samples. Per
 posting: research with web search, then a structured `Assessment` (apply / maybe / no, fit
 per profile, strengths, gaps, red flags, questions, what the posting says about home office,
 and the `requirements` – what the role asks for, with importance). The location note names the
 living scenario; home office does not influence the recommendation unless the posting rules
 it out and the scenario needs it, and what the scenario needs is added to the questions. The prompts carry the owner's
 wishes (`Career/Wishes.md`). A profile's section on the level is a floor: a role clearly below it
-(`below_level`) is at most a "maybe". Changed profiles mark an assessment outdated; it is redone
-on request, or when the daily picks come to it.
+(`below_level`) is at most a "maybe". Changed profiles mark an assessment outdated; a good
+one is redone when nothing new waits, or when the daily picks come to it.
 
 **Suggestions**: the daily picks or the owner start an application. An
 application to a posting that was never suggested gets a diagnosis – at which stage it got
@@ -854,20 +855,19 @@ with `LIFEOS_ORS_API_KEY`) fetches the minutes by car from the homes to the loca
 prefilter is waiting for, via the OpenRouteService matrix API, cached per home and rounded
 coordinate in `.lifeos/jobsearch/commute.json`. A location is only looked up for a home when
 it lies within a generous distance as the crow flies of it. Rows get `commute` (minutes per
-home, those of the scenario's home, the rank as factor); sorting by fit or recommendation
-multiplies the score by the rank of the scenario.
+home, those of the scenario's home).
 
 **Map** (`GET /api/jobsearch/map`, tab "Map" of the Jobs page, `features/jobsearch/MapView.tsx`
 with MapLibre GL and the grey basemap.at tiles, loaded on demand): the reachable postings that
-pass the prefilter (or are further on), each at the location its living scenario holds for.
+passed the reading (or are further on), each at the location its living scenario holds for.
 The colour of a marker is the stage (`decisions.stage_of`: application > the owner's yes > AI
-apply > maybe > prefiltered; no is hidden by default), its ring the tier of the scenario;
+apply > maybe > waiting; no is hidden by default), its ring the points of the scenario;
 bundles are coloured by the furthest posting in them. Remote postings have no place and are
 listed beside the map. Filters work in the browser; a click opens the posting drawer.
 
 **Dashboard** (`modules/career/dashboard.py`, `GET /api/jobsearch/dashboard`, cached 5 min,
-`?refresh=true`): every section is split by source. Funnel (online → reachable → prefilter →
-prescreened → assessed → recommended → your yes → in application, with today's quota use per
+`?refresh=true`): every section is split by source. Funnel (online → reachable → read →
+passed → assessed → recommended → your yes → in application, with today's work per
 source), learning curve (yes rate of the recommendations per source and week, postings the
 owner picked by the stage that lost them, hits of the sample slots, watch list), AI quality
 per source (hit rate, prefilter-vs-AI offset with a clickable scatter plot, verdicts per

@@ -1,46 +1,52 @@
-"""Places per living scenario: the split by shares and the overflow."""
+"""Which postings go on the board: a place for every region, the rest for the best."""
 
 from __future__ import annotations
 
-from lifeos.modules.career.selection import neediest, slots
+from dataclasses import dataclass
 
-SHARES = {"village": 20.0, "village-wide": 25.0, "town": 15.0, "town-wide": 15.0,
-          "remote": 5.0, "city": 20.0}  # fmt: skip
-PLENTY = dict.fromkeys(SHARES, 100)
+from lifeos.modules.career.selection import best_first, choose
 
 
-def test_places_follow_the_shares_and_add_up() -> None:
-    got = slots(20, SHARES, PLENTY)
-    assert got == {"village": 4, "village-wide": 5, "town": 3, "town-wide": 3, "remote": 1,
-                   "city": 4}  # fmt: skip
-    assert sum(slots(7, SHARES, PLENTY).values()) == 7
+@dataclass(frozen=True)
+class C:
+    name: str
+    region: str
+    score: float
+    maybe: bool = False
+    seen: str = "2026-12-01"
 
 
-def test_places_a_scenario_cannot_fill_go_to_the_others_by_share() -> None:
-    few = PLENTY | {"village": 1, "remote": 0}
-    got = slots(20, SHARES, few)
-    assert got["village"] == 1 and got["remote"] == 0
-    assert sum(got.values()) == 20
-    # the city does not take the rest alone: the wide village keeps the biggest part
-    assert got["village-wide"] > got["city"] > got["town"] - 1
+POOL = [
+    C("t1", "town", 95), C("t2", "town", 92), C("t3", "town", 90), C("t4", "town", 88),
+    C("v1", "village", 70), C("v2", "village", 60), C("c1", "city", 55), C("m1", "city", 99, True),
+]  # fmt: skip
 
 
-def test_never_more_than_there_are_candidates() -> None:
-    got = slots(20, SHARES, {"village": 2, "city": 3})
-    assert got == {"village": 2, "village-wide": 0, "town": 0, "town-wide": 0, "remote": 0,
-                   "city": 3}  # fmt: skip
-    assert slots(5, SHARES, {}) == dict.fromkeys(SHARES, 0)
-    assert slots(0, SHARES, PLENTY) == dict.fromkeys(SHARES, 0)
+def names(chosen: list[C]) -> list[str]:
+    return [c.name for c in chosen]
 
 
-def test_a_scenario_without_share_only_gets_what_nobody_else_can_use() -> None:
-    shares = {"a": 50.0, "b": 50.0, "z": 0.0}
-    assert slots(4, shares, {"a": 9, "b": 9, "z": 9}) == {"a": 2, "b": 2, "z": 0}
-    assert slots(4, shares, {"a": 1, "b": 1, "z": 9}) == {"a": 1, "b": 1, "z": 2}
+def test_every_region_gets_a_place_and_the_best_take_the_rest() -> None:
+    assert names(choose(POOL, 6, [])) == ["t1", "v1", "c1", "t2", "t3", "t4"]
 
 
-def test_the_neediest_scenario_is_furthest_behind() -> None:
-    targets = {"village": 4, "city": 4, "town": 3}
-    assert neediest(targets, {"village": 3, "city": 1, "town": 0}, SHARES) == "city"
-    assert neediest(targets, {"village": 1, "city": 1, "town": 0}, SHARES) == "village"
-    assert neediest(targets, {"village": 4, "city": 4, "town": 3}, SHARES) is None
+def test_a_region_already_on_the_board_gets_no_second_fixed_place() -> None:
+    assert names(choose(POOL, 2, ["town"])) == ["v1", "c1"]
+    assert names(choose(POOL, 2, ["town", "village", "city"])) == ["t1", "t2"]
+
+
+def test_a_region_without_a_fitting_posting_hands_its_place_on() -> None:
+    pool = [c for c in POOL if c.region != "village" and c.name != "c1"]
+    # the city only has a "maybe": it does not get the fixed place of the region
+    assert names(choose(pool, 4, [])) == ["t1", "t2", "t3", "t4"]
+
+
+def test_a_maybe_only_fills_what_is_left() -> None:
+    assert names(choose(POOL, 9, []))[-1] == "m1"
+    assert "m1" not in names(choose(POOL, 7, []))
+
+
+def test_the_newer_posting_wins_at_the_same_score() -> None:
+    old, new = C("old", "town", 80, seen="2026-10-01"), C("new", "town", 80, seen="2026-12-20")
+    assert names(best_first([old, new])) == ["new", "old"]
+    assert choose(POOL, 0, []) == [] and choose([], 3, []) == []

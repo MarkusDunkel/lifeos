@@ -34,10 +34,13 @@ from lifeos.core.vault import FEEDBACK, STATE, Vault, write_atomic
 from lifeos.modules.applications.board import (
     ACTIVE,
     COMPANY_FIELD,
+    DECLINED,
     LABEL,
     NEW,
+    NOT_NOW,
     POSTING_FIELD,
     STATUS,
+    BoardItem,
     board_items,
     split_project,
 )
@@ -126,8 +129,11 @@ def posting_markdown(posting: Posting, imported: str | None) -> str:
     return dump_front({k: v for k, v in front.items() if v}) + "\n" + "\n".join(body)
 
 
+MAYBE = "Maybe: "  # before the title of a pick the AI was not sure about
+
+
 def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool = False,
-               picked: str = "") -> str:  # fmt: skip
+               picked: str = "", maybe: bool = False) -> str:  # fmt: skip
     lines = [
         f"**{posting.company}** – {posting.title}",
         "",
@@ -148,9 +154,13 @@ def issue_body(posting: Posting, folder: str, address: str = "", assigned: bool 
     ]
     if picked:
         lines[-1] = (
-            f"Picked automatically ({picked}). It is written tonight; delete the ticket if you "
-            f"do not want it, or move it to **{ACTIVE}** to have it written now."
-        )
+            f"Picked automatically ({picked}). "
+            + ("The AI was not sure: it is only written when you move it to "
+               f"**{ACTIVE}**. " if maybe else "The best ones in this column are written at "
+               f"night; move it to **{ACTIVE}** to have it written now. ")
+            + f"Not wanted: **{NOT_NOW}** (it may come back after two weeks) or **{DECLINED}** "
+            "(never again) – or say so in a comment."
+        )  # fmt: skip
     return "\n".join(lines)
 
 
@@ -311,11 +321,13 @@ class Applications:
         return sorted(rows, key=lambda r: r.get("created", ""), reverse=True)
 
     def start(self, posting_key: str | None = None, manual: ManualPosting | None = None,
-              assigned: Assigned | None = None, picked: str = "") -> dict[str, Any]:  # fmt: skip
+              assigned: Assigned | None = None, picked: str = "",
+              maybe: bool = False) -> dict[str, Any]:  # fmt: skip
         """Start an application to a posting of the pool, to one pasted by hand, or to one
         the employment service assigned. An assigned one goes to **Active** at once (the owner
         has to apply anyway), as the last step: the writer must find the folder. ``picked``:
-        the daily picks started it, not the owner, and why."""
+        the daily picks started it, not the owner, and why; ``maybe``: the AI was not sure, so
+        the ticket says so and is only written when the owner moves it."""
         if self.missing():
             raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
         if sum(x is not None for x in (posting_key, manual, assigned)) != 1:
@@ -363,6 +375,7 @@ class Applications:
                 address.label or address.key if address else "",
                 assigned=assigned is not None,
                 picked=picked,
+                maybe=maybe,
             )
 
             created = datetime.now(UTC).isoformat(timespec="seconds")
@@ -423,22 +436,35 @@ class Applications:
                 out["active"] = self._activate(issue["item_id"])
             return out
 
-    def activate_new(self) -> list[int]:
-        """Move every application that waits in New to Active; returns their tickets."""
+    def board(self) -> dict[int, BoardItem]:
+        """The applications on the board by ticket number, as the board shows them now."""
+        gh, project = self._project()
+        known = self.index()
+        items = board_items(gh.project_items(project.id), project.fields)
+        return {i.number: i for i in items if str(i.number) in known}
+
+    def move(self, item: BoardItem, column: str) -> None:
+        """Move a ticket to another column. The board watcher sees it at its next round and
+        does what the column asks for."""
+        gh, project = self._project()
+        gh.set_field(project.id, item.item_id, project.fields[STATUS], column)
+
+    def bring_back(self, item: BoardItem, picked: str) -> None:
+        """A posting the owner had set aside is picked again: its ticket returns to New."""
+        self.move(item, NEW)
+        with self._lock:
+            index = self.index()
+            index[str(item.number)]["picked"] = picked
+            write_atomic(
+                self.vault.resolve(INDEX_FILE), json.dumps(index, ensure_ascii=False, indent=1)
+            )
+
+    def _project(self) -> tuple[Any, Any]:
         if self.missing():
             raise ApplicationError(f"not set up: {', '.join(self.missing())}", 409)
         assert self.github is not None and self.project_ref
         gh = self.github()
-        project = gh.project(*split_project(self.project_ref))
-        known = self.index()
-        waiting = [
-            item
-            for item in board_items(gh.project_items(project.id), project.fields)
-            if item.status == NEW and item.state == "OPEN" and str(item.number) in known
-        ]
-        for item in sorted(waiting, key=lambda i: i.number):
-            gh.set_field(project.id, item.item_id, project.fields[STATUS], ACTIVE)
-        return sorted(item.number for item in waiting)
+        return gh, gh.project(*split_project(self.project_ref))
 
     def _activate(self, item_id: str) -> bool:
         """Move a ticket to Active. False when the board refused: the application exists,
@@ -810,7 +836,8 @@ class Applications:
         return target_rel
 
     def _create_ticket(self, posting: Posting, folder: str, address: str = "",
-                       assigned: bool = False, picked: str = "") -> dict[str, Any]:  # fmt: skip
+                       assigned: bool = False, picked: str = "",
+                       maybe: bool = False) -> dict[str, Any]:  # fmt: skip
         assert self.github is not None and self.repo and self.project_ref
         gh = self.github()
         meta = gh.repo(self.repo)
@@ -824,8 +851,8 @@ class Applications:
         issue = gh.create_issue(
             meta.id,
             {
-                "title": f"{posting.company} – {posting.title}"[:250],
-                "body": issue_body(posting, folder, address, assigned, picked),
+                "title": f"{MAYBE if maybe else ''}{posting.company} – {posting.title}"[:250],
+                "body": issue_body(posting, folder, address, assigned, picked, maybe),
                 "labelIds": [meta.labels[LABEL]],
             },
         )

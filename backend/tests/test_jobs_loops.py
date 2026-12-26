@@ -3,6 +3,7 @@ against what the postings ask for."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -45,11 +46,9 @@ AGENT_FILE = f"""---
 name: {AGENT}
 title: Job matcher
 runner: job
-assessments_per_day: 5
-screen_per_day: 10
-suggestions_per_day: 3
 sample_slots: 1
 manual_limit: 5
+parallel: 1
 models:
   screen: cheap-model
 ---
@@ -89,7 +88,7 @@ def store(vault: Vault) -> JobStore:
         posting("a2", "Senior Data Engineer", ["SQL", "Python"]),
         posting("a3", "Analytics Engineer", ["SQL"]),
         posting("a4", "Data Engineer Platform", ["SQL", "Python", "Airflow"]),
-        posting("a5", "Office Clerk", ["SQL", "Python"]),  # fit under the pass mark
+        posting("a5", "Office Clerk", ["SQL", "Python"]),  # a poor keyword fit
         posting("b2", "QA Engineer", ["Playwright"], locs=[VIENNA]),  # out of reach
         other("z1", "Analytics Engineer", ["SQL", "Python"]),
         other("z2", "Data Engineer", ["SQL"]),
@@ -101,35 +100,48 @@ def matcher(vault: Vault, store: JobStore) -> Matcher:
     return Matcher(vault, store, FitIndex(vault, store), "UTC", clock=lambda: NOW)
 
 
+class Reader:
+    """The cheap model: a score per posting, by the title and company in the list."""
+
+    def __init__(self, scores: dict[str, int] | None = None, default: int = 60) -> None:
+        self.scores, self.default = scores or {}, default
+        self.prompts: list[str] = []
+        self.systems: list[str] = []
+
+    def parse(self, system: str, prompt: str, schema: type, effort: str) -> Any:
+        assert schema is Screening
+        self.systems.append(system)
+        self.prompts.append(prompt)
+        items = []
+        for n, line in re.findall(r"^\[(\d+)\] (.*)$", prompt, re.M):
+            score = next((v for k, v in self.scores.items() if k in line), self.default)
+            items.append(ScreenItem(n=int(n), score=score, note="as read"))
+        return Screening(items=items), Usage()
+
+
 class Models:
     """Hands out one fake model per model name and records what each was asked."""
 
-    def __init__(self, main: list[Any], cheap: list[Any] | None = None) -> None:
+    def __init__(self, main: list[Any], cheap: Reader | None = None) -> None:
         self.main = FakeLlm(main)
-        self.cheap = FakeLlm(cheap or [])
+        self.cheap = cheap or Reader()
 
-    def __call__(self, agent: Any) -> FakeLlm:
+    def __call__(self, agent: Any) -> Any:
         return self.cheap if agent.model == "cheap-model" else self.main
-
-
-def screening(scores: dict[int, int]) -> Screening:
-    return Screening(items=[ScreenItem(n=n, score=s, note=f"note {n}") for n, s in scores.items()])
 
 
 # -- the agent file -----------------------------------------------------------------------------
 
 
-def test_plan_reads_the_numbers_of_the_day() -> None:
-    plan = Plan.of({"assessments_per_day": 20, "screen_per_day": 60, "suggestions_per_day": 7,
-                    "sample_slots": 2, "pass_fit": {"flat": 25}})  # fmt: skip
-    assert (plan.assessments, plan.screen, plan.suggestions, plan.sample_slots()) == (20, 60, 7, 2)
-    assert plan.pass_mark("flat") == 25 and plan.pass_mark("near-a") == 35
-    old = Plan.of({"daily_quota": {"devjobs": 10, "board": 15}, "sample_slots": 30})
-    assert old.assessments == 25 and old.sample_slots() == 12  # at most half
-    assert Plan.of({}).suggestions == 7
+def test_plan_reads_the_settings_and_has_no_limit_per_day() -> None:
+    plan = Plan.of({"read_mark": 20, "maybe_fit": 55, "sample_slots": 2, "parallel": 20,
+                    "manual_limit": 7})  # fmt: skip
+    assert (plan.read_mark, plan.maybe_fit, plan.samples, plan.manual) == (20, 55, 2, 7)
+    assert plan.parallel == 8  # not more: the calls share one machine
+    assert (Plan.of({}).read_mark, Plan.of({}).maybe_fit) == (30, 50)
 
 
-# -- places per scenario --------------------------------------------------------------------------
+# -- reading, assessing and suggesting -----------------------------------------------------------
 
 CITY = Location(city="Wien", region="Wien", lat=48.21, lon=16.37)
 
@@ -138,55 +150,48 @@ def city(pid: str, title: str, skills: list[str]) -> Any:
     return other(pid, title, skills).model_copy(update={"locations": [CITY]})
 
 
-def test_every_stage_splits_its_places_by_the_scenarios_shares(vault, store) -> None:
+def test_everything_is_read_and_all_that_passed_is_assessed(vault, store) -> None:
     store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"]),
-               city("c2", "Senior Data Engineer", ["SQL", "Python", "Airflow"]),
-               city("c3", "Data Engineer Platform", ["SQL", "Python"])])  # fmt: skip
+               city("c2", "Baker", ["Bread"])])  # fmt: skip
     m = matcher(vault, store)
-    models = Models(
-        [verdict("apply", 90 - n) for n in range(5)],
-        [screening({1: 20, 2: 30, 3: 90, 4: 80, 5: 50, 6: 10}), screening({1: 60, 2: 70, 3: 10})],
-    )
-    events = m.run(models, LlmSettings(), per_tick=5)
-    # the prescreen: near-a (share 50) first, both sources in one batch; then the city
-    assert events[:2] == ["prescreened 6 of near-a", "prescreened 3 of flat"]
-    assert "All postings lie in the same living scenario" in models.cheap.systems[0]
+    reader = Reader({"Office Clerk": 5, "board Co c2": 10, "board Co c1": 95, "board Co z1": 80})
+    models = Models([verdict("apply", 90) for _ in range(8)], reader)
+    events = m.run(models, LlmSettings())
+    # every posting in reach, whatever its words; only the one out of reach is not read
+    assert events[0] == "read 9 of 9"
+    text = "\n".join(reader.prompts)
+    assert "Baker" in text and "Office Clerk" in text and "QA Engineer" not in text
+    assert "when you are in doubt, score it higher" in reader.systems[0]
     assessed = [e for e in events if e.startswith("assessed")]
-    # 4 regular places, 50 : 30 between the two scenarios with candidates → 3 : 1 (the tie of
-    # the remainders goes to the first); the city's best is c2 (screen 70), although the near
-    # postings score higher: it never competes with them
+    # the order: score plus points; the city's 95 - 10 comes after 80 + 10
+    assert assessed[:2] == ["assessed board:z1 (auto)", "assessed board:c1 (auto)"]
+    # all seven that passed, and one sample of the two that were sorted out
+    assert [e.endswith("(auto)") for e in assessed] == [True] * 7 + [False]
     status = m.status()
-    samples = status["samplesByScenario"]
-    assert sum(samples.values()) == 1
-    regular = {k: n - samples.get(k, 0) for k, n in status["autoByScenario"].items()}
-    assert regular == {"near-a": 3, "flat": 1}
-    assert "assessed board:c2 (auto)" in assessed and "assessed devjobs:a2 (auto)" in assessed
-    assert status["autoBySource"]["devjobs"] + status["autoBySource"]["board"] == 5
-    # suggestions: 3 places, 50 : 30 → 2 near, 1 city
-    suggested = [e for e in events if e.startswith("suggested")]
-    assert len(suggested) == 3 and sum("(flat)" in e for e in suggested) == 1
-    assert m.run(models, LlmSettings()) == []  # the day is full
+    assert sum(status["samplesByScenario"].values()) == 1
+    assert status["autoBySource"]["devjobs"] + status["autoBySource"]["board"] == 8
+    assert len([e for e in events if e.startswith("suggested")]) == 8  # nothing is rationed
+    assert m.run(models, LlmSettings()) == []  # nothing new, nothing to do
 
 
-def test_a_scenario_without_candidates_hands_its_places_on(vault, store) -> None:
-    m = matcher(vault, store)  # only near-a has postings
-    models = Models([verdict() for _ in range(8)], [screening(dict.fromkeys(range(1, 7), 50))])
-    events = m.run(models, LlmSettings(), per_tick=8)
-    assessed = [e for e in events if e.startswith("assessed")]
-    assert len(assessed) == 5 and m.status()["autoByScenario"] == {"near-a": 5}
+def test_long_postings_are_read_to_the_end(vault, store) -> None:
+    text = "About us. " * 300 + "You build agents with Python."
+    store.add([other("long", "Developer", []).model_copy(update={"description": text})])
+    reader = Reader()
+    matcher(vault, store).run(Models([verdict() for _ in range(9)], reader), LlmSettings())
+    assert "You build agents with Python." in "\n".join(reader.prompts)
 
 
-def test_new_inputs_ask_for_a_new_prescreen(vault: Vault, store: JobStore) -> None:
+def test_new_wishes_have_everything_read_again(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
     plan = m.plan()
     assert plan is not None
     m.fit.refresh(5)
-    version = m.version()
-    assert len(m.groups(plan, version)["near-a"].unscreened) == 6
-    store.save_screen("devjobs:a1", 80, "good", version)
-    assert m.ranked("near-a", plan, version) == ["devjobs:a1"]
+    assert len(m.groups(plan)["near-a"].unread) == 7
+    store.save_screen("devjobs:a1", 80, "good", m.basis())
+    assert m.ranked("near-a", plan) == ["devjobs:a1"]
     vault.resolve(WISHES_FILE).write_text("# Wishes\n\n- Only remote.\n", encoding="utf-8")
-    assert m.version() != version and m.ranked("near-a", plan) == []
+    assert m.ranked("near-a", plan) == [] and len(m.groups(plan)["near-a"].unread) == 7
 
 
 # -- decisions --------------------------------------------------------------------------------
@@ -208,20 +213,22 @@ def m_agent(vault: Vault) -> Any:
 
 
 def test_suggestions_are_listed_per_scenario_and_leave_with_an_application(vault, store) -> None:
-    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
+    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"]),
+               city("c2", "Data Engineer", ["SQL"])])  # fmt: skip
     m = matcher(vault, store)
     m.fit.refresh(5)
     agent = m_agent(vault)
     for key, rec, fit in (("devjobs:a1", "apply", 80), ("devjobs:a2", "maybe", 70),
-                          ("devjobs:a3", "no", 20), ("board:c1", "maybe", 40)):  # fmt: skip
+                          ("devjobs:a3", "no", 20), ("board:c1", "maybe", 50),
+                          ("board:c2", "maybe", 49)):  # fmt: skip
         m.assess(key, agent, FakeLlm([verdict(rec, fit)]), LlmSettings(), kind="auto")
     plan = m.plan()
     assert plan is not None
     events = m.suggest(plan)
-    # 3 places, 50 : 30 → 2 near-a, 1 flat; the "no" is never suggested
+    # every good one; neither the "no" nor the "maybe" below the least fit (board:c2)
     assert sorted(events) == ["suggested board:c1 (flat)", "suggested devjobs:a1 (near-a)",
                               "suggested devjobs:a2 (near-a)"]  # fmt: skip
-    assert m.suggest(plan) == []  # today's places are used
+    assert m.suggest(plan) == []  # each only once
     client = api(vault, store, m)
     body = client.get("/api/jobsearch/suggestions").json()
     assert [c["key"] for c in body["open"]] == ["devjobs:a1", "devjobs:a2", "board:c1"]
@@ -236,6 +243,10 @@ def test_suggestions_are_listed_per_scenario_and_leave_with_an_application(vault
     applied = {c["key"]: c for c in body["applied"]}
     assert applied["devjobs:a1"]["suggestion"]["scenario"] == "near-a"
     assert applied["devjobs:a4"]["diagnosis"]["stage"] == "quota"
+    # one assessed again that is no longer good leaves the page
+    m.assess("devjobs:a2", agent, FakeLlm([verdict("no", 10)]), LlmSettings(), kind="refresh")
+    body = client.get("/api/jobsearch/suggestions").json()
+    assert [c["key"] for c in body["open"]] == ["board:c1"]
     assert client.get("/api/jobsearch/recommendations").status_code == 404
 
 
@@ -261,12 +272,12 @@ def test_the_former_review_becomes_suggestions_once(vault, store) -> None:
 def test_diagnosis_names_the_stage(vault: Vault, store: JobStore) -> None:
     m = matcher(vault, store)
     m.fit.refresh(5)
-    assert m.diagnose("devjobs:a5")["stage"] == "prefilter"
-    assert m.diagnose("devjobs:a1")["stage"] == "quota"  # passed, not screened yet
-    store.save_screen("devjobs:a1", 12, "wrong field", m.version())
-    assert m.diagnose("devjobs:a1") == {"stage": "prescreen", "detail": "prescreen 12: wrong field"}
-    m.assess("devjobs:a2", m_agent(vault), FakeLlm([verdict("maybe", 55)]), LlmSettings())
-    assert m.diagnose("devjobs:a2")["stage"] == "suggestion"  # not among the best of near-a
+    assert m.diagnose("devjobs:b2")["stage"] == "reach"
+    assert m.diagnose("devjobs:a1")["stage"] == "quota"  # not read yet
+    store.save_screen("devjobs:a1", 12, "wrong field", m.basis())
+    assert m.diagnose("devjobs:a1") == {"stage": "prescreen", "detail": "reading 12: wrong field"}
+    m.assess("devjobs:a2", m_agent(vault), FakeLlm([verdict("maybe", 45)]), LlmSettings())
+    assert m.diagnose("devjobs:a2")["stage"] == "suggestion"  # a maybe below the least fit
     m.assess("devjobs:a3", m_agent(vault), FakeLlm([verdict("no", 15)]), LlmSettings())
     assert m.diagnose("devjobs:a3")["stage"] == "assessment"
     assert m.diagnose("devjobs:nope")["stage"] == "collect"
@@ -444,7 +455,7 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     assert [s["name"] for s in d["sources"]] == ["devjobs", "board"]
     f = d["funnel"]["bySource"]
     assert (f["devjobs"]["active"], f["board"]["active"]) == (6, 2)
-    assert (f["devjobs"]["reach"], f["devjobs"]["passed"]) == (5, 4)
+    assert (f["devjobs"]["reach"], f["devjobs"]["passed"]) == (5, 2)
     assert (f["devjobs"]["apply"], f["board"]["apply"]) == (2, 1)
     assert f["devjobs"]["yes"] == 2 and d["funnel"]["total"]["active"] == 8
     learn = d["learning"]["bySource"]
@@ -464,4 +475,4 @@ def test_dashboard_counts_per_source_and_the_learning_curve(vault, store, monkey
     ops = {o["source"]: o for o in d["funnel"]["ops"]}
     assert set(ops) == {"devjobs", "board"} and "quota" not in ops["devjobs"]
     places = {p["key"]: p for p in d["funnel"]["scenarios"]}
-    assert places["near-a"]["share"] == 50 and places["flat"]["share"] == 30
+    assert places["near-a"]["points"] == 10 and places["flat"]["points"] == -10

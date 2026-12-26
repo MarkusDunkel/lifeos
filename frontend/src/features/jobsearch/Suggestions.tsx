@@ -1,7 +1,7 @@
 /**
- * What the pipeline suggests: per living scenario the best postings the AI did not rule out,
- * in the proportion of the scenarios' shares. Every night the daily picks start applications to
- * the next best ones; the owner can start one himself. Nothing is learned from either.
+ * What the pipeline suggests: every posting the AI recommends, and every good "maybe". Every
+ * night the daily picks fill the board from them; the owner can start an application himself.
+ * Nothing is learned from either.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ExternalLink, Send } from "lucide-react";
@@ -10,7 +10,7 @@ import { Badge, Button, Card, EmptyState, QueryState, SectionTitle } from "../..
 import { type ScenarioPlaces, type SuggestionCard, startApplication, suggestionsQuery } from "./api";
 import { ago, formatSalary } from "./format";
 import { FitBadges, PostingDetails, SourceBadge, VerdictBadge, WhyNotSuggested } from "./posting";
-import { ScenarioSelect } from "./Scenarios";
+import { pointsText, ScenarioSelect } from "./Scenarios";
 
 export function Points({ title, items, tone }: { title: string; items: string[]; tone: string }) {
   if (items.length === 0) return null;
@@ -111,24 +111,23 @@ function CardView({ card, applied = false }: { card: SuggestionCard; applied?: b
   );
 }
 
-/** Per scenario: its share against what it really got among the suggestions of the last 7 days. */
-function Shares({ rows }: { rows: ScenarioPlaces[] }) {
+/** Per scenario: how many of the suggestions of the last 7 days came from it. */
+function ByScenario({ rows }: { rows: ScenarioPlaces[] }) {
   if (rows.length === 0) return null;
   return (
     <Card>
-      <SectionTitle hint="Every stage splits its places by these shares (set as share: in personal.yaml); the postings of a scenario only compete with each other.">
-        Shares of the scenarios
+      <SectionTitle hint="Nothing is rationed: every good posting is suggested. The points (points: in personal.yaml) count when the board is filled.">
+        Suggested in 7 days
       </SectionTitle>
       <div className="space-y-1.5 text-sm">
         {rows.map((r) => (
           <div key={r.key} className="grid grid-cols-[10rem_1fr_9rem] items-center gap-3">
             <span className="truncate">{r.label}</span>
-            <div className="relative h-2.5 rounded-full bg-slate-100 dark:bg-slate-800" title={`Share ${r.share} %, got ${r.weekShare ?? 0} % in 7 days`}>
+            <div className="relative h-2.5 rounded-full bg-slate-100 dark:bg-slate-800" title={`${r.weekShare ?? 0} % of the suggestions of 7 days`}>
               <div className="absolute inset-y-0 left-0 rounded-full bg-accent-500" style={{ width: `${Math.min(r.weekShare ?? 0, 100)}%` }} />
-              <div className="absolute inset-y-[-3px] w-0.5 bg-slate-700 dark:bg-slate-200" style={{ left: `${Math.min(r.share, 100)}%` }} />
             </div>
             <span className="text-xs tabular-nums text-slate-500">
-              {r.weekShare ?? 0} % of {r.share} % · today {r.suggestedToday}
+              {r.suggestedWeek} · today {r.suggestedToday} · {pointsText(r.points)} points
             </span>
           </div>
         ))}
@@ -168,7 +167,7 @@ export function SuggestionsView() {
   const applied = mine(data.applied);
   return (
     <div className="space-y-8">
-      <Shares rows={data.scenarios} />
+      <ByScenario rows={data.scenarios} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
         <ScenarioSelect value={scenario} onChange={setScenario} />
         <span className="text-xs text-slate-500">

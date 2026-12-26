@@ -7,25 +7,24 @@ process: jobs
 subject: day
 sender: prescreen
 receiver: selection
-summary: The prescreen read the best postings of every living scenario that has some waiting.
+summary: Every posting in a living scenario was read by the AI, soon after it appeared.
 trigger: Checked after every round of the job matcher, once per day.
 fields:
-  - {key: screened, label: Screened today per scenario, required: false}
-  - {key: waiting, label: Waiting for the prescreen per scenario, required: false}
+  - {key: screened, label: Read today per scenario, required: false}
+  - {key: waiting, label: Waiting to be read per scenario, required: false}
 criteria:
-  - id: scenarios
-    check: screened_scenarios
-    params: {hour: 12}
-    text: Each living scenario with postings waiting for the prescreen got some of them screened today, once the day's places are used or by {hour}:00.
-    fix: The prescreen runs in the job matcher (job job-matcher); read its last message. A scenario with share 0 gets no places of its own.
+  - id: backlog
+    check: reading_backlog
+    params: {hours: 24, max: 50}
+    text: At most {max} postings that appeared more than {hours} hours ago were never read.
+    fix: The reading runs in the job matcher (job job-matcher); read its last message. A usage limit of the subscription stops it until it resets. After a new job board or a new living scenario it takes some hours to read everything once.
 ---
 # J3 · Screened
 
 ## Meaning
 
-The cheap model sorted the best prefiltered postings, scenario by scenario. When the prescreen
-is switched off (`screen_per_day: 0`) the fit of the prefilter decides and this contract has
-nothing to check.
+No posting is left lying unread. A change of the job profiles or wishes has everything read
+again; those postings wait too, but they were read before and are not late.
 
 ## Subject
 

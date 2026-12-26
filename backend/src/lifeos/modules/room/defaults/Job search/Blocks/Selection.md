@@ -5,37 +5,37 @@ label: Selection
 kind: process
 process: jobs
 order: 4
-summary: Code splits the places of the day over the living scenarios by their shares.
+summary: Code hands everything that passed the reading to the assessment, the most promising first.
 # empty: the value in agents/job-matcher.md applies
-assessments_per_day:
-suggestions_per_day:
+read_mark:
+maybe_fit:
 sample_slots:
-pass_fit:
 manual_limit:
+round_minutes:
+parallel:
 ---
 # Selection
 
 ## What it does
 
-Plain code. It decides which postings get the thorough assessment, and later which assessed
-postings are suggested. Every number of the day is split over the living scenarios by their
-`share:` in `Career/Applications/Master/personal.yaml`; the postings of a scenario compete only
-with each other. A scenario that has fewer candidates than places hands the rest to the other
-scenarios, in the ratio of their shares.
+Plain code. Every posting that passed the reading gets the thorough assessment; there is no
+limit per day. The order only says who comes first: the score of the reading plus the points of
+the living scenario (`points:` in `Career/Applications/Master/personal.yaml`).
 
-For the assessment it always takes the best posting (by the prescreen) of the scenario
-furthest behind its places. A few places (`sample_slots`) go to postings just under the pass
-mark, so that the pass mark can be checked against what the assessment says.
+After them come good verdicts made under older job profiles or wishes: they are assessed again.
+Last, a few postings the reading had sorted out (`sample_slots`), picked at random: they show
+whether the reading is too strict.
 
-Nothing learned changes the shares: they come only from the file.
+Which postings go on the board is decided later, by the [[Daily picks]].
 
 ## Settings
 
-- `assessments_per_day`: thorough assessments per day.
-- `suggestions_per_day`: postings suggested on the Jobs page per day.
-- `sample_slots`: of the assessments, samples below the pass mark.
-- `pass_fit`: the least prefilter fit, `"*"` for all or per scenario key.
+- `read_mark`: the least score of the reading for an assessment.
+- `maybe_fit`: the least fit with which a "maybe" is suggested and may fill the board.
+- `sample_slots`: assessments per day of postings the reading sorted out.
 - `manual_limit`: assessments per day on request ("Assess with AI").
+- `round_minutes`: how long one round of the job matcher may take; the rest waits for the next.
+- `parallel`: model calls side by side.
 
 Empty: the value in `agents/job-matcher.md` applies.
 

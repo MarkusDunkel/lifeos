@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from test_career_matcher import AGENT_FILE, FakeLlm, verdict
+from test_career_matcher import AGENT_FILE, FakeLlm, reading, verdict
 from test_career_prefilter import DATA, OVERVIEW, PERSONAL, QA, VIENNA, posting
 
 from lifeos.agents.llm import LlmSettings
@@ -68,7 +68,7 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
     d = build_dashboard(store, fit, matcher, None, now=NOW)
     f = d["funnel"]
     assert (f["active"], f["reach"], f["assessed"]) == (6, 3, 0)
-    assert f["passed"] == 2 and f["open"] == 2 and f["daysLeft"] == 1  # daily limit 2
+    assert f["passed"] == 0 and f["open"] == 3  # all in reach still wait to be read
     assert d["quality"] is None
     data = next(x for x in d["demand"] if x["slug"] == "data")
     assert data["good"] == 4 and data["near"] == 2 and data["weight"] == 0.7
@@ -80,8 +80,8 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
     row = next(r for r in d["places"]["rows"] if r["slug"] == "data")
     assert row["counts"]["near-a"] == 2 and row["counts"]["Wien"] == 1
     near = d["places"]["scenarios"][0]
-    assert near["key"] == "near-a" and near["label"] == "Near A" and near["share"] == 50
-    assert (near["reach"], near["passed"], near["assessed"], near["yes"]) == (3, 2, 0, 0)
+    assert near["key"] == "near-a" and near["label"] == "Near A" and near["points"] == 10
+    assert (near["reach"], near["passed"], near["assessed"], near["yes"]) == (3, 0, 0, 0)
     assert row["counts"]["Linz"] == 1
     assert "gaps" not in d  # the gaps live on the profile pages now
     assert d["funnel"]["bySource"]["devjobs"]["active"] == 6
@@ -89,13 +89,14 @@ def test_dashboard_without_assessments(vault: Vault, store: JobStore) -> None:
 
 def test_dashboard_with_assessments_and_commute(vault: Vault, store: JobStore) -> None:
     fit, matcher = parts(vault, store)
-    llm = FakeLlm([verdict("apply", 70, ["Snowflake"]), verdict("no", 30, ["snowflake"])])
+    good, bad = verdict("apply", 70, ["Snowflake"]), verdict("no", 30, ["snowflake"])
+    llm = FakeLlm([reading(90, 80, 5), good, bad])  # the office manager is sorted out
     matcher.run(lambda agent: llm, LlmSettings())
     d = build_dashboard(store, fit, matcher, Commutes(vault), now=NOW)
     near = d["places"]["scenarios"][0]
     assert (near["assessed"], near["apply"]) == (2, 1)
     assert d["funnel"]["verdicts"] == {"apply": 1, "maybe": 0, "no": 1}
-    assert d["funnel"]["open"] == 0 and d["funnel"]["daysLeft"] == 0
+    assert d["funnel"]["open"] == 0 and d["funnel"]["passed"] == 2
     q = d["quality"]
     assert q["hitRate"] == 0.5 and q["sameProfile"] == 1.0
     assert q["aiMean"] == 50 and q["offset"] == q["prefilterMean"] - 50

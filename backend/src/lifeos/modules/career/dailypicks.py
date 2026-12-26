@@ -1,26 +1,25 @@
-"""The daily picks: every night a few applications start without the owner.
+"""The daily picks: every night the best of the board are written, and the board is filled.
 
 One run a night (worker job ``daily-picks``), always in this order:
 
-1. every application still in the column **New** moves to **Active**, where the writer takes it;
-2. the next postings are picked and started as applications in **New**.
+1. **Look again.** A pick in the column **New** whose verdict rests on other profiles or wishes
+   is assessed again; one that is no longer good goes to **Not now**.
+2. **Write.** The best ``write_per_day`` picks in New move to **Active**, where the writer takes
+   them; an application the owner started himself moves on top. A "maybe" never moves by itself.
+3. **Fill.** New is filled up to ``board_places``: a place for every region, the rest for the
+   best (:mod:`lifeos.modules.career.selection`).
 
-So a pick lies in New for a day. The owner deletes the ticket if he does not want it; without
-his doing it is written the next night. A run that broke off goes on where it stopped: the day's
-file says whether New was moved, so a fresh pick is never moved in the night it was made.
+A run that broke off goes on where it stopped: the day's file says whether step 2 is done, so a
+fresh pick is never moved in the night it was made.
 
-**Which postings.** Only a verdict of "apply", never a "maybe" to fill up. First the living
-scenarios with ``apply_order: 1``, then 2, …; within one turn the fit decides. The order is
-plain code. Before a posting is picked, its verdict must rest on the profiles and wishes as they
-are now (:meth:`Matcher.basis`); an older one is assessed again first.
+**What the owner sorts out.** A ticket in **Declined** never comes back. One in **Not now**, or
+one he deleted, stays away for ``away_days`` and then competes again like every other posting.
+Nothing is learned from it.
 
 **What the model checks.** The rule cannot see that a posting is the same job as one already
 applied to (another board, an agency for a known client) or that a sister company is meant. The
-model reads the next candidates against the applications of the last months and only says which
-of them to leave out; it never changes the order.
-
-Nothing is learned from what the owner does with a pick. A posting that was picked once, or
-whose application was abandoned, is only never picked again.
+model reads the chosen candidates against the applications of the last months and only says
+which of them to leave out.
 """
 
 from __future__ import annotations
@@ -39,10 +38,12 @@ from lifeos.agents.config import AgentDef, load_config
 from lifeos.agents.llm import Llm, LlmSettings
 from lifeos.core.extract.text import front_matter
 from lifeos.core.vault import STATE, Vault, write_atomic
+from lifeos.modules.applications.board import ACTIVE, DECLINED, NEW, NOT_NOW, BoardItem
 from lifeos.modules.applications.profile import ARCHIVE_DIR
-from lifeos.modules.applications.service import Applications
+from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
 from lifeos.modules.career.matcher import AGENT as MATCHER
-from lifeos.modules.career.matcher import Matcher, scenario_of, tag
+from lifeos.modules.career.matcher import Matcher, Plan, scenario_of, tag
+from lifeos.modules.career.selection import best_first, choose
 from lifeos.modules.jobsearch.store import JobStore
 from lifeos.modules.room.definitions import BlockDef
 
@@ -50,14 +51,16 @@ log = logging.getLogger("lifeos.career.dailypicks")
 
 BLOCK = "daily-picks"
 STATE_FILE = f"{STATE}/applications/daily-picks.json"
-PER_DAY = 3
+WRITE_PER_DAY = 3
+BOARD_PLACES = 6
+AWAY_DAYS = 14  # what the owner set aside stays away this long
 COMPANY_DAYS = 30  # one application per company in this many days
 KNOWN_DAYS = 180  # the applications the model compares with
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
-BATCH = 10  # candidates per check
-MAX_REFRESH = 15  # older verdicts assessed again per night
+MAX_REFRESH = 25  # older verdicts assessed again per night
 MAX_FAILURES = 3  # assessments that may fail before the run gives up (a usage limit)
+MAX_CHECKS = 12  # calls of the check per night
 KEEP_DAYS = 60
 
 Models = Callable[[AgentDef], Llm]
@@ -69,10 +72,10 @@ class PickCheck(BaseModel):
         description="same_job = the same position again; same_company = another position at the "
         "same employer; none = neither"
     )
-    against: Literal["none", "application", "candidate"] = Field(
+    against: Literal["none", "application", "set_aside", "candidate"] = Field(
         default="none",
-        description="whether it clashes with one of the applications or with an earlier "
-        "candidate of the list (application, when both)",
+        description="what it clashes with: an application, one the owner set aside, or an "
+        "earlier candidate of the list (application, when several)",
     )
     reason: str = Field(default="", description="a few words: with which one it clashes and why")
 
@@ -85,11 +88,14 @@ class PickChecks(BaseModel):
 class Pick:
     key: str
     scenario: str
-    turn: int
+    region: str
     fit: int
+    score: float  # the fit plus the points of the scenario
+    maybe: bool
     title: str
     company: str
     seen: str
+    item: BoardItem | None = None  # its ticket, when it was on the board before
 
 
 def read_state(vault: Vault) -> dict[str, Any]:
@@ -119,6 +125,7 @@ class DailyPicks:
                  settings: LlmSettings) -> None:  # fmt: skip
         self.vault, self.store, self.matcher = vault, store, matcher
         self.applications, self.models, self.settings = applications, models, settings
+        self._left = {"refresh": MAX_REFRESH, "failures": MAX_FAILURES}  # of this night
 
     # -- the night ------------------------------------------------------------------------------
 
@@ -127,14 +134,17 @@ class DailyPicks:
         block = self.matcher.definitions.block(BLOCK)
         if block is None:
             return []
-        today = self._today()
         state = read_state(self.vault)
         days: dict[str, Any] = state.setdefault("days", {})
-        day: dict[str, Any] = days.setdefault(today.isoformat(), {"moved": None, "picks": []})
+        day: dict[str, Any] = days.setdefault(
+            self._today().isoformat(), {"moved": None, "picks": []}
+        )
         events: list[str] = []
+        self._left = {"refresh": MAX_REFRESH, "failures": MAX_FAILURES}
         try:
             if day["moved"] is None:
-                moved = self.applications.activate_new()
+                events += self._look_again()
+                moved = self._write(int(block.setting("write_per_day", WRITE_PER_DAY)))
                 day["moved"] = moved
                 self._save(state)
                 events += [f"#{n} moved to Active" for n in moved]
@@ -148,90 +158,195 @@ class DailyPicks:
         self._save(state)
         return events
 
+    # -- what lies in New -------------------------------------------------------------------------
+
+    def waiting(self) -> tuple[list[Pick], list[BoardItem]]:
+        """The tickets in New: the picks, and what the owner started himself."""
+        index = self.applications.index()
+        picks: list[Pick] = []
+        own: list[BoardItem] = []
+        for number, item in sorted(self.applications.board().items()):
+            if item.status != NEW or item.state != "OPEN":
+                continue
+            entry = index[str(number)]
+            if entry.get("picked"):
+                picks.append(self._pick_of(entry, item))
+            else:
+                own.append(item)
+        return picks, own
+
+    def _pick_of(self, entry: dict[str, Any], item: BoardItem) -> Pick:
+        """The pick behind a ticket, by its verdict of today."""
+        key = str(entry.get("posting") or "")
+        row = self.store.row(key) or {}
+        verdict = self._verdict(key)
+        scenario = scenario_of(row.get("places"))
+        fit = int(verdict.get("fit") or 0)
+        return Pick(key, scenario, self._regions().get(scenario, scenario), fit,
+                    fit + self.matcher.points().get(scenario, 0.0),
+                    verdict.get("recommendation") != "apply", str(entry.get("title") or ""),
+                    str(entry.get("company") or ""), str(row.get("first_seen") or ""),
+                    item)  # fmt: skip
+
+    def _verdict(self, key: str) -> dict[str, Any]:
+        record: dict[str, Any] = self.matcher.load([key]).get(key) or {}
+        return cast("dict[str, Any]", record.get("assessment") or {})
+
+    def _look_again(self) -> list[str]:
+        """Picks whose verdict rests on other profiles or wishes: assess them again and set
+        aside what is no longer good."""
+        events: list[str] = []
+        picks, _ = self.waiting()
+        again = set(self._stale(picks))
+        for pick in picks:
+            if pick.key not in again or not self._assess(pick.key, events):
+                continue
+            verdict = self.matcher.load([pick.key])[pick.key]["assessment"]
+            if not self._good(verdict) and pick.item is not None:
+                self.applications.move(pick.item, NOT_NOW)
+                events.append(f"#{pick.item.number} set aside: the AI now says "
+                              f"{verdict['recommendation']}, fit {verdict['fit']}")  # fmt: skip
+        return events
+
+    def _good(self, verdict: dict[str, Any]) -> bool:
+        said = verdict.get("recommendation")
+        return said == "apply" or (
+            said == "maybe" and int(verdict.get("fit") or 0) >= self._plan().maybe_fit
+        )
+
+    def _write(self, count: int) -> list[int]:
+        picks, own = self.waiting()
+        best = [p for p in best_first(picks) if not p.maybe][: max(count, 0)]
+        items = own + [p.item for p in best if p.item is not None]
+        for item in sorted(items, key=lambda i: i.number):
+            self.applications.move(item, ACTIVE)
+        return sorted(i.number for i in items)
+
+    # -- filling the board ------------------------------------------------------------------
+
     def _fill(self, block: BlockDef, state: dict[str, Any], day: dict[str, Any],
               events: list[str]) -> None:  # fmt: skip
-        wanted = max(int(block.setting("per_day", PER_DAY)), 0)
+        places = max(int(block.setting("board_places", BOARD_PLACES)), 0)
+        away = max(int(block.setting("away_days", AWAY_DAYS)), 0)
         left_out: set[str] = set()  # this night only
-        refreshed = failures = 0
-        while len(day["picks"]) < wanted:
-            batch = self._next(state, left_out)[:BATCH]
+        for _ in range(MAX_CHECKS):
+            there, own = self.waiting()
+            free = places - len(there) - len(own)
+            if free <= 0:
+                return
+            candidates = [p for p in self.candidates(state, away) if p.key not in left_out]
+            batch = choose(candidates, free, {p.region for p in there})
             if not batch:
-                day["note"] = "no further posting with a verdict of apply"
+                day["note"] = f"{free} places stay empty: no further good posting"
                 return
             stale = self._stale(batch)
-            if stale:
-                key = stale[0]
-                if refreshed >= MAX_REFRESH:
-                    left_out.update(stale)
-                    continue
-                try:
-                    self._assess(key)
-                    refreshed += 1
-                except Exception as exc:
-                    log.exception("assessing %s again failed", key)
-                    failures += 1
-                    if failures >= MAX_FAILURES:
-                        raise
-                    left_out.add(key)
-                    events.append(f"{key} left out, assessing it again failed: {exc}")
+            if stale:  # the order may change with the new verdicts: choose again
+                for key in stale:
+                    if not self._assess(key, events):
+                        left_out.add(key)
                 continue
             for pick, check in self._checked(block, batch):
-                left_out.add(pick.key)
-                if check is not None:
-                    if check.clash == "same_job" and check.against == "application":
-                        state.setdefault("same", {})[pick.key] = check.reason
-                    events.append(f"{pick.title} at {pick.company} left out: {check.reason}")
-                    continue
-                if len(day["picks"]) < wanted:
+                if check is None:
                     self._start(pick, state, day)
                     events.append(f"picked {pick.title} at {pick.company} ({pick.scenario}, "
-                                  f"fit {pick.fit})")  # fmt: skip
+                                  f"fit {pick.fit}{', maybe' if pick.maybe else ''})")  # fmt: skip
+                    continue
+                left_out.add(pick.key)
+                if check.clash == "same_job" and check.against == "application":
+                    state.setdefault("same", {})[pick.key] = check.reason
+                events.append(f"{pick.title} at {pick.company} left out: {check.reason}")
+        day["note"] = "stopped after many candidates were left out; the next night goes on"
 
     def _start(self, pick: Pick, state: dict[str, Any], day: dict[str, Any]) -> None:
         label = self._labels().get(pick.scenario, pick.scenario)
-        # noted first: a posting is never picked twice, whatever happens while it starts
-        state.setdefault("picked", []).append(pick.key)
-        self._save(state)
-        try:
-            started = self.applications.start(posting_key=pick.key,
-                                              picked=f"{label}, fit {pick.fit}")  # fmt: skip
-        except Exception:
-            if not (self.store.entry(pick.key) or {}).get("application"):
-                state["picked"].remove(pick.key)
-            raise
-        day["picks"].append({"key": pick.key, "ticket": started["issue"], "title": pick.title,
+        why = f"{label}, fit {pick.fit}{', maybe' if pick.maybe else ''}"
+        if pick.item is not None:
+            self.applications.bring_back(pick.item, why)
+            ticket = pick.item.number
+        else:
+            ticket = self.applications.start(posting_key=pick.key, picked=why,
+                                             maybe=pick.maybe)["issue"]  # fmt: skip
+        picked: list[str] = state.setdefault("picked", [])
+        if pick.key not in picked:
+            picked.append(pick.key)
+        day["picks"].append({"key": pick.key, "ticket": ticket, "title": pick.title,
                              "company": pick.company, "scenario": pick.scenario,
-                             "fit": pick.fit})  # fmt: skip
+                             "fit": pick.fit, "maybe": pick.maybe,
+                             "again": pick.item is not None})  # fmt: skip
         self._save(state)
 
     # -- the candidates ---------------------------------------------------------------------------
 
-    def ranked(self) -> list[Pick]:
-        """Every open posting with a verdict of apply, in the order they are picked."""
-        turns = {s.key: s.apply_order or 10**6 for s in self.matcher.fit.scenarios()}
+    def candidates(self, state: dict[str, Any], away: int = AWAY_DAYS) -> list[Pick]:
+        """Every posting that may go on the board: good verdicts without an application, and
+        what the owner set aside long enough ago."""
+        regions, points = self._regions(), self.matcher.points()
+        never = {*state.get("same", {}), *self._resting(away)}
         found: list[Pick] = []
-        for r in self.store.appliable():
-            scenario = scenario_of(r["places"])
-            if scenario in turns:
-                found.append(Pick(f"{r['source']}:{r['id']}", scenario, turns[scenario],
-                                  int(r["fit"] or 0), str(r["title"] or ""),
-                                  str(r["company"] or ""), str(r["first_seen"] or "")))  # fmt: skip
-        found.sort(key=lambda p: p.seen, reverse=True)  # the newest wins a tie
-        return sorted(found, key=lambda p: (p.turn, -p.fit))
+        for r in self.store.appliable(self._plan().maybe_fit):
+            key, scenario = f"{r['source']}:{r['id']}", scenario_of(r["places"])
+            if scenario not in points or key in never:
+                continue
+            fit = int(r["fit"] or 0)
+            found.append(Pick(key, scenario, regions[scenario], fit, fit + points[scenario],
+                              r["recommendation"] != "apply", str(r["title"] or ""),
+                              str(r["company"] or ""), str(r["first_seen"] or "")))  # fmt: skip
+        return found + self._rested(away)
 
-    def _next(self, state: dict[str, Any], left_out: set[str]) -> list[Pick]:
-        never = {*state.get("picked", []), *state.get("same", {}), *left_out,
-                 *(str(a.get("posting") or "") for a in self._abandoned())}  # fmt: skip
-        return [p for p in self.ranked() if p.key not in never]
+    def _resting(self, away: int) -> set[str]:
+        """Postings whose ticket the owner deleted less than ``away`` days ago."""
+        since = (self._today() - timedelta(days=away)).isoformat()
+        return {str(a["posting"]) for a in self._abandoned()
+                if a.get("posting") and str(a["left"]) > since}  # fmt: skip
+
+    def _rested(self, away: int) -> list[Pick]:
+        """Tickets that have been in Not now for ``away`` days, still online and still good."""
+        since = (self.matcher.clock() - timedelta(days=away)).isoformat()
+        index, moved = self.applications.index(), self._column_since()
+        out: list[Pick] = []
+        for number, item in self.applications.board().items():
+            if item.status != NOT_NOW or not moved.get(number) or moved[number] > since:
+                continue
+            pick = self._pick_of(index[str(number)], item)
+            row = self.store.row(pick.key)
+            verdict = self._verdict(pick.key)
+            if row and not row.get("gone_at") and row.get("reach") and self._good(verdict):
+                out.append(pick)
+        return out
+
+    def _column_since(self) -> dict[int, str]:
+        """Since when every ticket is in its column, as the board watcher saw it."""
+        try:
+            found: Any = json.loads(
+                self.vault.resolve(BOARD_STATE_FILE).read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return {}
+        rows = cast("dict[str, dict[str, Any]]", found).values()
+        return {int(r["issue"]): str(r.get("since") or "") for r in rows
+                if r.get("status") == NOT_NOW}  # fmt: skip
 
     def _stale(self, batch: list[Pick]) -> list[str]:
         basis = self.matcher.basis()
         records = self.matcher.load([p.key for p in batch])
         return [p.key for p in batch if (records.get(p.key) or {}).get("basis") != basis]
 
-    def _assess(self, key: str) -> None:
+    def _assess(self, key: str, events: list[str]) -> bool:
+        """Assess a posting again; False when it did not work or enough were assessed."""
+        if self._left["refresh"] <= 0:
+            return False
+        self._left["refresh"] -= 1
         agent = self.matcher.configured(self._matcher_agent())
-        self.matcher.assess(key, agent, self.models(agent), self.settings, kind="refresh")
+        try:
+            self.matcher.assess(key, agent, self.models(agent), self.settings, kind="refresh")
+        except Exception as exc:
+            log.exception("assessing %s again failed", key)
+            self._left["failures"] -= 1
+            if self._left["failures"] <= 0:
+                raise
+            events.append(f"{key} left out, assessing it again failed: {exc}")
+            return False
+        return True
 
     # -- the check --------------------------------------------------------------------------------
 
@@ -239,10 +354,11 @@ class DailyPicks:
                  batch: list[Pick]) -> list[tuple[Pick, PickCheck | None]]:  # fmt: skip
         """Every candidate with the reason to leave it out (None = it may be picked)."""
         days = max(int(block.setting("company_days", COMPANY_DAYS)), 0)
-        known = self._known()
+        own = {p.key for p in batch}  # a ticket that comes back does not clash with itself
+        known = [a for a in self._known() if a.get("posting") not in own]
         since = (self._today() - timedelta(days=days)).isoformat()
         lines = [f"- {a['created']}: {a['title']} at {a['company']}"
-                 + (" (abandoned by the owner)" if a.get("abandoned")
+                 + (" (set aside by the owner)" if a.get("abandoned")
                     else " [recent]" if a["created"] >= since else "")
                  for a in known]  # fmt: skip
         listing: list[str] = []
@@ -281,9 +397,12 @@ class DailyPicks:
     def _known(self) -> list[dict[str, Any]]:
         """The applications of the last months, newest first, with the abandoned ones."""
         since = (self._today() - timedelta(days=KNOWN_DAYS)).isoformat()
+        # what he sorted out on the board is no application: the company stays free
+        aside = {n for n, i in self.applications.board().items() if i.status in (NOT_NOW, DECLINED)}
         running = [{"title": str(e.get("title") or ""), "company": str(e.get("company") or ""),
-                    "created": str(e.get("created") or "")[:10], "posting": e.get("posting")}
-                   for e in self.applications.index().values()]  # fmt: skip
+                    "created": str(e.get("created") or "")[:10], "posting": e.get("posting"),
+                    "abandoned": int(n) in aside}
+                   for n, e in self.applications.index().items()]  # fmt: skip
         rows: list[dict[str, Any]] = [*running, *self._abandoned()]
         rows = [a for a in rows if str(a["created"]) >= since]
         return sorted(rows, key=lambda a: a["created"], reverse=True)
@@ -300,6 +419,7 @@ class DailyPicks:
             out.append({"title": str(front.get("position") or ""),
                         "company": str(front.get("company") or ""),
                         "created": str(front.get("created") or "")[:10],
+                        "left": str(front.get("abandoned") or "")[:10],
                         "posting": front.get("posting"), "abandoned": True})  # fmt: skip
         return out
 
@@ -314,6 +434,12 @@ class DailyPicks:
 
     def _labels(self) -> dict[str, str]:
         return {s.key: s.label for s in self.matcher.fit.scenarios()}
+
+    def _regions(self) -> dict[str, str]:
+        return {s.key: s.region or s.key for s in self.matcher.fit.scenarios()}
+
+    def _plan(self) -> Plan:
+        return self.matcher.plan() or Plan()
 
     def _today(self) -> date:
         return self.matcher.clock().astimezone(self.matcher.tz).date()

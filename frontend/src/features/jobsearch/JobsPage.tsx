@@ -143,7 +143,7 @@ function Catalogue() {
             <Select value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value as PostingsFilter["sort"] })}>
               <option value="new">newest first</option>
               <option value="match">AI recommendation</option>
-              <option value="fit">best prefilter fit</option>
+              <option value="fit">best keyword fit</option>
             </Select>
           </label>
           <label className="flex items-center gap-2">
@@ -169,7 +169,7 @@ function Catalogue() {
             </Select>
           </label>
           {check("reach", "Reachable", "One of your living scenarios holds for the posting")}
-          {check("passed", "Passes the prefilter", "Reachable and a fit of at least the pass mark of its source")}
+          {check("passed", "Passed the reading", "Reachable, and the AI saw a chance when it read the text")}
           {check("applied", "In application")}
           {check("duplicates", "Show duplicates")}
           {check("gone", "Show offline postings")}
@@ -228,7 +228,7 @@ function SourcesCard() {
       {matcher?.configured && (
         <p className="text-xs text-slate-500">
           On request today: {matcher.manualToday}/{matcher.manualLimit}
-          {matcher.queued ? ` · ${matcher.queued} waiting` : ""} · quotas per board are set in agents/job-matcher.md
+          {matcher.queued ? ` · ${matcher.queued} waiting` : ""} · settings: control room, Job search
         </p>
       )}
     </Card>

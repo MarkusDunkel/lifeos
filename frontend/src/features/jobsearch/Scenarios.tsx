@@ -12,9 +12,14 @@ const th = "px-2 py-1.5 text-left font-medium";
 const td = "px-2 py-1.5 align-top";
 const num = "px-2 py-1.5 text-right align-top tabular-nums";
 
+/** "+10", "0", "−10". */
+export function pointsText(points: number): string {
+  return points > 0 ? `+${points}` : points < 0 ? `−${-points}` : "0";
+}
+
 export type ScenarioColumn<T extends ScenarioInfo> = { label: string; title?: string; value: (s: T) => ReactNode };
 
-/** One row per scenario: where it holds, what to negotiate, its share, then ``extra`` columns. */
+/** One row per scenario: where it holds, what to negotiate, its points, then ``extra`` columns. */
 export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { rows: T[]; extra?: ScenarioColumn<T>[] }) {
   return (
     <div className="overflow-x-auto">
@@ -26,8 +31,8 @@ export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { ro
             <th className={th} title="Not a condition for a recommendation: what you want to negotiate in the interview">
               To negotiate
             </th>
-            <th className={`${th} text-right`} title="Percent of the places of every stage: prescreen, assessment, suggestions">
-              Share
+            <th className={`${th} text-right`} title="Added to the fit when postings are picked for the board: a better place may outweigh a slightly better fit">
+              Points
             </th>
             {extra.map((c) => (
               <th key={c.label} className={`${th} text-right`} title={c.title}>
@@ -45,7 +50,7 @@ export function ScenarioTable<T extends ScenarioInfo>({ rows, extra = [] }: { ro
               </td>
               <td className={td}>{s.area}</td>
               <td className={td}>{s.condition || "–"}</td>
-              <td className={num}>{s.share} %</td>
+              <td className={num}>{pointsText(s.points)}</td>
               {extra.map((c) => (
                 <td key={c.label} className={num}>
                   {c.value(s)}
@@ -73,7 +78,8 @@ export function ScenariosButton() {
         <Dialog title="Living scenarios" wide onClose={() => setOpen(false)}>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Where a job may be and how you would live with it. A posting gets the first scenario of the list it lies in.
-            Every stage splits its places by the shares, and the postings of a scenario only compete with each other.
+            The AI reads every posting in a scenario. For the board the points are added to the fit, and every region has a
+            place of its own.
             Home office is for the interview: the AI only says no when a posting rules it out and the scenario needs it.
             Minutes are by car, one way, without traffic.
           </p>
@@ -81,7 +87,7 @@ export function ScenariosButton() {
             rows={scenarios}
             extra={[
               { label: "Postings", title: "Online postings in this scenario", value: (s) => s.reach },
-              { label: "Pass", title: "Of these, how many pass the prefilter", value: (s) => s.passed },
+              { label: "Pass", title: "Of these, how many passed the reading of the AI", value: (s) => s.passed },
             ]}
           />
           <p className="text-xs text-slate-500">Set in Career/Applications/Master/personal.yaml (scenarios).</p>

@@ -8,8 +8,8 @@ status: bestand
 Der Betreiber sieht, welche Stellen es gibt, was die KI davon empfiehlt, und startet von hier Bewerbungen.
 
 ## Aufbau
-- Die Seite liegt unter `/jobs` und hat Reiter: *Recommendations* (was die KI empfiehlt, mit Ja oder Nein
-  des Betreibers), *AMS* (Stellen, die das Arbeitsmarktservice zuweist, FN-03.01), *Catalogue* (alle
+- Die Seite liegt unter `/jobs` und hat Reiter: *Suggestions* (jede Stelle, die die KI empfiehlt, und jedes
+  gute „vielleicht“), *AMS* (Stellen, die das Arbeitsmarktservice zuweist, FN-03.01), *Catalogue* (alle
   Inserate aller Quellen), *Map* und *Dashboard*.
 - Der Reiter steht in der Adresse (`?view=ams`), damit er sich verlinken lässt.
 
@@ -17,4 +17,4 @@ Der Betreiber sieht, welche Stellen es gibt, was die KI davon empfiehlt, und sta
 - Keine.
 
 ## Offene Fragen
-- Recommendations, Catalogue, Map und Dashboard gab es vor dem Baum; ihre Knoten fehlen noch.
+- Suggestions, Catalogue, Map und Dashboard gab es vor dem Baum; ihre Knoten fehlen noch.

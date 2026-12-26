@@ -15,7 +15,6 @@ from lifeos.agents.runlog import runlog_path
 from lifeos.core.times import parse_iso
 from lifeos.core.vault import STATE, Vault, VaultPathError
 from lifeos.modules.career.matcher import STATE_FILE as MATCHER_STATE
-from lifeos.modules.career.matcher import daily_limits
 from lifeos.modules.control.catalog import WORKFLOW_AGENTS, Catalog
 from lifeos.modules.planning.planner import STATE_FILE as PLANNER_STATE
 
@@ -64,7 +63,7 @@ def _matcher_today(vault: Vault, today: str) -> tuple[int, int]:
 
 def _limit(agent: str, raw: dict) -> int | None:
     if agent == MATCHER:
-        return sum(daily_limits(raw).values()) + int(raw.get("manual_limit", 20))
+        return None  # it assesses whatever passed the reading
     if "daily_limit" in raw:
         return int(raw["daily_limit"])
     return None
@@ -208,11 +207,7 @@ def agent_quotas(
         note = ""
         if name == MATCHER:
             auto, manual = _matcher_today(vault, today)
-            auto_limit = sum(daily_limits(agent.raw).values())
-            manual_limit = int(agent.raw.get("manual_limit", 20))
-            note = f"automatic {auto} of {auto_limit}, on request {manual} of {manual_limit}"
-            if auto >= auto_limit and not exhausted:
-                note += " – automatic runs used up, requests still work"
+            note = f"automatic {auto}, on request {manual}"
         # the board agents share one job ("agents"): their calls are told apart by `detail`
         shared = {p.job or p.id for p in catalog.processes if WORKFLOW_AGENTS in p.ai}
         jobs = {p.job or p.id for p in catalog.processes if name in p.ai} - shared

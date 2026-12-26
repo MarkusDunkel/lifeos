@@ -184,7 +184,12 @@ def whatsapp_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
 
 def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], JobResult]:
     """Poll the applications board and run the handler of each column change once;
-    release the postings of applications whose ticket was deleted."""
+    release the postings of applications whose ticket was deleted; read the owner's comments
+    on what waits in New."""
+    from dataclasses import replace
+
+    from lifeos.agents.config import load_config
+    from lifeos.agents.workflows import llm_settings
     from lifeos.connectors.github.client import GitHubClient, GitHubError
     from lifeos.core.db import Database
     from lifeos.core.files import FileStore
@@ -200,6 +205,10 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
         split_project,
     )
     from lifeos.modules.applications.service import BOARD_STATE_FILE, Applications
+    from lifeos.modules.applications.sorting import MODEL as SORTING_MODEL
+    from lifeos.modules.applications.sorting import Sorting
+    from lifeos.modules.career.matcher import AGENT as MATCHER
+    from lifeos.modules.career.matcher import default_llm_for
     from lifeos.modules.jobsearch.store import JobStore
     from lifeos.modules.room.applications import ApplicationRoom, owner_comments
     from lifeos.modules.room.definitions import Definitions
@@ -225,6 +234,13 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
                 definitions=Definitions(vault))  # fmt: skip
     rooms = ApplicationRoom(room, vault, files, applications, repairs=False)
 
+    def small_model() -> Any:
+        """The model that reads the owner's comments, on the job matcher's billing."""
+        agent = load_config(vault).agents.get(MATCHER)
+        if agent is None:
+            raise LookupError(f"no agent {MATCHER!r}: its billing is used to read comments")
+        return default_llm_for(llm_settings(settings))(replace(agent, model=SORTING_MODEL))
+
     def run() -> JobResult:
         if not settings.github_token or not settings.applications_project:
             return JobResult("skipped", "LIFEOS_GITHUB_TOKEN / LIFEOS_APPLICATIONS_PROJECT not set")
@@ -246,6 +262,7 @@ def applications_board_job(settings: Settings, git: GitSync) -> Callable[[], Job
             rooms.comments = order
             events = watcher.poll()
             events += applications.reconcile({item.item_id for item in watcher.items})
+            events += Sorting(vault, applications, small_model, order).run(watcher.items)
             rooms.observe(watcher.items)
             events += room.run_repairs()
             events += _room_manager(settings, vault, room, gh).run()

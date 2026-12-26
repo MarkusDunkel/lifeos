@@ -23,7 +23,7 @@ criteria:
 ## Meaning
 
 The pool is fed: each job board brought new postings within a day. A board that falls silent
-starves its share of the suggestions without anybody noticing.
+is missing from the suggestions without anybody noticing.
 
 ## Subject
 

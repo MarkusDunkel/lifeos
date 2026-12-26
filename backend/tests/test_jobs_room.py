@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from test_career_matcher import verdict
-from test_jobs_loops import NOW, Models, city, matcher, screening, store, vault  # noqa: F401
+from test_career_matcher import FakeLlm, verdict
+from test_jobs_loops import NOW, Models, Reader, city, matcher, store, vault  # noqa: F401
 from test_room import Setup, setup  # noqa: F401
 
 from lifeos.agents.llm import LlmSettings
@@ -92,17 +93,15 @@ def test_the_day_of_the_job_search_is_checked(vault: Vault, store: JobStore, tmp
     room, check = jobs_room(vault, store, m, tmp_path)
     # before the matcher's first round only collecting and scoring can be checked
     assert [s.contract for s in check.check()] == ["J1", "J2"]
-    models = Models([verdict("apply", 90 - n) for n in range(5)],
-                    [screening({1: 20, 2: 30, 3: 90, 4: 80, 5: 50, 6: 10}),
-                     screening({1: 60, 2: 70})])  # fmt: skip
-    m.run(models, LlmSettings(), per_tick=5)
+    models = Models([verdict("apply", 90 - n) for n in range(9)], Reader({"Office Clerk": 5}))
+    m.run(models, LlmSettings())
     states = {s.contract: s for s in check.check()}
     assert {k: s.status for k, s in states.items()} == dict.fromkeys(
         ("J1", "J2", "J3", "J4", "J5", "J6"), GREEN
     )
-    assert states["J4"].fields["assessed"]["Near A"] >= 1
-    assert states["J5"].note == "assessed 5 of 5"
-    assert states["J6"].note.startswith("today 3/3")
+    assert states["J3"].fields["screened"] == {"Near A": 7, "Wider A": 0, "Flat": 2, "Remote": 0}
+    assert states["J5"].note == "assessed 9 today · 0 wait"  # the clerk was the sample
+    assert states["J6"].note == "today 9 · seven days 9"
 
     # a board that fell silent turns J1 red; the other contracts stay as they are
     store.add([city("q1", "Data Engineer", ["SQL"]).model_copy(update={"source": "quiet"})],
@@ -114,21 +113,23 @@ def test_the_day_of_the_job_search_is_checked(vault: Vault, store: JobStore, tmp
     assert next(c for c in room.pipeline()["contracts"] if c["id"] == "J1")["status"] == RED
 
 
-def test_a_scenario_left_out_by_the_prescreen_turns_j3_red_only_late(
+def test_postings_nobody_read_for_a_day_turn_j3_red(
     vault: Vault, store: JobStore, tmp_path
 ) -> None:  # noqa: F811
-    store.add([city("c1", "Data Engineer", ["SQL", "Python", "Spark"])])
     m = matcher(vault, store)
-    m.run(Models([verdict()], [screening({1: 60})]), LlmSettings(), per_tick=1)
-    # a new posting waits while the prescreen has screened nothing today
-    store.add([city("c2", "Senior Data Engineer", ["SQL", "Python", "Airflow"])])
-    m.status = lambda: {**type(m).status(m), "screenedByScenario": {}}  # type: ignore[method-assign]
+    m.run(Models([verdict() for _ in range(9)]), LlmSettings())
     room, check = jobs_room(vault, store, m, tmp_path)
-    # in the morning the next rounds may still reach it
+    new = [city(f"c{n}", "Data Engineer", ["SQL"]) for n in range(51)]
+    store.add(new, at=(NOW - timedelta(hours=2)).isoformat())
+    m.fit.refresh(5)
+    assert check.check(("J3",))[0].status == GREEN  # they came just now
+    m.clock = lambda: NOW + timedelta(hours=14)  # the same day, a day later for nobody
     assert check.check(("J3",))[0].status == GREEN
-    m.clock = lambda: NOW.replace(hour=13)
+    store.add([p.model_copy(update={"id": f"old{p.id}", "company": f"Old {p.id}"}) for p in new],
+              at=(NOW - timedelta(hours=30)).isoformat())  # fmt: skip
+    m.fit.refresh(5)
     late = check.check(("J3",))[0]
-    assert late.status == RED and "nothing screened today" in late.reason
+    assert late.status == RED and "51 postings listed more than 24 h ago" in late.reason
 
 
 def test_thresholds_and_settings_come_from_the_vault(vault: Vault, store: JobStore) -> None:  # noqa: F811
@@ -139,18 +140,19 @@ def test_thresholds_and_settings_come_from_the_vault(vault: Vault, store: JobSto
                   encoding="utf-8")  # fmt: skip
     selection = folder / "Blocks" / "Selection.md"
     selection.write_text(selection.read_text(encoding="utf-8").replace(
-        "suggestions_per_day:\n", "suggestions_per_day: 9\n"), encoding="utf-8")  # fmt: skip
+        "maybe_fit:\n", "maybe_fit: 65\n"), encoding="utf-8")  # fmt: skip
     prescreen = folder / "Blocks" / "Prescreen.md"
     prescreen.write_text(prescreen.read_text(encoding="utf-8").replace(
         "model:\n", "model: tiny-model\n", 1), encoding="utf-8")  # fmt: skip
     m = matcher(vault, store)
     plan = m.plan()
-    assert plan is not None and (plan.suggestions, plan.assessments) == (9, 5)
+    assert plan is not None and (plan.maybe_fit, plan.samples) == (65, 1)
     from lifeos.agents.config import load_config
 
     agent = configured(load_config(vault).agents["job-matcher"], m.definitions)
     assert agent.raw["models"]["screen"] == "tiny-model"
-    m.run(Models([verdict() for _ in range(5)], []), LlmSettings(), per_tick=1)
+    m.run(lambda agent: Reader(default=5) if agent.model == "tiny-model" else FakeLlm([verdict()]),
+          LlmSettings())  # fmt: skip
     m.status = lambda: {**type(m).status(m), "failedToday": 9}  # type: ignore[method-assign]
     room, check = jobs_room(vault, store, m, vault.root)
     assert {s.contract: s.status for s in check.check(("J5",))} == {"J5": GREEN}

@@ -31,10 +31,11 @@ INTERVIEW_3 = "3rd+ Interview"
 OFFER = "Offer"
 ACCEPTED = "Accepted"
 REJECTED = "Rejected"
-DECLINED = "Declined"
+DECLINED = "Declined"  # sorted out for good
+NOT_NOW = "Not now"  # sorted out for a while: the posting may come back
 COLUMNS = [
-    NEW, ACTIVE, IN_REVIEW, SENT, INTERVIEW_1, INTERVIEW_2, INTERVIEW_3,
-    OFFER, ACCEPTED, REJECTED, DECLINED,
+    NEW, DECLINED, NOT_NOW, ACTIVE, IN_REVIEW, SENT, INTERVIEW_1, INTERVIEW_2, INTERVIEW_3,
+    OFFER, ACCEPTED, REJECTED,
 ]  # fmt: skip
 CLOSING = {ACCEPTED, REJECTED, DECLINED}
 # a ticket here says the application got the owner invited

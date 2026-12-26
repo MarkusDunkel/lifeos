@@ -1,33 +1,29 @@
-"""The AI stages of the job pipeline: prescreen, assessment and suggestions, per scenario.
+"""The AI stages of the job pipeline: reading, assessment and suggestions.
 
-The rule prefilter (``prefilter.py``) is cheap and runs for every posting. What passes it
-competes **within its living scenario** for that scenario's places of the day: every stage
-splits its places by the scenarios' shares (``share:`` in the personal data, see
-:mod:`lifeos.modules.career.selection`), so a posting in the country never has to beat one
-from the city. Sources are not rationed; they are only watched. The numbers per day are in
-``agents/job-matcher.md`` (``assessments_per_day``, ``screen_per_day``, ``suggestions_per_day``,
-``sample_slots``, ``pass_fit`` – ``"*"`` or per scenario):
+No keyword decides about a posting. Code only checks the place (a living scenario holds, see
+``prefilter.py``); every posting in reach is then read by a model:
 
-1. **prescreen** (``screen_per_day``, 0 = off) – a cheap model reads the title and the
-   beginning of the best prefiltered postings of a scenario in batches and scores them 0–100
-   against the profiles and the owner's wishes. The assessment then takes the best screened
-   ones of a scenario instead of trusting the rules' ranking.
-2. **assessment** – per posting a web research on the company and the role
-   (``max_searches``) and a structured verdict (:class:`Assessment`): apply / maybe / no ("no"
-   only for hard knock-outs), a fit, strengths, gaps, red flags, open questions, and the skills
-   the posting asks for with their importance (the evidence for the profile loop).
-3. **suggestions** (``suggestions_per_day``) – per scenario the assessed postings the AI did not
-   rule out, by the AI's fit. The owner's only answer is to start an application.
+1. **reading** (block ``prescreen``) – a cheap model reads the whole text of every posting in
+   reach once, in batches, and scores it 0–100 against the active profiles and the wishes.
+   From ``read_mark`` on it goes to the assessment. A posting is read again only when the
+   profiles or the wishes change (:meth:`Matcher.basis`).
+2. **assessment** (block ``assessment``) – every posting that passed gets a web research on the
+   company and the role (``max_searches``) and a structured verdict (:class:`Assessment`):
+   apply / maybe / no ("no" only for hard knock-outs), a fit, strengths, gaps, open questions,
+   and the skills the posting asks for (the evidence for the profile loop). A good verdict from
+   before a change of the profiles or wishes is made again when nothing new waits.
+3. **suggestions** – every "apply", and every "maybe" from ``maybe_fit`` on, is on the Jobs page;
+   the daily picks take the board's postings from the same pool.
 
-``sample_slots`` of the assessments go to postings *below* the cut (a low prescreen or a
-fit just under the pass mark), again by scenario: without them the pipeline would only ever
-learn from what it already selects. Postings the owner asks for ("Assess") come first, up to
-``manual_limit`` a day.
+There is no limit per day. A round has a time budget (``round_minutes``) and makes its model
+calls side by side (``parallel``), so the worker's other jobs get their turn; what is left goes
+on in the next round. The order only says who comes first: the points of the living scenario,
+then the score or the newest posting. ``sample_slots`` assessments a day go to postings the
+reading sorted out: they show whether it is too strict. Postings the owner asks for ("Assess")
+come first, up to ``manual_limit`` a day.
 
-Assessments are stored in the pool (``job_assessments``) with the signature of the profiles
-they were made against; when the profiles change, an assessment is shown as outdated (it is
-not redone automatically – that would cost every time). Every decision of the AI stages is
-also written to the trace (``job_trace``) with the version of its inputs.
+Assessments are stored in the pool (``job_assessments``); every decision is also written to the
+trace (``job_trace``) with the version of its inputs.
 
 Nothing is learned from which postings the owner applies to: the measure is what he wrote down
 himself, his job profiles and his wishes (``Career/Wishes.md``). A profile names the level the
@@ -39,12 +35,15 @@ model calls.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import logging
 import random
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -54,14 +53,13 @@ from pydantic import BaseModel, Field
 
 from lifeos.agents.config import AgentDef, load_config
 from lifeos.agents.llm import Llm, LlmSettings, Usage, default_llm
+from lifeos.agents.team import AgentBlocked
 from lifeos.core.locks import FileLock
 from lifeos.core.vault import STATE, Vault, write_atomic
 from lifeos.modules.applications.profile import GUIDE_FILE, MASTER_FILE
-from lifeos.modules.career.prefilter import PASS_FIT, Fit, FitIndex, fit_from
+from lifeos.modules.career.prefilter import Fit, FitIndex, fit_from
 from lifeos.modules.career.profiles import OVERVIEW_FILE, CareerFiles, skill_key
 from lifeos.modules.career.scenarios import NO_ROUTE, Scenario
-from lifeos.modules.career.scenarios import shares as scenario_shares
-from lifeos.modules.career.selection import neediest, slots
 from lifeos.modules.jobsearch.decisions import DECISIONS_FILE, WISHES_FILE, Decisions
 from lifeos.modules.jobsearch.model import Posting
 from lifeos.modules.jobsearch.store import JobStore, split_key
@@ -73,11 +71,13 @@ AGENT = "job-matcher"
 ROOT = f"{STATE}/jobsearch"
 QUEUE_FILE = f"{ROOT}/assess-queue.json"
 STATE_FILE = f"{ROOT}/matcher.json"  # runs per day
-PER_TICK = 3  # assessments per worker round, so a round stays short
-SCREEN_BATCH = 10  # postings per prescreen call
-SCREEN_CALLS = 2  # prescreen calls per worker round
+READ_BATCH = 8  # postings per reading call
+READ_CHARS = 6000  # of a posting's text; hardly any posting is longer
+READ_MARK = 30  # from this score on a posting is assessed
+MAYBE_FIT = 50  # a "maybe" from this fit on is good enough to be shown
+ROUND_MINUTES = 5
+PARALLEL = 4  # model calls side by side
 SKILLS_PER_TICK = 4  # older assessments whose skills are read per round
-SAMPLE_BELOW = 15  # sample postings up to this many points under the pass mark
 RANK = {"apply": 0, "maybe": 1, None: 2, "no": 3}
 IMPORTANCE = {"must": 3, "should": 2, "nice": 1}
 
@@ -272,12 +272,6 @@ def _int(value: Any, default: int) -> int:
         return default
 
 
-def daily_limits(raw: dict[str, Any]) -> dict[str, int]:
-    """The automatic assessments per day: ``{"*": assessments_per_day}`` (one budget for all
-    sources; it is split by the scenarios' shares, see :mod:`lifeos.modules.career.selection`)."""
-    return {"*": Plan.of(raw).assessments}
-
-
 def _numbers(value: Any, default: int = 0) -> dict[str, int]:
     """``{name: n}`` from a mapping, or ``{"*": n}`` from a single number."""
     if isinstance(value, dict):
@@ -296,8 +290,8 @@ def _numbers(value: Any, default: int = 0) -> dict[str, int]:
 # The blocks of the job search in control room v2 that hold its settings and prompts (the
 # starter versions ship in ``lifeos/modules/room/defaults/Job search``).
 PRESCREEN, SELECTION, ASSESSMENT = "prescreen", "selection", "assessment"
-SELECTION_KEYS = ("assessments_per_day", "suggestions_per_day", "sample_slots", "pass_fit",
-                  "manual_limit")  # fmt: skip
+SELECTION_KEYS = ("read_mark", "maybe_fit", "sample_slots", "manual_limit", "round_minutes",
+                  "parallel")  # fmt: skip
 
 
 def configured(agent: AgentDef, definitions: Definitions) -> AgentDef:
@@ -314,8 +308,6 @@ def configured(agent: AgentDef, definitions: Definitions) -> AgentDef:
                 raw[key] = selection.setting(key)
     prescreen = definitions.block(PRESCREEN)
     if prescreen is not None:
-        if prescreen.setting("screen_per_day") is not None:
-            raw["screen_per_day"] = prescreen.setting("screen_per_day")
         if prescreen.setting("model"):
             models["screen"] = str(prescreen.setting("model"))
         if prescreen.setting("effort"):
@@ -333,57 +325,44 @@ def configured(agent: AgentDef, definitions: Definitions) -> AgentDef:
 
 @dataclass
 class Plan:
-    """The numbers of the pipeline per day. Every number is split over the living scenarios by
-    their shares; sources are not rationed (they are only watched)."""
+    """The settings of the pipeline. Nothing is rationed per day but samples and requests."""
 
-    assessments: int = 25  # automatic assessments per day
-    screen: int = 0  # prescreened postings per day (0 = no prescreen)
-    suggestions: int = 7  # postings suggested to the owner per day
-    samples: int = 0  # of the assessments: postings from below the cut
-    pass_fit: dict[str, int] = field(default_factory=lambda: {"*": PASS_FIT})
+    read_mark: int = READ_MARK  # the least score of the reading for an assessment
+    maybe_fit: int = MAYBE_FIT  # the least fit of a "maybe" that is shown and may fill the board
+    samples: int = 0  # assessments per day of postings the reading sorted out
     manual: int = 20
+    round_minutes: float = ROUND_MINUTES
+    parallel: int = PARALLEL
     models: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def of(cls, raw: dict[str, Any]) -> Plan:
-        old = raw.get("daily_quota")  # the former quota per source: its sum is the budget
-        fallback = sum(_numbers(old).values()) if isinstance(old, dict) and old else 25
         return cls(
-            assessments=_int(
-                raw.get("assessments_per_day", raw.get("daily_limit", fallback)), fallback
-            ),  # fmt: skip
-            screen=_int(raw.get("screen_per_day", 100 if raw.get("screen_quota") else 0), 0),
-            suggestions=_int(raw.get("suggestions_per_day", 7), 7),
+            read_mark=_int(raw.get("read_mark", READ_MARK), READ_MARK),
+            maybe_fit=_int(raw.get("maybe_fit", MAYBE_FIT), MAYBE_FIT),
             samples=_int(raw.get("sample_slots", 0), 0),
-            pass_fit=_numbers(raw.get("pass_fit", PASS_FIT), PASS_FIT),
             manual=_numbers(raw.get("manual_limit", 20), 20).get("*", 20),
+            round_minutes=max(_int(raw.get("round_minutes", ROUND_MINUTES), ROUND_MINUTES), 1),
+            parallel=min(max(_int(raw.get("parallel", PARALLEL), PARALLEL), 1), 8),
             models={str(k): str(v) for k, v in (raw.get("models") or {}).items() if v},
         )
-
-    def pass_mark(self, name: str = "*") -> int:
-        """The pass mark of a scenario (or ``"*"``)."""
-        return self.pass_fit.get(name, self.pass_fit.get("*", PASS_FIT))
-
-    def sample_slots(self) -> int:
-        """Sample slots of the day: part of the assessments, at most half of them."""
-        return min(self.samples, self.assessments // 2)
 
 
 @dataclass
 class Candidate:
     key: str
-    fit: int
+    scenario: str
     screen: int | None
-    first_seen: str | None
+    first_seen: str
 
 
 @dataclass
 class Group:
     """The open postings of one living scenario."""
 
-    ranked: list[Candidate] = field(default_factory=list)  # pass, ready for the assessment
-    unscreened: list[Candidate] = field(default_factory=list)  # pass, the prescreen is next
-    below: list[Candidate] = field(default_factory=list)  # just under the pass mark
+    unread: list[Candidate] = field(default_factory=list)  # the reading is next, newest first
+    ranked: list[Candidate] = field(default_factory=list)  # passed the reading, best first
+    rejected: list[Candidate] = field(default_factory=list)  # sorted out by the reading
 
 
 def scenario_of(places: str | None) -> str:
@@ -521,9 +500,6 @@ class Matcher:
         day = state.get("days", {}).get(self._today(), {})
         return {
             "configured": plan is not None,
-            "dailyLimit": plan.assessments if plan else 0,
-            "screenLimit": plan.screen if plan else 0,
-            "suggestionLimit": plan.suggestions if plan else 0,
             "manualLimit": plan.manual if plan else 0,
             "autoToday": day.get("auto", 0),
             "autoBySource": day.get("bySource", {}),
@@ -531,7 +507,7 @@ class Matcher:
             "samplesByScenario": day.get("samplesByScenario", {}),
             "screenedBySource": day.get("screened", {}),
             "screenedByScenario": day.get("screenedByScenario", {}),
-            "sampleSlots": plan.sample_slots() if plan else 0,
+            "sampleSlots": plan.samples if plan else 0,
             "manualToday": day.get("manual", 0),
             "failedToday": day.get("errors", 0),
             "ranToday": bool(day),
@@ -540,127 +516,106 @@ class Matcher:
 
     # -- candidates ---------------------------------------------------------------------
 
-    def shares(self) -> dict[str, float]:
-        """The share of every living scenario, in the order of the file."""
-        return scenario_shares(self.fit.scenarios())
+    def points(self) -> dict[str, float]:
+        """The points of every living scenario, in the order of the file."""
+        return {x.key: x.points for x in self.fit.scenarios()}
 
-    def _open(self, where: str, args: tuple[Any, ...]) -> list[Any]:
+    def _open(self) -> list[Any]:
         """Reachable primary postings without an assessment and without an application."""
         return (
             self.store.db.connect()
             .execute(
-                "SELECT p.source, p.id, p.fit, p.places, p.screen, p.screen_version, "
-                "p.first_seen FROM job_postings p LEFT JOIN job_assessments a "
+                "SELECT p.source, p.id, p.places, p.screen, p.screen_version, p.first_seen "
+                "FROM job_postings p LEFT JOIN job_assessments a "
                 "ON a.source = p.source AND a.id = p.id "
                 "WHERE p.posting IS NOT NULL AND p.gone_at IS NULL AND p.duplicate_of IS NULL "
-                "AND p.application IS NULL AND p.reach = 1 AND a.id IS NULL "
-                f"AND ({where})",  # noqa: S608
-                args,
+                "AND p.application IS NULL AND p.reach = 1 AND a.id IS NULL"
             )
             .fetchall()
         )
 
-    def groups(self, plan: Plan, version: str | None = None) -> dict[str, Group]:
-        """The open postings per living scenario: those that pass its pass mark, best first
-        (by the prescreen when there is one, only postings screened under the current inputs;
-        else by the prefilter fit), those still to screen, and those just under the mark."""
-        version = version or self.version()
-        out = {k: Group() for k in self.shares()}
-        low = min([plan.pass_mark(k) for k in out] or [plan.pass_mark()]) - SAMPLE_BELOW
-        for r in self._open("p.fit >= ?", (low,)):
-            group = out.get(scenario_of(r["places"]))
+    def groups(self, plan: Plan, basis: str | None = None) -> dict[str, Group]:
+        """The open postings per living scenario: still to read under the current profiles and
+        wishes, passed by the reading, and sorted out by it."""
+        basis = basis or self.basis()
+        out = {k: Group() for k in self.points()}
+        for r in self._open():
+            scenario = scenario_of(r["places"])
+            group = out.get(scenario)
             if group is None:
                 continue
-            c = Candidate(f"{r['source']}:{r['id']}", r["fit"] or 0, r["screen"], r["first_seen"])
-            if c.fit < plan.pass_mark(scenario_of(r["places"])):
-                group.below.append(c)
-            elif plan.screen > 0 and (r["screen"] is None or r["screen_version"] != version):
-                group.unscreened.append(c)
-            else:
+            c = Candidate(f"{r['source']}:{r['id']}", scenario, r["screen"], r["first_seen"] or "")
+            if c.screen is None or r["screen_version"] != basis:
+                group.unread.append(c)
+            elif c.screen >= plan.read_mark:
                 group.ranked.append(c)
-        for group in out.values():
-            if plan.screen > 0:
-                group.ranked.sort(key=_by_screen)
             else:
-                group.ranked.sort(key=_by_fit)
-            group.unscreened.sort(key=_by_fit)
-            group.below.sort(key=_by_fit)
+                group.rejected.append(c)
+        for group in out.values():
+            for part in (group.unread, group.ranked, group.rejected):
+                part.sort(key=lambda c: c.first_seen, reverse=True)
+            group.ranked.sort(key=lambda c: -(c.screen or 0))
         return out
 
-    def ranked(self, scenario: str, plan: Plan, version: str | None = None) -> list[str]:
-        """The candidates of one scenario, best first."""
-        group = self.groups(plan, version).get(scenario)
+    def ranked(self, scenario: str, plan: Plan, basis: str | None = None) -> list[str]:
+        """The candidates of one scenario for the assessment, best first."""
+        group = self.groups(plan, basis).get(scenario)
         return [c.key for c in group.ranked] if group else []
-
-    def candidates(self) -> list[str]:
-        """Postings that pass the prefilter and have no assessment, best fit first."""
-        plan = self.plan() or Plan()
-        self._refresh()
-        found = [c for g in self.groups(plan).values() for c in (*g.ranked, *g.unscreened)]
-        found.sort(key=lambda c: (-c.fit, c.first_seen or ""))
-        return [c.key for c in found]
 
     def _refresh(self) -> None:
         try:
             self.fit.refresh(60.0)
-        except Exception:  # scoring trouble must not stop the assessments
-            log.exception("scoring before the round failed")
+        except Exception:  # trouble with the places must not stop the assessments
+            log.exception("placing the postings before the round failed")
 
-    def _next(self, plan: Plan, day: dict[str, Any],
-              version: str) -> tuple[str, str, str] | None:  # fmt: skip
-        """The next automatic assessment: the best posting of the scenario furthest behind
-        its places for the day; then the samples below the cut, also by scenario."""
-        shares = self.shares()
-        groups = self.groups(plan, version)
-        used: dict[str, int] = day.setdefault("byScenario", {})
-        samples: dict[str, int] = day.setdefault("samplesByScenario", {})
-        slots_ = plan.sample_slots()
-        regular = plan.assessments - slots_
-        regular_used = {k: used.get(k, 0) - samples.get(k, 0) for k in groups}
-        if sum(regular_used.values()) < regular:
-            available = {k: regular_used[k] + len(g.ranked) for k, g in groups.items()}
-            targets = slots(regular, shares, available)
-            scenario = neediest(targets, regular_used, shares)
-            if scenario is not None:
-                return groups[scenario].ranked[0].key, "auto", scenario
-        else:
-            targets = {k: regular_used[k] for k in groups}
-        if sum(samples.values()) < slots_:
-            pools = {k: [c.key for c in g.ranked[max(targets.get(k, 0) - regular_used[k], 0):]]
-                     + [c.key for c in g.below] for k, g in groups.items()}  # fmt: skip
-            available = {k: samples.get(k, 0) + len(v) for k, v in pools.items()}
-            scenario = neediest(slots(slots_, shares, available), samples, shares)
-            if scenario is not None:
-                seed = f"{self._today()}:{scenario}:{samples.get(scenario, 0)}"
-                key = random.Random(seed).choice(sorted(pools[scenario]))  # noqa: S311
-                return key, "sample", scenario
-        return None
+    def stale(self, plan: Plan) -> list[str]:
+        """Good verdicts made under other profiles or wishes: they may no longer hold, and the
+        board is filled from them. Best first."""
+        basis, points = self.basis(), self.points()
+        rows = [
+            r for r in self.store.appliable(plan.maybe_fit) if scenario_of(r["places"]) in points
+        ]
+        rows.sort(key=lambda r: -((r["fit"] or 0) + points[scenario_of(r["places"])]))
+        keys = [f"{r['source']}:{r['id']}" for r in rows]
+        records = self.load(keys)
+        return [k for k in keys if (records.get(k) or {}).get("basis") != basis]
+
+    def _todo(self, plan: Plan, day: dict[str, Any], basis: str) -> Iterator[tuple[str, str, str]]:
+        """What to assess, in this order: (key, kind, scenario)."""
+        left = plan.manual - day["manual"]
+        for key in self.queue()[: max(left, 0)]:
+            yield key, "manual", ""
+        groups, points = self.groups(plan, basis), self.points()
+        passed = [c for g in groups.values() for c in g.ranked]
+        passed.sort(key=lambda c: -((c.screen or 0) + points[c.scenario]))
+        for c in passed:
+            yield c.key, "auto", c.scenario
+        for key in self.stale(plan):
+            yield key, "refresh", ""
+        used = sum(day.setdefault("samplesByScenario", {}).values())
+        pool = sorted((c for g in groups.values() for c in g.rejected), key=lambda c: c.key)
+        count = min(max(plan.samples - used, 0), len(pool))
+        for c in random.Random(f"{self._today()}:{used}").sample(pool, count):  # noqa: S311
+            yield c.key, "sample", c.scenario
 
     # -- suggestions --------------------------------------------------------------------
 
     def suggest(self, plan: Plan) -> list[str]:
-        """Fill today's suggestions: ``plan.suggestions`` places split by the scenarios'
-        shares, each filled with the best assessed postings of that scenario (by the AI's fit)
-        that the AI did not rule out, that are still online and were not suggested before."""
+        """Put every good verdict on the Jobs page: each "apply", and each "maybe" from
+        ``plan.maybe_fit`` on, that is still online and was not suggested before."""
         today = self._today()
         added: list[str] = []
         if not self.store.has_suggestions() and self.vault.resolve(DECISIONS_FILE).is_file():
             added += self.migrate_suggestions(today)  # the owner has a history of the review
-        shares = self.shares()
-        done = self.store.suggested_on(today)
-        pool: dict[str, list[tuple[int, int, str]]] = {k: [] for k in shares}
-        for r in self.store.suggestable():
-            scenario = scenario_of(r["places"])
-            if scenario in pool:
-                pool[scenario].append((-(r["fit"] or 0), RANK.get(r["recommendation"], 2),
-                                       f"{r['source']}:{r['id']}"))  # fmt: skip
-        available = {k: done.get(k, 0) + len(v) for k, v in pool.items()}
-        targets = slots(plan.suggestions, shares, available)
-        for scenario, rows in pool.items():
-            rows.sort()
-            for _, _, key in rows[: max(targets.get(scenario, 0) - done.get(scenario, 0), 0)]:
-                self.store.add_suggestion(key, today, scenario, "regular")
-                added.append(f"suggested {key} ({scenario})")
+        points = self.points()
+        rows = [
+            r for r in self.store.suggestable(plan.maybe_fit) if scenario_of(r["places"]) in points
+        ]
+        rows.sort(key=lambda r: (RANK.get(r["recommendation"], 2), -(r["fit"] or 0)))
+        for r in rows:
+            key, scenario = f"{r['source']}:{r['id']}", scenario_of(r["places"])
+            self.store.add_suggestion(key, today, scenario, "regular")
+            added.append(f"suggested {key} ({scenario})")
         return added
 
     def migrate_suggestions(self, today: str) -> list[str]:
@@ -688,9 +643,9 @@ class Matcher:
     # -- the worker ---------------------------------------------------------------------
 
     def run(self, llm_for: Callable[[AgentDef], Llm], settings: LlmSettings,
-            per_tick: int = PER_TICK) -> list[str]:  # fmt: skip
-        """One round: prescreen, then queued requests, then the best candidates of each
-        scenario up to its places for the day, the suggestions, and the upkeep."""
+            minutes: float | None = None) -> list[str]:  # fmt: skip
+        """One round within its time budget: read what is new, assess what passed (requests of
+        the owner first), then the suggestions and the upkeep."""
         cfg = load_config(self.vault)
         agent = cfg.agents.get(AGENT)
         if agent is None:
@@ -698,10 +653,10 @@ class Matcher:
         agent = self.configured(agent)
         plan = Plan.of(agent.raw)
         self._refresh()
-        version = self.version()
+        budget = 60 * (plan.round_minutes if minutes is None else minutes)
+        started = time.monotonic()
         state = self._read(STATE_FILE, {})
         day = state.setdefault("days", {}).setdefault(self._today(), {"auto": 0, "manual": 0})
-        by_source: dict[str, int] = day.setdefault("bySource", {})
         events: list[str] = []
 
         def save() -> None:
@@ -712,44 +667,11 @@ class Matcher:
             name = plan.models.get(step)
             return llm_for(replace(agent, model=name) if name else agent)
 
-        events += self._screen(agent, plan, model, day, version)
+        # reading gets at most half of the round, so that a backlog never holds up the assessments
+        events += self.read(agent, plan, model("screen"), day, started + budget / 2)
         save()
-        llm = llm_for(agent)
-        for _ in range(per_tick):
-            queue = self.queue()
-            scenario = ""
-            if queue and day["manual"] < plan.manual:
-                key, kind = queue[0], "manual"
-            else:
-                found = self._next(plan, day, version)
-                if found is None:
-                    break
-                key, kind, scenario = found
-            try:
-                self.assess(key, agent, llm, settings, kind=kind)
-                events.append(f"assessed {key} ({kind})")
-            except Exception as exc:  # one bad posting must not stop the round
-                log.exception("assessing %s failed", key)
-                events.append(f"{key} failed: {exc}")
-                if kind != "manual":  # do not pick it again today and again
-                    day["errors"] = day.get("errors", 0) + 1
-                    self._store(key, {"key": key, "at": self.clock().isoformat(), "kind": kind,
-                                      "error": str(exc)[:500]})  # fmt: skip
-            if kind == "manual":
-                day["manual"] += 1
-                with self._locked():
-                    write_atomic(self.vault.resolve(QUEUE_FILE),
-                                 json.dumps([k for k in self.queue() if k != key]))  # fmt: skip
-            else:
-                day["auto"] += 1
-                source = key.partition(":")[0]
-                by_source[source] = by_source.get(source, 0) + 1
-                by_scenario = day.setdefault("byScenario", {})
-                by_scenario[scenario] = by_scenario.get(scenario, 0) + 1
-                if kind == "sample":
-                    samples = day.setdefault("samplesByScenario", {})
-                    samples[scenario] = samples.get(scenario, 0) + 1
-            save()
+        events += self._assess_all(agent, plan, llm_for(agent), settings, day, save,
+                                   started + budget)  # fmt: skip
         try:
             events += self.suggest(plan)
         except Exception as exc:  # the suggestions are made again next round
@@ -760,16 +682,81 @@ class Matcher:
             save()
         return events
 
-    def assess(self, key: str, agent: AgentDef, llm: Llm, settings: LlmSettings,
-               kind: str = "manual") -> dict[str, Any]:  # fmt: skip
+    def _assess_all(self, agent: AgentDef, plan: Plan, llm: Llm, settings: LlmSettings,
+                    day: dict[str, Any], save: Callable[[], None],
+                    deadline: float) -> list[str]:  # fmt: skip
+        """Assess what waits, ``plan.parallel`` at a time, until the deadline. Only the model
+        calls run side by side; everything is stored by this thread."""
+        events: list[str] = []
+        by_source: dict[str, int] = day.setdefault("bySource", {})
+        todo = list(self._todo(plan, day, self.basis()))
+        for n in range(0, len(todo), plan.parallel):
+            if n and time.monotonic() >= deadline:
+                break
+            batch = todo[n : n + plan.parallel]
+            jobs: list[Callable[[], dict[str, Any]]] = []
+            for key, kind, _ in batch:
+                jobs.append(self._judging(key, kind, agent, llm, settings))
+            blocked = False
+            for (key, kind, scenario), (record, error) in zip(
+                batch, side_by_side(jobs, plan.parallel), strict=True
+            ):
+                if record is not None:
+                    self._keep(key, record, kind)
+                    events.append(f"assessed {key} ({kind})")
+                else:
+                    log.error("assessing %s failed: %s", key, error)
+                    events.append(f"{key} failed: {error}")
+                    if isinstance(error, AgentBlocked):  # a usage limit: the posting waits
+                        blocked = True
+                        continue
+                    day["errors"] = day.get("errors", 0) + 1
+                    if kind in ("auto", "sample"):  # do not try it again and again
+                        self._store(key, {"key": key, "at": self.clock().isoformat(),
+                                          "kind": kind, "error": str(error)[:500]})  # fmt: skip
+                if kind == "manual":
+                    day["manual"] += 1
+                    with self._locked():
+                        write_atomic(self.vault.resolve(QUEUE_FILE),
+                                     json.dumps([k for k in self.queue() if k != key]))  # fmt: skip
+                elif kind in ("auto", "sample"):
+                    day["auto"] += 1
+                    source = key.partition(":")[0]
+                    by_source[source] = by_source.get(source, 0) + 1
+                    names = (
+                        ("byScenario",) if kind == "auto" else ("byScenario", "samplesByScenario")
+                    )
+                    for name in names:
+                        counts = day.setdefault(name, {})
+                        counts[scenario] = counts.get(scenario, 0) + 1
+            save()
+            if blocked:
+                break
+        return events
+
+    def _judging(self, key: str, kind: str, agent: AgentDef, llm: Llm,
+                 settings: LlmSettings) -> Callable[[], dict[str, Any]]:  # fmt: skip
+        """The model's part of one assessment; what it needs from the pool is read now."""
         posting = self.store.posting(key)
-        if posting is None:
-            raise ValueError("posting not found")
-        record = self.judge(posting, self.fit.all([key]).get(key), agent, llm, settings, kind)
+        fit = self.fit.all([key]).get(key) if posting is not None else None
+
+        def work() -> dict[str, Any]:
+            if posting is None:
+                raise ValueError("posting not found")
+            return self.judge(posting, fit, agent, llm, settings, kind)
+
+        return work
+
+    def _keep(self, key: str, record: dict[str, Any], kind: str) -> None:
         self._store(key, record)
         a = record["assessment"]
         self.store.trace(key, "assess", a["recommendation"], a["fit"], kind, record["version"],
                          at=record["at"])  # fmt: skip
+
+    def assess(self, key: str, agent: AgentDef, llm: Llm, settings: LlmSettings,
+               kind: str = "manual") -> dict[str, Any]:  # fmt: skip
+        record = self._judging(key, kind, agent, llm, settings)()
+        self._keep(key, record, kind)
         return record
 
     def judge(self, posting: Posting, fit: Fit | None, agent: AgentDef, llm: Llm,
@@ -831,15 +818,6 @@ class Matcher:
             for p in self.files.profiles() if p.slug in active
         ) or "(no active profiles)"  # fmt: skip
 
-    def _profiles_short(self) -> str:
-        active = {e.slug for e in self.files.overview().entries if e.status == "active"}
-        lines = []
-        for p in self.files.profiles():
-            if p.slug in active:
-                core = ", ".join(s.name for s in p.skills if s.share == 3)
-                lines.append(f"- {p.title} (titles: {', '.join(p.titles) or '–'}; core: {core})")
-        return "\n".join(lines) or "(no active profiles)"
-
     def skill_names(self) -> list[str]:
         """The names requirements should reuse: the skills of the profiles and the overview,
         then the names earlier assessments used most."""
@@ -860,67 +838,67 @@ class Matcher:
         often = sorted((k for k, n in seen.items() if n >= 2), key=lambda k: -seen[k])[:150]
         return list(names.values()) + [spelling[k] for k in often]
 
-    # -- prescreen ----------------------------------------------------------------------
+    # -- the reading ----------------------------------------------------------------------
 
-    def _screen(self, agent: AgentDef, plan: Plan, model: Callable[[str], Llm],
-                day: dict[str, Any], version: str) -> list[str]:  # fmt: skip
-        """Let the cheap model score the next best prefiltered postings: the day's places
-        are split by the scenarios' shares, one batch of one scenario per call."""
-        if plan.screen <= 0:
+    def read(self, agent: AgentDef, plan: Plan, llm: Llm, day: dict[str, Any],
+             deadline: float) -> list[str]:  # fmt: skip
+        """Let the cheap model read every posting not read under the current profiles and
+        wishes: whole texts in batches, several calls side by side, until the deadline."""
+        basis, points = self.basis(), self.points()
+        waiting = [c for g in self.groups(plan, basis).values() for c in g.unread]
+        waiting.sort(key=lambda c: -points[c.scenario])  # stable: the newest first within
+        if not waiting:
             return []
-        screened: dict[str, int] = day.setdefault("screened", {})  # by source, to watch
-        done_by: dict[str, int] = day.setdefault("screenedByScenario", {})
-        shares = self.shares()
-        events: list[str] = []
-        llm: Llm | None = None
-        for _ in range(SCREEN_CALLS):
-            groups = self.groups(plan, version)
-            available = {k: done_by.get(k, 0) + len(g.unscreened) for k, g in groups.items()}
-            targets = slots(plan.screen, shares, available)
-            scenario = neediest(targets, done_by, shares)
-            if scenario is None:
+        by_source: dict[str, int] = day.setdefault("screened", {})
+        by_scenario: dict[str, int] = day.setdefault("screenedByScenario", {})
+        system = self.definitions.prompt(PRESCREEN).format(
+            wishes=self._text(WISHES_FILE), profiles=self._profiles_text(),
+        )  # fmt: skip
+        efforts: dict[str, Any] = agent.raw.get("effort") or {}
+        effort = str(efforts.get("screen", "low"))
+        batches = [waiting[i : i + READ_BATCH] for i in range(0, len(waiting), READ_BATCH)]
+        done, events = 0, list[str]()
+        for n in range(0, len(batches), plan.parallel):
+            if n and time.monotonic() >= deadline:
                 break
-            left = targets[scenario] - done_by.get(scenario, 0)
-            keys = [c.key for c in groups[scenario].unscreened[: min(SCREEN_BATCH, left)]]
-            llm = llm or model("screen")
-            try:
-                done = self.screen(keys, agent, llm, version)
-            except Exception as exc:  # the assessment falls back to what is screened
-                log.exception("prescreen of %s failed", scenario)
-                events.append(f"prescreen {scenario} failed: {exc}")
+            part = batches[n : n + plan.parallel]
+            jobs = [self._reading([c.key for c in batch], system, effort, llm) for batch in part]
+            failed = False
+            for batch, (scores, error) in zip(part, side_by_side(jobs, plan.parallel), strict=True):
+                if scores is None:
+                    log.error("reading postings failed: %s", error)
+                    events.append(f"reading failed: {error}")
+                    failed = True
+                    continue
+                for c in batch:
+                    item = scores.get(c.key)
+                    if item is None:  # left out by the model: read again next round
+                        continue
+                    self.store.save_screen(c.key, item.score, item.note, basis)
+                    self.store.trace(c.key, "prescreen", "scored", item.score, item.note, basis)
+                    source = c.key.partition(":")[0]
+                    by_source[source] = by_source.get(source, 0) + 1
+                    by_scenario[c.scenario] = by_scenario.get(c.scenario, 0) + 1
+                    done += 1
+            if failed:
                 break
-            done_by[scenario] = done_by.get(scenario, 0) + done
-            for key in keys[:done]:
-                source = key.partition(":")[0]
-                screened[source] = screened.get(source, 0) + 1
-            events.append(f"prescreened {done} of {scenario}")
-            if done == 0:
-                break
-        return events
+        return ([f"read {done} of {len(waiting)}"] if done else []) + events
 
-    def screen(self, keys: list[str], agent: AgentDef, llm: Llm, version: str) -> int:
-        """One prescreen call for postings of one source; returns how many got a score."""
-        postings = [(k, p) for k in keys if (p := self.store.posting(k)) is not None]
-        if not postings:
-            return 0
+    def _reading(self, keys: list[str], system: str, effort: str,
+                 llm: Llm) -> Callable[[], dict[str, ScreenItem]]:  # fmt: skip
+        postings = [p for k in keys if (p := self.store.posting(k)) is not None]
         listing = "\n\n".join(
             f"[{n}] {p.title} – {p.company} – {p.place() or 'no place'}\n"
-            f"Skills: {', '.join(p.skills[:15]) or '–'}\n{p.description[:700]}"
-            for n, (_, p) in enumerate(postings, 1)
+            f"Skills: {', '.join(p.skills[:15]) or '–'}\n{p.description[:READ_CHARS]}"
+            for n, p in enumerate(postings, 1)
         )
-        system = self.definitions.prompt(PRESCREEN).format(
-            wishes=self._text(WISHES_FILE), profiles=self._profiles_short(),
-        )  # fmt: skip
-        effort = (agent.raw.get("effort") or {}).get("screen", "low")
-        result, _ = llm.parse(system, tag("postings", listing), Screening, effort)
-        done = 0
-        for item in result.items:
-            if 1 <= item.n <= len(postings):
-                key = postings[item.n - 1][0]
-                self.store.save_screen(key, item.score, item.note, version)
-                self.store.trace(key, "prescreen", "scored", item.score, item.note, version)
-                done += 1
-        return done
+
+        def work() -> dict[str, ScreenItem]:
+            result, _ = llm.parse(system, tag("postings", listing), Screening, effort)
+            found = cast(Screening, result).items
+            return {postings[i.n - 1].key: i for i in found if 1 <= i.n <= len(postings)}
+
+        return work
 
     # -- upkeep of the learning loops -----------------------------------------------------
 
@@ -969,16 +947,14 @@ class Matcher:
         if row is None or not row.get("posting"):
             return {"stage": "collect", "detail": "the posting was never fetched"}
         plan = self.plan() or Plan.of({})
-        scenario = scenario_of(row.get("places"))
-        label = next((sc.label for sc in self.fit.scenarios() if sc.key == scenario), scenario)
         record = self.load([key]).get(key) or {}
         verdict = (record.get("assessment") or {}).get("recommendation")
         if verdict in ("apply", "maybe") and self.store.suggestion(key):
             return {"stage": "none", "detail": "it was suggested"}
         if verdict in ("apply", "maybe"):
             return {"stage": "suggestion", "detail": f"the AI said {verdict} (fit "
-                    f"{record['assessment'].get('fit')}), but better ones of {label} took the "
-                    "places for suggestions"}  # fmt: skip
+                    f"{record['assessment'].get('fit')}), below the {plan.maybe_fit} a maybe "
+                    "needs"}  # fmt: skip
         if verdict:
             return {"stage": "assessment", "detail": f"the AI said {verdict} "
                     f"(fit {record['assessment'].get('fit')})"}  # fmt: skip
@@ -986,7 +962,7 @@ class Matcher:
             return {"stage": "duplicate", "detail": f"a duplicate of {row['duplicate_of']}"}
         fit = json.loads(row["fit_detail"]) if row.get("fit_detail") else None
         if fit is None:
-            return {"stage": "prefilter", "detail": "not scored yet"}
+            return {"stage": "prefilter", "detail": "its place is not worked out yet"}
         if not fit.get("reach"):
             drive = drive_text(fit_from(fit))
             if drive:
@@ -999,19 +975,13 @@ class Matcher:
             else:
                 why = "no place the prefilter could locate"
             return {"stage": "reach", "detail": why}
-        mark = plan.pass_mark(scenario)
-        if (row.get("fit") or 0) < mark:
-            return {"stage": "prefilter",
-                    "detail": f"fit {row.get('fit') or 0} under the pass mark {mark} "
-                    f"(best profile {row.get('fit_profile') or '–'})"}  # fmt: skip
-        if plan.screen > 0:
-            if row.get("screen") is None:
-                return {"stage": "quota", "detail": "passed the prefilter but was not among "
-                        f"the best of {label} for the prescreen yet"}  # fmt: skip
-            return {"stage": "prescreen", "detail": f"prescreen {row['screen']}: "
+        if row.get("screen") is None or row.get("screen_version") != self.basis():
+            return {"stage": "quota", "detail": "waits to be read by the AI"}
+        if row["screen"] < plan.read_mark:
+            return {"stage": "prescreen", "detail": f"reading {row['screen']}: "
                     f"{row.get('screen_note') or ''}".strip()}  # fmt: skip
-        return {"stage": "quota", "detail": f"passed the prefilter (fit {row.get('fit')}) but "
-                f"was not among the best of {label} for the places of the day"}  # fmt: skip
+        return {"stage": "quota", "detail": f"passed the reading ({row['screen']}) and waits for "
+                "the assessment"}  # fmt: skip
 
 
 def save_record(store: JobStore, key: str, record: dict[str, Any]) -> None:
@@ -1040,12 +1010,21 @@ def stored_assessment(vault: Vault, key: str) -> dict[str, Any] | None:
     return json.loads(row["record"]).get("assessment")
 
 
-def _by_fit(c: Candidate) -> tuple[int, str]:
-    return (-c.fit, c.first_seen or "")
+def side_by_side[T](
+    jobs: list[Callable[[], T]], parallel: int
+) -> list[tuple[T | None, Exception | None]]:
+    """Run ``jobs`` in threads; per job its result or its error, in order. Every thread keeps
+    the context of the caller (the token ledger books by it)."""
 
+    def attempt(job: Callable[[], T]) -> tuple[T | None, Exception | None]:
+        try:
+            return job(), None
+        except Exception as exc:  # one bad posting must not stop the round
+            return None, exc
 
-def _by_screen(c: Candidate) -> tuple[int, int, str]:
-    return (-(c.screen or 0), -c.fit, c.first_seen or "")
+    with ThreadPoolExecutor(max_workers=max(parallel, 1)) as pool:
+        waiting = [pool.submit(contextvars.copy_context().run, attempt, job) for job in jobs]
+        return [w.result() for w in waiting]
 
 
 def default_llm_for(settings: LlmSettings) -> Callable[[AgentDef], Llm]:

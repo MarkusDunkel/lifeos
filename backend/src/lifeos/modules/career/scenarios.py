@@ -11,11 +11,10 @@ flat near the job, working remotely – and the owner likes these differently. E
   ``states`` (names as postings give them) and/or ``east_of`` (state → longitude: only the
   part of the state east of it),
   ``remote: true``: postings that say they are fully remote,
-- ``share`` – the percent of the places of every stage (prescreen, assessment, suggestions)
-  that go to postings of this scenario (:mod:`lifeos.modules.career.selection`),
-- ``apply_order`` – the turn of the scenario when applications are picked automatically (1 first;
-  scenarios with the same number compete by fit; without one the scenario comes last, see
-  :mod:`lifeos.modules.career.dailypicks`),
+- ``points`` – added to the fit of the assessment when postings are picked for the board (may
+  be negative): the only weight of a scenario,
+- ``region`` – scenarios with the same region form one group; each group has a place of its own
+  on the board (:mod:`lifeos.modules.career.dailypicks`). Without one a scenario is its own,
 - ``homeoffice_days`` – the home office the owner wants to negotiate in the interview. It is
   **not** a condition for the recommendation: only a posting that rules home office out
   fails a scenario that needs it (the AI's part, see ``matcher.py``),
@@ -59,8 +58,8 @@ class Home:
 class Scenario:
     key: str
     label: str
-    share: float = 0.0  # percent of the places of every stage
-    apply_order: int = 0  # turn in the automatic picks, 1 first; 0 = after all others
+    points: float = 0.0  # added to the fit when postings are picked for the board
+    region: str = ""  # scenarios of one region share a place on the board
     home: str = ""  # label of a home: reachable by car within max_minutes
     max_minutes: float = 0.0
     states: list[str] = field(default_factory=list)
@@ -109,7 +108,8 @@ class Scenario:
 
     def public(self) -> dict[str, Any]:
         return {
-            "key": self.key, "label": self.label, "kind": self.kind, "share": self.share,
+            "key": self.key, "label": self.label, "kind": self.kind,
+            "points": self.points, "region": self.region or self.key,
             "area": self.area(), "condition": self.condition(),
             "homeofficeDays": self.homeoffice_days, "how": self.how,
         }  # fmt: skip
@@ -144,8 +144,8 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
             s = Scenario(
                 key=str(raw["key"]),
                 label=str(raw.get("label") or raw["key"]),
-                share=_share(cast("dict[str, Any]", raw)),
-                apply_order=_apply_order(cast("dict[str, Any]", raw)),
+                points=_points(cast("dict[str, Any]", raw)),
+                region=str(cast("dict[str, Any]", raw).get("region") or ""),
                 home=str(raw.get("home") or ""),
                 max_minutes=float(raw.get("max_minutes") or 0),
                 states=[str(x) for x in raw.get("states") or []],
@@ -169,19 +169,8 @@ def load_scenarios(vault: Vault) -> list[Scenario]:
     return out
 
 
-def _share(raw: dict[str, Any]) -> float:
-    return max(float(raw.get("share") or 0.0), 0.0)
-
-
-def _apply_order(raw: dict[str, Any]) -> int:
-    return max(int(raw.get("apply_order") or 0), 0)
-
-
-def shares(scenarios: list[Scenario]) -> dict[str, float]:
-    """The share of every scenario in the order of the file; equal shares when none is set."""
-    if not any(s.share > 0 for s in scenarios):
-        return {s.key: 1.0 for s in scenarios}
-    return {s.key: s.share for s in scenarios}
+def _points(raw: dict[str, Any]) -> float:
+    return float(raw.get("points") or 0)
 
 
 def address_of(scenario: Scenario | None, states: list[str]) -> str:

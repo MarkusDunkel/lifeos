@@ -13,7 +13,7 @@ export const STAGES: Record<MapStage, { label: string; hint: string; color: stri
   yes: { label: "my yes", hint: "On your watch list", color: "#257de0", radius: 9, order: 4 },
   apply: { label: "recommended", hint: "The AI says apply; waits for your yes or no", color: "#008a17", radius: 8, order: 3 },
   maybe: { label: "maybe", hint: "The AI says maybe", color: "#d28e05", radius: 7, order: 2 },
-  prefiltered: { label: "prefiltered", hint: "Passed the prefilter, not assessed by the AI yet", color: "#64748b", radius: 5.5, order: 1 },
+  prefiltered: { label: "waiting", hint: "Passed the reading of the AI, not assessed yet", color: "#64748b", radius: 5.5, order: 1 },
   no: { label: "no", hint: "The AI's no or yours", color: "#cbd5e1", radius: 5, order: 0 },
 };
 
@@ -22,15 +22,15 @@ export const DEFAULT_STAGES: MapStage[] = ["application", "yes", "apply", "maybe
 
 export type Tier = "ideal" | "interesting" | "flat";
 
-/** The tier of a scenario by its share of the places: the ring around a marker. */
-export function tierOf(share: number): Tier {
-  return share >= 20 ? "ideal" : share >= 10 ? "interesting" : "flat";
+/** The tier of a scenario by its points: the ring around a marker. */
+export function tierOf(points: number): Tier {
+  return points > 0 ? "ideal" : points === 0 ? "interesting" : "flat";
 }
 
 export const TIERS: Record<Tier, { label: string; width: number; color: string }> = {
-  ideal: { label: "share ≥ 20 %", width: 2.5, color: "#0f172a" },
-  interesting: { label: "share 10–19 %", width: 1.25, color: "#0f172a" },
-  flat: { label: "smaller share", width: 1, color: "#ffffff" },
+  ideal: { label: "ideal (points above 0)", width: 2.5, color: "#0f172a" },
+  interesting: { label: "interesting (0 points)", width: 1.25, color: "#0f172a" },
+  flat: { label: "ranked lower (points below 0)", width: 1, color: "#ffffff" },
 };
 
 export type MapFilter = {
@@ -79,7 +79,7 @@ export function toGeoJSON(rows: MapPosting[]): FeatureCollection<Point, PointPro
       .map((r) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [r.lon as number, r.lat as number] },
-        properties: { key: r.key, stage: r.stage, s: STAGES[r.stage].order, tier: tierOf(r.share) },
+        properties: { key: r.key, stage: r.stage, s: STAGES[r.stage].order, tier: tierOf(r.points) },
       })),
   };
 }
